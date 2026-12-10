@@ -5,9 +5,10 @@ A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids
 ## Setup
 
 ```bash
-conda activate nodedevnew   # Node v24, npm 11
 npm install
 ```
+
+(tested with Node v24, npm 11 )
 
 ## Data
 
