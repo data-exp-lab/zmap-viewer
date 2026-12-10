@@ -1,6 +1,6 @@
 # zmap-viewer
 
-A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates (x, y, z in feet).
+A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates.
 
 ## Setup
 
