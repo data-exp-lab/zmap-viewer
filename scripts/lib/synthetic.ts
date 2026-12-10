@@ -1,0 +1,193 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import proj4 from 'proj4';
+import type { ZmapGrid } from '../../src/data/zmap.ts';
+import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
+
+const PALETTE = ['#4e79a7', '#76b7b2', '#59a14f', '#edc948', '#f28e2b', '#e15759', '#b07aa1', '#9c755f'];
+
+/** Contents of the synthetic dataset; written to its `layout.json`. */
+export const SYNTHETIC_LAYOUT: DatasetLayout = {
+  gridDir: 'grids',
+  surfaces: PALETTE.map((color, k) => ({ id: `layer_${k + 1}_top`, label: `Layer ${k + 1} top`, file: `layer_${k + 1}_top`, color })),
+  prjPath: 'projection/synthetic_tm.prj',
+  crsName: 'Synthetic_Transverse_Mercator',
+};
+
+/** With the default size and spacing the grid spans about 91.9–84.9 W, 36.1–42.4 N, roughly the Illinois Basin. */
+export const ILLINOIS_BASIN_CENTER: [number, number] = [-88.3, 39.3];
+/** Roughly southern Illinois / western Kentucky. */
+export const ILLINOIS_BASIN_DEPOCENTER: [number, number] = [-88.0, 37.9];
+
+/** An invented CRS: WGS84 transverse Mercator in US feet, centred on the grid. */
+export const SYNTHETIC_PRJ =
+  `PROJCS["${SYNTHETIC_LAYOUT.crsName}",` +
+  'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
+  'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
+  'PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],' +
+  `PARAMETER["Central_Meridian",${ILLINOIS_BASIN_CENTER[0]}],PARAMETER["Scale_Factor",1.0],` +
+  `PARAMETER["Latitude_Of_Origin",${ILLINOIS_BASIN_CENTER[1]}],` +
+  'UNIT["Foot_US",0.3048006096012192]]';
+
+const ZMAP_NULL = 1e31;
+const ZMAP_NULL_TEXT = '0.1000000E+31';
+const ZMAP_FIELD_WIDTH = 15;
+const ZMAP_PER_LINE = 5;
+
+export interface SyntheticOptions {
+  nx?: number;
+  ny?: number;
+  /** Node spacing, ft (same in x and y). */
+  spacing?: number;
+  /** Grid centre, [lon, lat] in degrees. */
+  center?: [number, number];
+  /** Deepest point of the basin bowl, [lon, lat] in degrees. */
+  depocenter?: [number, number];
+}
+
+export interface SyntheticSummary {
+  grids: Record<string, { nx: number; ny: number; xmin: number; ymin: number; dx: number; dy: number; zmin: number; zmax: number; nullCount: number }>;
+}
+
+/** Per-surface offset (ft) and scale of the shared basin shape, shallowest first. */
+const STACK: { offset: number; scale: number }[] = [
+  { offset: 1500, scale: 0.55 },
+  { offset: 1300, scale: 0.6 },
+  { offset: 900, scale: 0.75 },
+  { offset: 500, scale: 1.0 },
+  { offset: 0, scale: 1.08 },
+  { offset: -1000, scale: 1.2 },
+  { offset: -2500, scale: 1.3 },
+  { offset: -4500, scale: 1.4 },
+];
+
+/** Invented, deterministic geology: an off-centre bowl, tilted, inside a lobed elliptical boundary. */
+/** `center` and `depocenter` are native x, y in ft. */
+function makeGrids(nx: number, ny: number, spacing: number, center: number[], depocenter: number[]): ZmapGrid[] {
+  const xmin = Math.round((center[0] - ((nx - 1) * spacing) / 2) / 1000) * 1000;
+  const ymin = Math.round((center[1] - ((ny - 1) * spacing) / 2) / 1000) * 1000;
+  const xmax = xmin + (nx - 1) * spacing;
+  const ymax = ymin + (ny - 1) * spacing;
+  const xc = (xmin + xmax) / 2;
+  const yc = (ymin + ymax) / 2;
+  const hx = (xmax - xmin) / 2;
+  const hy = (ymax - ymin) / 2;
+
+  const inside = (x: number, y: number): boolean => {
+    const u = (x - xc) / (0.92 * hx);
+    const v = (y - yc) / (0.9 * hy);
+    const theta = Math.atan2(v, u);
+    return Math.hypot(u, v) <= 1 + 0.08 * Math.sin(3 * theta + 0.5);
+  };
+  const shape = (x: number, y: number): number => {
+    const u = (x - depocenter[0]) / (0.65 * hx);
+    const v = (y - depocenter[1]) / (0.6 * hy);
+    const bowl = Math.exp(-(u * u + v * v));
+    const tilt = 0.0006 * (x - xc) - 0.0003 * (y - yc);
+    return -6500 * bowl + tilt;
+  };
+
+  const grids: ZmapGrid[] = [];
+  let above: Float32Array | undefined;
+  for (let k = 0; k < STACK.length; k++) {
+    const { offset, scale } = STACK[k];
+    const values = new Float32Array(nx * ny);
+    for (let j = 0; j < ny; j++) {
+      const y = ymin + j * spacing;
+      for (let i = 0; i < nx; i++) {
+        const x = xmin + i * spacing;
+        const idx = j * nx + i;
+        if (!inside(x, y)) {
+          values[idx] = NaN;
+          continue;
+        }
+        const ripple = 40 * Math.sin(x / 90000 + k) * Math.cos(y / 70000 - k);
+        let z = offset + scale * shape(x, y) + ripple;
+        if (above) z = Math.min(z, above[idx] - 50);
+        values[idx] = Number(z.toFixed(4));
+      }
+    }
+    grids.push({
+      name: `SYNTHETIC ${SYNTHETIC_LAYOUT.surfaces[k].file}`,
+      fieldWidth: ZMAP_FIELD_WIDTH,
+      nullValue: ZMAP_NULL,
+      nx,
+      ny,
+      xmin,
+      xmax,
+      ymin,
+      ymax,
+      dx: spacing,
+      dy: spacing,
+      values,
+    });
+    above = values;
+  }
+  return grids;
+}
+
+export function formatZmap(grid: ZmapGrid): string {
+  const tokens: string[] = [];
+  for (let i = 0; i < grid.nx; i++) {
+    for (let j = grid.ny - 1; j >= 0; j--) {
+      const v = grid.values[j * grid.nx + i];
+      tokens.push(Number.isNaN(v) ? ZMAP_NULL_TEXT : v.toFixed(4));
+    }
+  }
+  const lines = [
+    '!',
+    '! SYNTHETIC test grid generated by scripts/make-synthetic.ts; not real data.',
+    '!',
+    `@${grid.name}, GRID, ${ZMAP_PER_LINE}`,
+    `        ${ZMAP_FIELD_WIDTH}, ${ZMAP_NULL_TEXT},    , 4, 1`,
+    `        ${grid.ny}, ${grid.nx}, ${grid.xmin.toFixed(1)}, ${grid.xmax.toFixed(1)}, ${grid.ymin.toFixed(1)}, ${grid.ymax.toFixed(1)}`,
+    '        0.0, 0.0, 0.0',
+    '@',
+  ];
+  for (let t = 0; t < tokens.length; t += ZMAP_PER_LINE) {
+    lines.push(tokens.slice(t, t + ZMAP_PER_LINE).map((s) => s.padStart(ZMAP_FIELD_WIDTH)).join(''));
+  }
+  return lines.join('\n') + '\n';
+}
+
+/**
+ * Writes a synthetic dataset into `outDir`: the 8 ZMAP grids, the projection file and `layout.json`
+ * naming them. Output depends only on the options.
+ */
+export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): SyntheticSummary {
+  const nx = opts.nx ?? 80;
+  const ny = opts.ny ?? 95;
+  const spacing = opts.spacing ?? 24000;
+
+  const projection = proj4('EPSG:4326', SYNTHETIC_PRJ);
+  const toNative = projection.forward as (lonLat: [number, number]) => number[];
+  const grids = makeGrids(nx, ny, spacing, toNative(opts.center ?? ILLINOIS_BASIN_CENTER), toNative(opts.depocenter ?? ILLINOIS_BASIN_DEPOCENTER));
+  const summary: SyntheticSummary = { grids: {} };
+
+  const layout = SYNTHETIC_LAYOUT;
+  mkdirSync(outDir, { recursive: true });
+  writeFileSync(join(outDir, LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
+
+  mkdirSync(join(outDir, layout.gridDir), { recursive: true });
+  layout.surfaces.forEach((s, k) => {
+    const g = grids[k];
+    writeFileSync(join(outDir, layout.gridDir, s.file), formatZmap(g));
+    let zmin = Infinity;
+    let zmax = -Infinity;
+    let nullCount = 0;
+    for (const v of g.values) {
+      if (Number.isNaN(v)) nullCount++;
+      else {
+        zmin = Math.min(zmin, v);
+        zmax = Math.max(zmax, v);
+      }
+    }
+    summary.grids[s.id] = { nx, ny, xmin: g.xmin, ymin: g.ymin, dx: g.dx, dy: g.dy, zmin, zmax, nullCount };
+  });
+
+  const prjPath = join(outDir, layout.prjPath);
+  mkdirSync(dirname(prjPath), { recursive: true });
+  writeFileSync(prjPath, SYNTHETIC_PRJ + '\n');
+
+  return summary;
+}

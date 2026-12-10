@@ -1,0 +1,399 @@
+<script setup lang="ts">
+import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import '@kitware/vtk.js/Rendering/Profiles/Geometry';
+import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
+import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
+import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
+import { DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
+import { SurfaceLayer, type Bounds } from '../scene/layers';
+
+const DEFAULT_VE = 25;
+const COLORMAP = 'Viridis (matplotlib)';
+const LEGEND_STOPS = 16;
+
+type ColorMode = 'unit' | 'elevation';
+
+interface LayerControl {
+  id: string;
+  label: string;
+  color: string;
+  visible: boolean;
+  opacity: number;
+}
+
+const container = ref<HTMLDivElement | null>(null);
+const status = ref<'loading' | 'ready' | 'missing' | 'error'>('loading');
+const errorMessage = ref('');
+
+const layerControls = reactive<LayerControl[]>([]);
+const verticalExaggeration = ref(DEFAULT_VE);
+const colorMode = ref<ColorMode>('unit');
+const zRange = ref<[number, number]>([0, 0]);
+const legendGradient = ref('');
+const panelOpen = ref(true);
+
+let grw: vtkGenericRenderWindow | null = null;
+let resizeObserver: ResizeObserver | null = null;
+let layers: SurfaceLayer[] = [];
+let elevationLut: vtkColorTransferFunction | null = null;
+let disposed = false;
+
+function render(): void {
+  grw?.getRenderWindow().render();
+}
+
+function buildElevationLut(zmin: number, zmax: number): vtkColorTransferFunction {
+  const lut = vtkColorTransferFunction.newInstance();
+  const preset = vtkColorMaps.getPresetByName(COLORMAP);
+  if (preset) lut.applyColorMap(preset);
+  lut.setMappingRange(zmin, zmax);
+  lut.updateRange();
+  return lut;
+}
+
+function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: number): string {
+  const rgb = [0, 0, 0];
+  const stops: string[] = [];
+  for (let k = 0; k < LEGEND_STOPS; k++) {
+    const t = k / (LEGEND_STOPS - 1);
+    lut.getColor(zmin + t * (zmax - zmin), rgb);
+    const [r, g, b] = rgb.map((c) => Math.round(c * 255));
+    stops.push(`rgb(${r}, ${g}, ${b}) ${(t * 100).toFixed(1)}%`);
+  }
+  return `linear-gradient(to top, ${stops.join(', ')})`;
+}
+
+function formatFeet(z: number): string {
+  return `${Math.round(z).toLocaleString()} ft`;
+}
+
+function sceneBounds(zScale: number): Bounds {
+  const b: Bounds = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (const layer of layers) {
+    const d = layer.dataBounds;
+    const [ox, oy, oz] = layer.origin;
+    b[0] = Math.min(b[0], d[0] + ox);
+    b[1] = Math.max(b[1], d[1] + ox);
+    b[2] = Math.min(b[2], d[2] + oy);
+    b[3] = Math.max(b[3], d[3] + oy);
+    b[4] = Math.min(b[4], (d[4] + oz) * zScale);
+    b[5] = Math.max(b[5], (d[5] + oz) * zScale);
+  }
+  return b;
+}
+
+/** Oblique view from the SE, looking NW and down. */
+function resetCamera(zScale: number): void {
+  if (!grw || layers.length === 0) return;
+  const renderer = grw.getRenderer();
+  const camera = renderer.getActiveCamera();
+  const b = sceneBounds(zScale);
+  const focal: [number, number, number] = [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2];
+  camera.setFocalPoint(...focal);
+  camera.setPosition(focal[0] + 1, focal[1] - 1, focal[2] + 0.8);
+  camera.setViewUp(0, 0, 1);
+  renderer.resetCamera(b);
+  renderer.resetCameraClippingRange();
+  grw.getRenderWindow().render();
+}
+
+async function loadScene(): Promise<void> {
+  let dataset: Dataset;
+  try {
+    dataset = await loadDataset();
+  } catch (err) {
+    if (err instanceof DatasetMissingError) {
+      status.value = 'missing';
+      return;
+    }
+    throw err;
+  }
+  const entries = dataset.surfaces;
+  if (disposed || !grw) return;
+
+  layers = entries.map((e) => new SurfaceLayer(e));
+  const zmin = Math.min(...entries.map((e) => e.zmin));
+  const zmax = Math.max(...entries.map((e) => e.zmax));
+  elevationLut = buildElevationLut(zmin, zmax);
+  zRange.value = [zmin, zmax];
+  legendGradient.value = cssGradient(elevationLut, zmin, zmax);
+
+  const renderer = grw.getRenderer();
+  for (const layer of layers) {
+    layer.setZScale(verticalExaggeration.value);
+    layer.setElevationColoring(colorMode.value === 'elevation' ? elevationLut : null);
+    for (const actor of layer.actors) renderer.addActor(actor);
+  }
+  layerControls.splice(
+    0,
+    layerControls.length,
+    ...layers.map((l) => ({ id: l.id, label: l.label, color: l.color, visible: true, opacity: 1 })),
+  );
+  status.value = 'ready';
+  resetCamera(verticalExaggeration.value);
+}
+
+watch(
+  layerControls,
+  (controls) => {
+    for (const c of controls) {
+      const layer = layers.find((l) => l.id === c.id);
+      if (!layer) continue;
+      layer.setVisible(c.visible);
+      layer.setOpacity(c.opacity);
+    }
+    render();
+  },
+  { deep: true },
+);
+
+watch(verticalExaggeration, (ve) => {
+  for (const layer of layers) layer.setZScale(ve);
+  grw?.getRenderer().resetCameraClippingRange();
+  render();
+});
+
+watch(colorMode, (mode) => {
+  for (const layer of layers) layer.setElevationColoring(mode === 'elevation' ? elevationLut : null);
+  render();
+});
+
+onMounted(() => {
+  if (!container.value) return;
+  grw = vtkGenericRenderWindow.newInstance({ background: [0.12, 0.12, 0.14], listenWindowResize: false });
+  grw.setContainer(container.value);
+  grw.resize();
+  resizeObserver = new ResizeObserver(() => grw?.resize());
+  resizeObserver.observe(container.value);
+
+  loadScene().catch((err: unknown) => {
+    console.error(err);
+    errorMessage.value = err instanceof Error ? err.message : String(err);
+    status.value = 'error';
+  });
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  resizeObserver?.disconnect();
+  resizeObserver = null;
+  for (const layer of layers) layer.dispose();
+  layers = [];
+  elevationLut?.delete();
+  elevationLut = null;
+  grw?.delete();
+  grw = null;
+});
+</script>
+
+<template>
+  <div class="basin-scene">
+    <div ref="container" class="viewport"></div>
+    <aside v-if="status === 'ready'" class="panel">
+      <header class="panel-header">
+        <h2>Surfaces</h2>
+        <button type="button" class="link" @click="panelOpen = !panelOpen">
+          {{ panelOpen ? 'Hide' : 'Show' }}
+        </button>
+      </header>
+      <template v-if="panelOpen">
+        <ul class="layers">
+          <li v-for="c in layerControls" :key="c.id" class="layer-row">
+            <label class="layer-toggle">
+              <input v-model="c.visible" type="checkbox" />
+              <span class="swatch" :style="{ background: c.color }"></span>
+              <span class="layer-label">{{ c.label }}</span>
+            </label>
+            <input
+              v-model.number="c.opacity"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              :disabled="!c.visible"
+              :title="`Opacity ${Math.round(c.opacity * 100)}%`"
+            />
+          </li>
+        </ul>
+
+        <label class="field">
+          <span>Vertical exaggeration: {{ verticalExaggeration }}×</span>
+          <input v-model.number="verticalExaggeration" type="range" min="1" max="100" step="1" />
+        </label>
+
+        <fieldset class="field coloring">
+          <legend>Coloring</legend>
+          <label><input v-model="colorMode" type="radio" value="unit" /> Unit color</label>
+          <label><input v-model="colorMode" type="radio" value="elevation" /> Elevation</label>
+        </fieldset>
+
+        <div v-if="colorMode === 'elevation'" class="legend">
+          <div class="legend-bar" :style="{ background: legendGradient }"></div>
+          <div class="legend-labels">
+            <span>{{ formatFeet(zRange[1]) }}</span>
+            <span>{{ formatFeet((zRange[0] + zRange[1]) / 2) }}</span>
+            <span>{{ formatFeet(zRange[0]) }}</span>
+          </div>
+        </div>
+
+        <button type="button" class="reset" @click="resetCamera(verticalExaggeration)">Reset camera</button>
+      </template>
+    </aside>
+    <div v-if="status === 'loading'" class="overlay">Loading surfaces…</div>
+    <div v-else-if="status === 'missing'" class="overlay">
+      No dataset found: run <code>npm run synth</code> and reload.
+    </div>
+    <div v-else-if="status === 'error'" class="overlay error">Failed to load scene: {{ errorMessage }}</div>
+  </div>
+</template>
+
+<style scoped>
+.basin-scene {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.viewport {
+  position: absolute;
+  inset: 0;
+}
+
+.overlay {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 0.75rem 1.25rem;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
+.overlay.error {
+  color: #f88;
+}
+
+.panel {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  width: 17rem;
+  max-height: calc(100% - 1.5rem);
+  overflow-y: auto;
+  padding: 0.6rem 0.8rem;
+  border-radius: 6px;
+  background: rgba(20, 20, 24, 0.85);
+  font-size: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+.panel-header h2 {
+  margin: 0;
+  font-size: 0.95rem;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: #9cf;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.layers {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.layer-row {
+  display: grid;
+  grid-template-columns: 1fr 5rem;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.layer-row input[type='range'] {
+  width: 100%;
+}
+
+.layer-toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.layer-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swatch {
+  flex: none;
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+
+.coloring {
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  flex-direction: row;
+  gap: 0.8rem;
+}
+
+.coloring legend {
+  padding: 0 0.2rem;
+}
+
+.legend {
+  display: flex;
+  gap: 0.5rem;
+  height: 8rem;
+}
+
+.legend-bar {
+  width: 0.9rem;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.legend-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+button.reset {
+  align-self: flex-start;
+}
+
+code {
+  font-family: ui-monospace, monospace;
+}
+</style>

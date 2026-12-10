@@ -1,0 +1,70 @@
+/** Every dataset directory describes itself with this file. */
+export const LAYOUT_FILE = 'layout.json';
+
+export interface SurfaceLayout {
+  /** Stable id. */
+  id: string;
+  /** Name shown in the viewer. */
+  label: string;
+  /** ZMAP file name inside the layout's `gridDir`. */
+  file: string;
+  /** CSS hex color, e.g. `#4e79a7`. */
+  color: string;
+  /** Optional display position; see `displayOrder`. */
+  'z-order'?: number;
+}
+
+/** What a dataset contains and where. Paths are relative to the dataset directory. */
+export interface DatasetLayout {
+  gridDir: string;
+  /** Shallowest to deepest. */
+  surfaces: SurfaceLayout[];
+  prjPath: string;
+  crsName: string;
+}
+
+/** Parses and checks the text of a `layout.json`; `where` names it in error messages. */
+export function parseLayout(text: string, where: string): DatasetLayout {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    throw new Error(`${where} is not valid JSON (${msg}). Check for a trailing comma or a comment.`);
+  }
+  return validateLayout(raw, where);
+}
+
+/** Checks a parsed `layout.json`; `where` names it in error messages. */
+export function validateLayout(raw: unknown, where: string): DatasetLayout {
+  const layout = raw as DatasetLayout;
+  const ids = new Set<string>();
+  for (const s of layout?.surfaces ?? []) {
+    if (!/^[a-z0-9_]+$/.test(s.id)) throw new Error(`${where}: surface id ${JSON.stringify(s.id)} must be [a-z0-9_]+`);
+    if (ids.has(s.id)) throw new Error(`${where}: duplicate surface id ${s.id}`);
+    if (!/^#[0-9a-fA-F]{6}$/.test(s.color)) throw new Error(`${where}: surface ${s.id}: color must be #rrggbb`);
+    if (!s.label || !s.file) throw new Error(`${where}: surface ${s.id}: label and file are required`);
+    if (s['z-order'] !== undefined && !Number.isFinite(s['z-order'])) {
+      throw new Error(`${where}: surface ${s.id}: z-order must be a number`);
+    }
+    ids.add(s.id);
+  }
+  if (ids.size === 0) throw new Error(`${where}: no surfaces`);
+  if (!layout.gridDir || !layout.prjPath || !layout.crsName) throw new Error(`${where}: gridDir, prjPath and crsName are required`);
+  return layout;
+}
+
+/**
+ * Surfaces in display order: those with a `z-order` first, ascending, then the rest in list order.
+ * Ties keep list order.
+ */
+export function displayOrder(surfaces: SurfaceLayout[]): SurfaceLayout[] {
+  const withZ = surfaces.filter((s) => s['z-order'] !== undefined);
+  const withoutZ = surfaces.filter((s) => s['z-order'] === undefined);
+  return [...withZ.sort((a, b) => a['z-order']! - b['z-order']!), ...withoutZ];
+}
+
+/** Path of a surface's ZMAP file relative to the dataset directory. */
+export function gridPath(layout: DatasetLayout, s: SurfaceLayout): string {
+  return `${layout.gridDir}/${s.file}`;
+}

@@ -1,0 +1,148 @@
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { parseZmap } from '../../src/data/zmap.ts';
+import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
+import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
+import { SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
+
+const OPTS = { nx: 48, ny: 36, spacing: 45000 };
+
+let root: string;
+let src: string;
+let summary: SyntheticSummary;
+
+beforeAll(() => {
+  root = mkdtempSync(join(tmpdir(), 'ilbasin-synth-'));
+  src = join(root, 'dataset');
+  summary = makeSynthetic(src, OPTS);
+});
+
+afterAll(() => {
+  rmSync(root, { recursive: true, force: true });
+});
+
+const SURFACES = SYNTHETIC_LAYOUT.surfaces;
+
+function gridPath(dir: string, k: number): string {
+  return join(dir, SYNTHETIC_LAYOUT.gridDir, SURFACES[k].file);
+}
+
+describe('dataset layouts', () => {
+  it('synthetic: generic layer names, recorded in layout.json', () => {
+    expect(SURFACES.map((s) => s.file)).toEqual(SURFACES.map((_, k) => `layer_${k + 1}_top`));
+    expect(SURFACES.map((s) => s.label)).toEqual(SURFACES.map((_, k) => `Layer ${k + 1} top`));
+    expect(JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'))).toEqual(SYNTHETIC_LAYOUT);
+    expect(readLayout(src)).toEqual(SYNTHETIC_LAYOUT);
+  });
+
+  it('rejects a directory without layout.json', () => {
+    expect(() => readLayout(root)).toThrow(/no layout\.json/);
+  });
+});
+
+describe('synthetic grids', () => {
+  it('parse with the generated size, spacing, empty nodes and z range', () => {
+    for (const [k, s] of SURFACES.entries()) {
+      const want = summary.grids[s.id];
+      const grid = parseZmap(readFileSync(gridPath(src, k), 'utf8'));
+      expect(grid.nx).toBe(OPTS.nx);
+      expect(grid.ny).toBe(OPTS.ny);
+      expect(grid.dx).toBeCloseTo(OPTS.spacing, 6);
+      expect(grid.dy).toBeCloseTo(OPTS.spacing, 6);
+      expect([grid.xmin, grid.ymin]).toEqual([want.xmin, want.ymin]);
+
+      const finite = Array.from(grid.values).filter((v) => !Number.isNaN(v));
+      expect(grid.values.length - finite.length).toBe(want.nullCount);
+      expect(want.nullCount).toBeGreaterThan(0);
+      expect(finite.length).toBeGreaterThan(0);
+      expect(Math.min(...finite)).toBeCloseTo(want.zmin, 2);
+      expect(Math.max(...finite)).toBeCloseTo(want.zmax, 2);
+    }
+  });
+
+  it('are stacked shallowest to deepest', () => {
+    const grids = SURFACES.map((_, k) => parseZmap(readFileSync(gridPath(src, k), 'utf8')));
+    for (let k = 1; k < grids.length; k++) {
+      for (let n = 0; n < grids[k].values.length; n++) {
+        const upper = grids[k - 1].values[n];
+        if (!Number.isNaN(upper)) expect(grids[k].values[n]).toBeLessThan(upper);
+      }
+    }
+  });
+
+  it('is deterministic', () => {
+    const again = join(root, 'again');
+    makeSynthetic(again, OPTS);
+    for (let k = 0; k < SURFACES.length; k++) {
+      expect(readFileSync(gridPath(again, k), 'utf8')).toBe(readFileSync(gridPath(src, k), 'utf8'));
+    }
+  });
+});
+
+/** A fetch that serves `dir` at `http://test/`, answering 404 for missing files. */
+function diskFetch(dir: string) {
+  return async (url: string): Promise<Response> => {
+    const file = join(dir, decodeURIComponent(new URL(url).pathname));
+    return existsSync(file) ? new Response(readFileSync(file)) : new Response(null, { status: 404 });
+  };
+}
+
+describe('loadDataset on synthetic data', () => {
+  it('reads every grid named in layout.json, with labels, colors and statistics', async () => {
+    const { surfaces } = await loadDataset('http://test/', diskFetch(src));
+    expect(surfaces.map((e) => [e.id, e.label, e.color])).toEqual(SURFACES.map((s) => [s.id, s.label, s.color]));
+    for (const e of surfaces) {
+      const want = summary.grids[e.id];
+      expect([e.grid.nx, e.grid.ny, e.nullCount]).toEqual([want.nx, want.ny, want.nullCount]);
+      expect(e.zmin).toBeCloseTo(want.zmin, 2);
+      expect(e.zmax).toBeCloseTo(want.zmax, 2);
+    }
+  });
+
+  it('reports a directory without layout.json as missing', async () => {
+    await expect(loadDataset('http://test/', diskFetch(join(root, 'nowhere')))).rejects.toBeInstanceOf(DatasetMissingError);
+  });
+});
+
+describe('z-order', () => {
+  const surf = (id: string, z?: number): SurfaceLayout => ({ id, label: id, file: id, color: '#000000', ...(z === undefined ? {} : { 'z-order': z }) });
+
+  it('puts surfaces with a z-order first, ascending, then the rest in list order', () => {
+    const list = [surf('a'), surf('b', 2), surf('c'), surf('d', -1), surf('e', 2), surf('f')];
+    expect(displayOrder(list).map((s) => s.id)).toEqual(['d', 'b', 'e', 'a', 'c', 'f']);
+  });
+
+  it('keeps list order when no surface has one', () => {
+    expect(displayOrder(SURFACES)).toEqual(SURFACES);
+  });
+
+  it('sets the viewer order from it', async () => {
+    const layoutFile = join(src, LAYOUT_FILE);
+    const original = readFileSync(layoutFile, 'utf8');
+    const surfaces = SURFACES.map((s, k) => (k === 6 ? { ...s, 'z-order': 0 } : k === 2 ? { ...s, 'z-order': 1 } : s));
+    try {
+      writeFileSync(layoutFile, JSON.stringify({ ...SYNTHETIC_LAYOUT, surfaces }));
+      const { surfaces: entries } = await loadDataset('http://test/', diskFetch(src));
+      expect(entries.map((e) => e.id)).toEqual(
+        ['layer_7_top', 'layer_3_top', 'layer_1_top', 'layer_2_top', 'layer_4_top', 'layer_5_top', 'layer_6_top', 'layer_8_top'],
+      );
+    } finally {
+      writeFileSync(layoutFile, original);
+    }
+  });
+
+  it('names layout.json when it is not valid JSON', () => {
+    const bad = mkdtempSync(join(root, 'badjson-'));
+    writeFileSync(join(bad, LAYOUT_FILE), '{ "gridDir": "grids",\n}\n');
+    expect(() => readLayout(bad)).toThrow(/layout\.json is not valid JSON.*trailing comma/);
+  });
+
+  it('rejects a z-order that is not a number', () => {
+    const surfaces = SURFACES.map((s, k) => (k === 0 ? { ...s, 'z-order': 'top' } : s));
+    const bad = mkdtempSync(join(root, 'bad-'));
+    writeFileSync(join(bad, LAYOUT_FILE), JSON.stringify({ ...SYNTHETIC_LAYOUT, surfaces }));
+    expect(() => readLayout(bad)).toThrow(/z-order must be a number/);
+  });
+});
