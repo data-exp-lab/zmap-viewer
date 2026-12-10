@@ -187,7 +187,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="basin-scene">
+  <div class="zmap-scene">
     <div ref="container" class="viewport"></div>
     <aside v-if="status === 'ready'" class="panel">
       <header class="panel-header">
@@ -248,7 +248,7 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.basin-scene {
+.zmap-scene {
   position: relative;
   width: 100%;
   height: 100%;

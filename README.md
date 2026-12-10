@@ -1,6 +1,6 @@
-# ILBasinSandbox
+# zmap-viewer
 
-A vtk.js + Vue 3 + TypeScript viewer for Illinois Basin structure surfaces (ZMAP grids), shown in a single 3D scene in the dataset's native projected coordinates (x, y, z in feet).
+A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates (x, y, z in feet).
 
 ## Setup
 
@@ -11,7 +11,7 @@ npm install
 
 ## Data
 
-By default every command works on a **synthetic** dataset in `.synthetic/` (gitignored, never committed). `npm run synth` generates it with `scripts/make-synthetic.ts`: 8 ZMAP grids `grids/layer_1_top` … `grids/layer_8_top` (shallowest first), an invented projection file `projection/synthetic_tm.prj` (WGS84 transverse Mercator in US feet, centred on the grid), and `layout.json`. Its content is invented, but placed to roughly cover the Illinois Basin. The default 80×95 grid at 24000 ft spans about 91.9–84.9 W and 36.1–42.4 N, and the bowl is deepest in southern Illinois / western Kentucky (about 88.1 W, 38.0 N). To move it, change `ILLINOIS_BASIN_CENTER` and `ILLINOIS_BASIN_DEPOCENTER` in `scripts/lib/synthetic.ts`. The data is a tilted basin bowl, stacked surfaces and empty nodes outside an invented boundary. Output is deterministic.
+By default every command works on a **synthetic** dataset in `.synthetic/` (gitignored, never committed). `npm run synth` generates it with `scripts/make-synthetic.ts`: 8 ZMAP grids `grids/layer_1_top` … `grids/layer_8_top` (shallowest first), an invented projection file `projection/synthetic_tm.prj` (WGS84 transverse Mercator in US feet, centred on the grid), and `layout.json`. Its content is invented; the default location was chosen to roughly coincide with the Illinois Basin. The default 80×95 grid at 24000 ft spans about 91.9–84.9 W and 36.1–42.4 N, and the bowl is deepest in southern Illinois / western Kentucky (about 88.1 W, 38.0 N). To move it, change `SCENE_CENTER` and `SCENE_DEPOCENTER` in `scripts/lib/synthetic.ts`. The data is a tilted basin bowl, stacked surfaces and empty nodes outside an invented boundary. Output is deterministic.
 
 ### Dataset layout files
 

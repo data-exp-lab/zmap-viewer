@@ -14,7 +14,7 @@ let src: string;
 let summary: SyntheticSummary;
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), 'ilbasin-synth-'));
+  root = mkdtempSync(join(tmpdir(), 'zmap-viewer-synth-'));
   src = join(root, 'dataset');
   summary = makeSynthetic(src, OPTS);
 });

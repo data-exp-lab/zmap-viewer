@@ -14,10 +14,10 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
   crsName: 'Synthetic_Transverse_Mercator',
 };
 
-/** With the default size and spacing the grid spans about 91.9–84.9 W, 36.1–42.4 N, roughly the Illinois Basin. */
-export const ILLINOIS_BASIN_CENTER: [number, number] = [-88.3, 39.3];
-/** Roughly southern Illinois / western Kentucky. */
-export const ILLINOIS_BASIN_DEPOCENTER: [number, number] = [-88.0, 37.9];
+/** Default grid centre, [lon, lat] in degrees. */
+export const SCENE_CENTER: [number, number] = [-88.3, 39.3];
+/** Default deepest point of the synthetic bowl, [lon, lat] in degrees. */
+export const SCENE_DEPOCENTER: [number, number] = [-88.0, 37.9];
 
 /** An invented CRS: WGS84 transverse Mercator in US feet, centred on the grid. */
 export const SYNTHETIC_PRJ =
@@ -25,8 +25,8 @@ export const SYNTHETIC_PRJ =
   'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
   'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
   'PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],' +
-  `PARAMETER["Central_Meridian",${ILLINOIS_BASIN_CENTER[0]}],PARAMETER["Scale_Factor",1.0],` +
-  `PARAMETER["Latitude_Of_Origin",${ILLINOIS_BASIN_CENTER[1]}],` +
+  `PARAMETER["Central_Meridian",${SCENE_CENTER[0]}],PARAMETER["Scale_Factor",1.0],` +
+  `PARAMETER["Latitude_Of_Origin",${SCENE_CENTER[1]}],` +
   'UNIT["Foot_US",0.3048006096012192]]';
 
 const ZMAP_NULL = 1e31;
@@ -161,7 +161,7 @@ export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): Synt
 
   const projection = proj4('EPSG:4326', SYNTHETIC_PRJ);
   const toNative = projection.forward as (lonLat: [number, number]) => number[];
-  const grids = makeGrids(nx, ny, spacing, toNative(opts.center ?? ILLINOIS_BASIN_CENTER), toNative(opts.depocenter ?? ILLINOIS_BASIN_DEPOCENTER));
+  const grids = makeGrids(nx, ny, spacing, toNative(opts.center ?? SCENE_CENTER), toNative(opts.depocenter ?? SCENE_DEPOCENTER));
   const summary: SyntheticSummary = { grids: {} };
 
   const layout = SYNTHETIC_LAYOUT;

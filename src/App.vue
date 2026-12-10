@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import BasinScene from './components/BasinScene.vue';
+import ZmapScene from './components/ZmapScene.vue';
 </script>
 
 <template>
   <main class="app">
-    <BasinScene />
+    <ZmapScene />
   </main>
 </template>
 
