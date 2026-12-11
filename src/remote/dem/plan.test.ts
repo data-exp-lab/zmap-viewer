@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
+import { makeSynthetic, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform } from '../../geo/crs';
 import type { Footprint } from '../../scene/footprint';
 import { DEM_EXTENT, DEM_SERVICE_URL, planDem, type Bbox, type DemSettings } from './plan';
@@ -120,5 +123,32 @@ describe('planDem', () => {
     // 2000 US ft is about 610 m of ground.
     expect(plan.request!.width).toBeGreaterThan(600);
     expect(plan.request!.width).toBeLessThan(630);
+  });
+});
+
+describe('the default synthetic grid', () => {
+  it('lies inside the coverage of the DEM', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'zmap-viewer-dem-'));
+    try {
+      const grid = Object.values(makeSynthetic(dir).grids)[0];
+      const xmax = grid.xmin + (grid.nx - 1) * grid.dx;
+      const ymax = grid.ymin + (grid.ny - 1) * grid.dy;
+      const transform = await createSceneTransform(SYNTHETIC_PRJ);
+      const [west, south, east, north] = DEM_EXTENT;
+      for (const [x, y] of [
+        [grid.xmin, grid.ymin],
+        [xmax, grid.ymin],
+        [xmax, ymax],
+        [grid.xmin, ymax],
+      ]) {
+        const [mx, my] = transform.fromScene(x, y);
+        expect(mx).toBeGreaterThan(west);
+        expect(mx).toBeLessThan(east);
+        expect(my).toBeGreaterThan(south);
+        expect(my).toBeLessThan(north);
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
