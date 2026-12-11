@@ -9,6 +9,7 @@ import {
   datumFamily,
   loadSceneCrs,
   loadSceneTransform,
+  normalizeWkt,
   type SceneTransform,
 } from './crs.ts';
 
@@ -129,6 +130,12 @@ describe('createSceneTransform', () => {
     expect(t.linearUnitMeters).toBeCloseTo(meters, 12);
   });
 
+  it('accepts single-quoted WKT', async () => {
+    const t = await createSceneTransform(NAD83.replaceAll('"', "'"));
+    expect(t.datumStatus).toBe('approx-nad83');
+    expectControlPoints(t, CONTROL.nad83);
+  });
+
   it('rejects a geographic CRS', async () => {
     const geographic = NAD83.slice(NAD83.indexOf('GEOGCS'), NAD83.indexOf(',PROJECTION'));
     await expect(createSceneTransform(geographic)).rejects.toThrow('projected');
@@ -164,6 +171,22 @@ describe('datumFamily', () => {
     ['D_WGS_1972', 'unknown'],
   ])('%s is %s', (name, family) => {
     expect(datumFamily(`GEOGCS["x",DATUM["${name}"]]`)).toBe(family);
+  });
+});
+
+describe('normalizeWkt', () => {
+  it('replaces single quotes around names but not apostrophes inside them', () => {
+    expect(normalizeWkt(" PROJCS['O'Brien', GEOGCS[ 'x' ],UNIT['Foot',0.3048]] ")).toBe(
+      'PROJCS["O\'Brien", GEOGCS[ "x" ],UNIT["Foot",0.3048]]',
+    );
+  });
+
+  it('leaves double-quoted WKT unchanged', () => {
+    expect(normalizeWkt(NAD83)).toBe(NAD83);
+  });
+
+  it('classifies the datum of single-quoted WKT', () => {
+    expect(datumFamily(NAD27.replaceAll('"', "'"))).toBe('nad27');
   });
 });
 

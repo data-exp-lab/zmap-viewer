@@ -44,12 +44,21 @@ export interface SceneTransformOptions {
 
 export type DatumFamily = 'wgs84' | 'towgs84' | 'nad83' | 'nad27' | 'unknown';
 
+/**
+ * Some exporters quote WKT names with `'`, which proj4's parser rejects. Only quotes next to
+ * WKT delimiters are replaced, so an apostrophe inside a name survives.
+ */
+export function normalizeWkt(prjText: string): string {
+  return prjText.trim().replace(/(?<=[[(,]\s*)'|'(?=\s*[\]),])/g, '"');
+}
+
 function datumName(prjText: string): string {
   return /\b(?:DATUM|ENSEMBLE|TRF)\s*[[(]\s*"([^"]*)"/i.exec(prjText)?.[1] ?? '';
 }
 
 /** Classifies the datum of a WKT definition, in either ESRI or OGC naming. */
 export function datumFamily(prjText: string): DatumFamily {
+  prjText = normalizeWkt(prjText);
   if (/\bTOWGS84\s*[[(]/i.test(prjText)) return 'towgs84';
   const name = datumName(prjText)
     .toLowerCase()
@@ -112,7 +121,7 @@ function guarded(fn: (p: Point) => Point): (a: number, b: number) => Point {
 
 /** Builds the transform for the projected CRS defined by the WKT text of a `.prj`. */
 export async function createSceneTransform(prjText: string, options: SceneTransformOptions = {}): Promise<SceneTransform> {
-  const wkt = prjText.trim();
+  const wkt = normalizeWkt(prjText);
   const scene = new proj4.Proj(wkt) as InstanceType<typeof proj4.Proj> & { projName?: string; to_meter?: number };
   if (scene.projName === 'longlat') throw new Error('The scene CRS must be projected, not geographic');
 
