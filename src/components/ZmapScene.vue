@@ -3,14 +3,20 @@ import { onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vu
 import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
+import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
 import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
-import { buildElevationLut, cssGradient } from '../scene/colorMap';
+import { RemoteLayerController, type RemoteView } from '../remote/controller';
+import { remoteSources } from '../remote/sources';
+import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
 import { computeFootprint, type Footprint } from '../scene/footprint';
-import { SurfaceLayer, type Bounds } from '../scene/layers';
+import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
+import { PointCloudLayer } from '../scene/pointCloud';
+import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
 const DEFAULT_VE = 25;
 const DEFAULT_MAX_VIEW_METERS = 100_000;
+const DEFAULT_POINT_SIZE = 2;
 
 type ColorMode = 'unit' | 'elevation';
 
@@ -34,19 +40,19 @@ const legendGradient = ref('');
 const panelOpen = ref(true);
 const sceneTransform = shallowRef<SceneTransform | null>(null);
 const datumWarning = ref('');
+const remoteRows = ref<RemoteRow[]>([]);
 
 let grw: vtkGenericRenderWindow | null = null;
 let resizeObserver: ResizeObserver | null = null;
 let layers: SurfaceLayer[] = [];
 let elevationLut: vtkColorTransferFunction | null = null;
 let disposed = false;
+const remotes = new Map<string, { layer: PointCloudLayer; controller: RemoteLayerController<object> }>();
+let remoteOrigin: Vec3 = [0, 0, 0];
+let interactionSubscription: { unsubscribe(): void } | null = null;
 
 function render(): void {
   grw?.getRenderWindow().render();
-}
-
-function formatFeet(z: number): string {
-  return `${Math.round(z).toLocaleString()} ft`;
 }
 
 function sceneBounds(zScale: number): Bounds {
@@ -77,6 +83,87 @@ function resetCamera(zScale: number): void {
   renderer.resetCamera(b);
   renderer.resetCameraClippingRange();
   grw.getRenderWindow().render();
+  viewChanged();
+}
+
+function viewChanged(): void {
+  for (const { controller } of remotes.values()) controller.viewChanged();
+}
+
+function remoteView(): RemoteView | null {
+  const transform = sceneTransform.value;
+  const footprint = viewFootprint();
+  if (!transform || !footprint) return null;
+  return { footprint, ctx: { transform, origin: remoteOrigin, fetch: (url, init) => fetch(url, init) } };
+}
+
+/** Rows start hidden and empty. They need the CRS, so there are none without it. */
+function createRemoteLayers(): void {
+  if (disposed || !grw || !sceneTransform.value) return;
+  const renderer = grw.getRenderer();
+  const b = sceneBounds(1);
+  remoteOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
+
+  remoteRows.value = remoteSources.map((source) => ({
+    id: source.id,
+    label: source.label,
+    attribution: source.attribution,
+    settingsSchema: source.settingsSchema,
+    visible: false,
+    pointSize: DEFAULT_POINT_SIZE,
+    legend: null,
+    state: { status: 'idle', settings: source.defaultSettings, plan: null, progress: null, pointCount: null, error: null },
+  }));
+
+  for (const [i, source] of remoteSources.entries()) {
+    const row = remoteRows.value[i];
+    const layer = new PointCloudLayer(source.id, source.label);
+    layer.setVisible(false);
+    layer.setPointSize(DEFAULT_POINT_SIZE);
+    layer.setZScale(verticalExaggeration.value);
+    for (const actor of layer.actors) renderer.addActor(actor);
+
+    const controller = new RemoteLayerController<object>({
+      source,
+      getView: remoteView,
+      onChange: (state) => {
+        row.state = state;
+      },
+      layer: {
+        setData: (data) => {
+          layer.setData(data);
+          const range = layer.elevationRange;
+          row.legend = range && { range, gradient: cssGradient(layer.lut, ...range) };
+          renderer.resetCameraClippingRange();
+          render();
+        },
+      },
+    });
+    row.state = controller.state;
+    remotes.set(source.id, { layer, controller });
+  }
+}
+
+function setRemoteVisible(row: RemoteRow, visible: boolean): void {
+  const remote = remotes.get(row.id);
+  if (!remote) return;
+  row.visible = visible;
+  remote.layer.setVisible(visible);
+  remote.controller.setActive(visible);
+  grw?.getRenderer().resetCameraClippingRange();
+  render();
+}
+
+function refreshRemote(row: RemoteRow): void {
+  // Refresh first, so that showing the row does not start a second plan.
+  void remotes.get(row.id)?.controller.refresh({ confirmed: row.state.status === 'over-budget' });
+  setRemoteVisible(row, true);
+}
+
+function setRemotePointSize(row: RemoteRow, size: number): void {
+  row.pointSize = size;
+  remotes.get(row.id)?.layer.setPointSize(size);
+  render();
 }
 
 /** Null until the CRS is loaded. `maxDistance` is in scene units. */
@@ -149,6 +236,7 @@ async function loadScene(): Promise<void> {
   status.value = 'ready';
   resetCamera(verticalExaggeration.value);
   await loadCrs(dataset);
+  createRemoteLayers();
 }
 
 watch(
@@ -167,8 +255,10 @@ watch(
 
 watch(verticalExaggeration, (ve) => {
   for (const layer of layers) layer.setZScale(ve);
+  for (const { layer } of remotes.values()) layer.setZScale(ve);
   grw?.getRenderer().resetCameraClippingRange();
   render();
+  viewChanged();
 });
 
 watch(colorMode, (mode) => {
@@ -183,8 +273,14 @@ onMounted(() => {
   grw = vtkGenericRenderWindow.newInstance({ background: [0.12, 0.12, 0.14], listenWindowResize: false });
   grw.setContainer(container.value);
   grw.resize();
-  resizeObserver = new ResizeObserver(() => grw?.resize());
+  resizeObserver = new ResizeObserver(() => {
+    grw?.resize();
+    viewChanged();
+  });
   resizeObserver.observe(container.value);
+  // The style, not the interactor, emits this after drag, wheel and pinch interactions.
+  const style = grw.getInteractor().getInteractorStyle() as vtkInteractorStyle;
+  interactionSubscription = style.onEndInteractionEvent(viewChanged);
 
   loadScene().catch((err: unknown) => {
     console.error(err);
@@ -197,6 +293,13 @@ onBeforeUnmount(() => {
   disposed = true;
   resizeObserver?.disconnect();
   resizeObserver = null;
+  interactionSubscription?.unsubscribe();
+  interactionSubscription = null;
+  for (const { layer, controller } of remotes.values()) {
+    controller.dispose();
+    layer.dispose();
+  }
+  remotes.clear();
   for (const layer of layers) layer.dispose();
   layers = [];
   elevationLut?.delete();
@@ -258,6 +361,22 @@ onBeforeUnmount(() => {
         </div>
 
         <button type="button" class="reset" @click="resetCamera(verticalExaggeration)">Reset camera</button>
+
+        <section v-if="remoteRows.length" class="remote">
+          <h2>Remote layers</h2>
+          <ul class="layers">
+            <RemoteLayerRow
+              v-for="row in remoteRows"
+              :key="row.id"
+              :row="row"
+              @visible="setRemoteVisible(row, $event)"
+              @refresh="refreshRemote(row)"
+              @cancel="remotes.get(row.id)?.controller.cancel()"
+              @setting="(key, value) => remotes.get(row.id)?.controller.setSetting(key, value)"
+              @point-size="setRemotePointSize(row, $event)"
+            />
+          </ul>
+        </section>
       </template>
     </aside>
     <div v-if="status === 'loading'" class="overlay">Loading surfaces…</div>
@@ -317,7 +436,8 @@ onBeforeUnmount(() => {
   align-items: baseline;
 }
 
-.panel-header h2 {
+.panel-header h2,
+.remote h2 {
   margin: 0;
   font-size: 0.95rem;
 }
@@ -376,6 +496,14 @@ button.link {
   height: 0.8rem;
   border-radius: 2px;
   border: 1px solid rgba(255, 255, 255, 0.4);
+}
+
+.remote {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  padding-top: 0.5rem;
 }
 
 .field {

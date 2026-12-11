@@ -1,0 +1,220 @@
+<script lang="ts">
+import type { RemoteState } from '../remote/controller';
+import type { SettingField } from '../remote/types';
+
+export interface RemoteRow {
+  id: string;
+  label: string;
+  attribution: string;
+  settingsSchema: SettingField[];
+  visible: boolean;
+  pointSize: number;
+  state: RemoteState<object>;
+  /** The layer's own color scale, once it has data. */
+  legend: { range: [number, number]; gradient: string } | null;
+}
+</script>
+
+<script setup lang="ts">
+import { computed } from 'vue';
+import { statusLine } from '../remote/format';
+import { formatFeet } from '../scene/colorMap';
+
+const props = defineProps<{ row: RemoteRow }>();
+const emit = defineEmits<{
+  visible: [visible: boolean];
+  refresh: [];
+  cancel: [];
+  setting: [key: string, value: unknown];
+  pointSize: [px: number];
+}>();
+
+const busy = computed(
+  () => props.row.state.status === 'loading' || props.row.state.status === 'planning',
+);
+
+function settingValue(key: string): unknown {
+  return (props.row.state.settings as Record<string, unknown>)[key];
+}
+
+function input(event: Event): HTMLInputElement {
+  return event.target as HTMLInputElement;
+}
+
+function changeNumber(key: string, event: Event): void {
+  const el = input(event);
+  emit('setting', key, el.valueAsNumber);
+  // The value may have been clamped to what it already was, which would not redraw the input.
+  el.value = String(settingValue(key));
+}
+</script>
+
+<template>
+  <li class="remote-row">
+    <div class="head">
+      <label class="toggle">
+        <input type="checkbox" :checked="row.visible" @change="emit('visible', input($event).checked)" />
+        <span class="label">{{ row.label }}</span>
+      </label>
+      <template v-if="busy">
+        <span class="spinner" aria-hidden="true"></span>
+        <button type="button" @click="emit('cancel')">Cancel</button>
+      </template>
+      <button v-else type="button" @click="emit('refresh')">
+        {{ row.state.status === 'over-budget' ? 'Fetch anyway' : 'Refresh' }}
+      </button>
+    </div>
+    <p
+      class="status"
+      :class="{ error: row.state.status === 'error', warning: row.state.status === 'over-budget' }"
+      role="status"
+    >
+      {{ statusLine(row.state) }}
+    </p>
+    <p v-if="row.state.plan?.summary" class="note">{{ row.state.plan.summary }}</p>
+
+    <details>
+      <summary>Settings</summary>
+      <div class="settings">
+        <template v-for="f in row.settingsSchema" :key="f.key">
+          <label v-if="f.type === 'checkbox'">
+            <input
+              type="checkbox"
+              :checked="settingValue(f.key) === true"
+              @change="emit('setting', f.key, input($event).checked)"
+            />
+            {{ f.label }}
+          </label>
+          <label v-else>
+            {{ f.label }}
+            <input
+              type="number"
+              :min="f.min"
+              :max="f.max"
+              :step="f.step"
+              :value="settingValue(f.key)"
+              @change="changeNumber(f.key, $event)"
+            />
+            {{ f.unit }}
+          </label>
+        </template>
+        <label>
+          Point size: {{ row.pointSize }} px
+          <input
+            type="range"
+            min="1"
+            max="8"
+            step="1"
+            :value="row.pointSize"
+            @input="emit('pointSize', input($event).valueAsNumber)"
+          />
+        </label>
+      </div>
+    </details>
+
+    <div v-if="row.visible && row.legend" class="legend">
+      <div class="legend-bar" :style="{ background: row.legend.gradient }"></div>
+      <div class="legend-labels">
+        <span>{{ formatFeet(row.legend.range[1]) }}</span>
+        <span>{{ formatFeet(row.legend.range[0]) }}</span>
+      </div>
+    </div>
+    <p class="note">{{ row.attribution }}</p>
+  </li>
+</template>
+
+<style scoped>
+.remote-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.status.error {
+  color: #f88;
+}
+
+.status.warning {
+  color: #fc6;
+}
+
+.note {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+summary {
+  cursor: pointer;
+}
+
+.settings {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  padding: 0.25rem 0 0 0.8rem;
+}
+
+.settings input[type='number'] {
+  width: 6rem;
+}
+
+.legend {
+  display: flex;
+  gap: 0.5rem;
+  height: 5rem;
+}
+
+.legend-bar {
+  width: 0.9rem;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+}
+
+.legend-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+
+.spinner {
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.3);
+  border-top-color: #9cf;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+</style>
