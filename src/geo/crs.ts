@@ -33,6 +33,8 @@ export interface SceneTransform {
   datumStatus: DatumStatus;
   /** Set unless `datumStatus` is `'exact'`. */
   datumWarning?: string;
+  /** The inputs of `createSceneTransform`, for building the same transform in a worker. */
+  definition: { prjText: string; gridData?: ArrayBuffer };
 }
 
 export interface SceneTransformOptions {
@@ -150,6 +152,7 @@ export async function createSceneTransform(prjText: string, options: SceneTransf
     sceneToLonLatBatch: batch(sceneToLonLat),
     lonLatToSceneBatch: batch(lonLatToScene),
     linearUnitMeters: scene.to_meter ?? 1,
+    definition: { prjText, gridData: options.gridData },
     ...datumReport(family, datumName(wkt), gridError),
   };
 }
