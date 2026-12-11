@@ -15,6 +15,43 @@ export interface BoundaryData {
 
 export type DrapeGrid = Pick<ZmapGrid, 'nx' | 'ny' | 'xmin' | 'ymin' | 'dx' | 'dy' | 'values'>;
 
+/** A surface to drape lines on: a ZMAP surface, or the flat plane from {@link flatDrapeTarget}. */
+export interface DrapeTarget {
+  id: string;
+  label: string;
+  grid: DrapeGrid;
+  /** Overrides {@link DrapeOptions.maxSegment}. */
+  maxSegment?: number;
+}
+
+export const FLAT_TARGET_ID = '__flat-top__';
+
+/**
+ * A horizontal plane at the highest elevation of all surfaces, covering the combined x/y extent
+ * of their grids, so lines show around the data as well as on it.
+ */
+export function flatDrapeTarget(surfaces: readonly { grid: DrapeGrid; zmax: number }[]): DrapeTarget | null {
+  let xmin = Infinity;
+  let xmax = -Infinity;
+  let ymin = Infinity;
+  let ymax = -Infinity;
+  let z = -Infinity;
+  for (const { grid, zmax } of surfaces) {
+    xmin = Math.min(xmin, grid.xmin);
+    xmax = Math.max(xmax, grid.xmin + (grid.nx - 1) * grid.dx);
+    ymin = Math.min(ymin, grid.ymin);
+    ymax = Math.max(ymax, grid.ymin + (grid.ny - 1) * grid.dy);
+    if (Number.isFinite(zmax)) z = Math.max(z, zmax);
+  }
+  if (!(xmax > xmin && ymax > ymin && Number.isFinite(z))) return null;
+  return {
+    id: FLAT_TARGET_ID,
+    label: 'Flat, top of data',
+    grid: { nx: 2, ny: 2, xmin, ymin, dx: xmax - xmin, dy: ymax - ymin, values: new Float32Array(4).fill(z) },
+    maxSegment: Infinity,
+  };
+}
+
 export interface DrapeOptions {
   /** Subtracted from every output point. */
   origin?: Vec3;
@@ -180,7 +217,7 @@ export function drapeLines(lines: readonly Line2[], grid: DrapeGrid, options: Dr
       integerCrossings(v0, dv, t0, t1, ts);
       integerCrossings(u0 - v0, du - dv, t0, t1, ts);
       const length = Math.hypot(x1 - x0, y1 - y0) * (t1 - t0);
-      const steps = Math.ceil(length / maxSegment);
+      const steps = Number.isFinite(maxSegment) ? Math.ceil(length / maxSegment) : 1;
       for (let k = 1; k < steps; k++) ts.push(t0 + ((t1 - t0) * k) / steps);
       ts.sort((a, b) => a - b);
 

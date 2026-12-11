@@ -2,8 +2,7 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
-import type { Surface } from '../data/dataset';
-import { drapeLines, type Line2 } from './boundaries/drape';
+import { drapeLines, type DrapeTarget, type Line2 } from './boundaries/drape';
 import type { SceneLayer, Vec3 } from './layers';
 
 export type BoundaryKind = 'state' | 'county';
@@ -38,7 +37,7 @@ export class BoundaryLayer implements SceneLayer {
   attribution = '';
 
   private readonly parts: Record<BoundaryKind, KindParts>;
-  private target: Surface | null = null;
+  private target: DrapeTarget | null = null;
   private visible = true;
 
   constructor(origin: Vec3 = [0, 0, 0]) {
@@ -64,7 +63,7 @@ export class BoundaryLayer implements SceneLayer {
     this.actors = KINDS.map((k) => this.parts[k].actor);
   }
 
-  get drapeTarget(): Surface | null {
+  get drapeTarget(): DrapeTarget | null {
     return this.target;
   }
 
@@ -81,8 +80,8 @@ export class BoundaryLayer implements SceneLayer {
     this.rebuild(kind);
   }
 
-  setDrapeTarget(surface: Surface | null): void {
-    this.target = surface;
+  setDrapeTarget(target: DrapeTarget | null): void {
+    this.target = target;
     for (const kind of KINDS) this.rebuild(kind);
   }
 
@@ -128,7 +127,7 @@ export class BoundaryLayer implements SceneLayer {
     const part = this.parts[kind];
     const { points, lines } =
       this.target && part.lines.length > 0
-        ? drapeLines(part.lines, this.target.grid, { origin: this.origin })
+        ? drapeLines(part.lines, this.target.grid, { origin: this.origin, maxSegment: this.target.maxSegment })
         : { points: new Float32Array(), lines: new Uint32Array() };
     part.polyData.getPoints().setData(points, 3);
     part.polyData.getLines().setData(lines);

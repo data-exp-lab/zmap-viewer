@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE_CENTER, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform } from '../../geo/crs.ts';
-import { drapeLines, projectLines, type DrapedLines, type DrapeGrid, type Line2 } from './drape.ts';
+import { drapeLines, flatDrapeTarget, projectLines, type DrapedLines, type DrapeGrid, type Line2 } from './drape.ts';
 
 function grid(nx: number, ny: number, xmin: number, ymin: number, d: number, f: (x: number, y: number) => number): DrapeGrid {
   const values = new Float32Array(nx * ny);
@@ -101,6 +101,40 @@ describe('drapeLines', () => {
     const g = grid(5, 5, 0, 0, 10, plane);
     const result = polylines(drapeLines([[[5, 5], [5, 60], [35, 60], [35, 5]]], g));
     expect(result).toHaveLength(2);
+  });
+});
+
+describe('flatDrapeTarget', () => {
+  const a = grid(3, 3, 0, 0, 10, () => 5);
+  const b = grid(4, 2, 15, -30, 20, () => 7);
+
+  it('covers every grid at the highest elevation', () => {
+    const flat = flatDrapeTarget([
+      { grid: a, zmax: 5 },
+      { grid: b, zmax: 80 },
+    ]);
+    expect(flat).not.toBeNull();
+    const g = flat!.grid;
+    expect([g.xmin, g.xmin + g.dx, g.ymin, g.ymin + g.dy]).toEqual([0, 75, -30, 20]);
+    expect(Array.from(g.values)).toEqual([80, 80, 80, 80]);
+  });
+
+  it('drapes a line across the whole extent at constant z without densifying', () => {
+    const flat = flatDrapeTarget([
+      { grid: a, zmax: 5 },
+      { grid: b, zmax: 80 },
+    ])!;
+    const result = polylines(drapeLines([[[-10, 0], [100, 0]]], flat.grid, { maxSegment: flat.maxSegment }));
+    expect(result).toHaveLength(1);
+    const [line] = result;
+    expect(line[0][0]).toBeCloseTo(0, 6);
+    expect(line.at(-1)?.[0]).toBeCloseTo(75, 6);
+    expect(line.length).toBeLessThanOrEqual(3);
+    for (const [, , z] of line) expect(z).toBe(80);
+  });
+
+  it('is null without surfaces', () => {
+    expect(flatDrapeTarget([])).toBeNull();
   });
 });
 

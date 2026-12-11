@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import type { Surface } from '../data/dataset';
 import type { SceneTransform } from '../geo/crs';
 import type { BoundaryLayer } from '../scene/boundaryLayer';
-import { projectLines, type BoundaryData } from '../scene/boundaries/drape';
+import { flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from '../scene/boundaries/drape';
 
 const props = defineProps<{
   layer: BoundaryLayer;
   transform: SceneTransform;
-  /** In display order; the first is the default drape target. */
+  /** In display order. */
   surfaces: Surface[];
 }>();
 
@@ -17,7 +17,13 @@ const emit = defineEmits<{ render: [] }>();
 // The panel can unmount this component, so its state starts from the layer's.
 const showState = ref(props.layer.isKindVisible('state'));
 const showCounty = ref(props.layer.isKindVisible('county'));
-const targetId = ref(props.layer.drapeTarget?.id ?? props.surfaces[0]?.id ?? '');
+/** The flat plane first, as the default. */
+const targets = computed<DrapeTarget[]>(() => {
+  const flat = flatDrapeTarget(props.surfaces);
+  return flat ? [flat, ...props.surfaces] : [...props.surfaces];
+});
+const findTarget = (id: string): DrapeTarget | null => targets.value.find((t) => t.id === id) ?? null;
+const targetId = ref(props.layer.drapeTarget?.id ?? targets.value[0]?.id ?? '');
 const status = ref<'idle' | 'loading' | 'ready' | 'error'>(props.layer.hasLines ? 'ready' : 'idle');
 const error = ref('');
 
@@ -32,7 +38,7 @@ function ensureLoaded(): Promise<void> {
       const data = (await import('../scene/boundaries/il-boundaries.json')).default as unknown as BoundaryData;
       props.layer.setLines('state', projectLines(data.state, props.transform));
       props.layer.setLines('county', projectLines(data.county, props.transform));
-      props.layer.setDrapeTarget(props.surfaces.find((s) => s.id === targetId.value) ?? null);
+      props.layer.setDrapeTarget(findTarget(targetId.value));
       props.layer.attribution = `${data.source}, ${data.vintage}`;
       status.value = 'ready';
     } catch (err) {
@@ -57,7 +63,7 @@ async function applyShown(): Promise<void> {
 watch([showState, showCounty], () => void applyShown());
 watch(targetId, (id) => {
   if (status.value !== 'ready') return;
-  props.layer.setDrapeTarget(props.surfaces.find((s) => s.id === id) ?? null);
+  props.layer.setDrapeTarget(findTarget(id));
   emit('render');
 });
 </script>
@@ -72,7 +78,7 @@ watch(targetId, (id) => {
     <label class="drape">
       <span>Drape on</span>
       <select v-model="targetId">
-        <option v-for="s in surfaces" :key="s.id" :value="s.id">{{ s.label }}</option>
+        <option v-for="t in targets" :key="t.id" :value="t.id">{{ t.label }}</option>
       </select>
     </label>
     <p v-if="status === 'loading'" class="note">Loading boundaries…</p>
