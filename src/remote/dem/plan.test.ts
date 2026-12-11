@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
+import { createSceneTransform } from '../../geo/crs';
+import type { Footprint } from '../../scene/footprint';
+import { DEM_EXTENT, DEM_SERVICE_URL, planDem, type Bbox, type DemSettings } from './plan';
+
+/** Scene units are EPSG:3857 meters; the latitude is fixed, so 60° doubles ground sizes. */
+function transformAt(latitude: number) {
+  return {
+    fromScene: (x: number, y: number): [number, number] => [x, y],
+    sceneToLonLat: (): [number, number] => [-89, latitude],
+  };
+}
+
+function footprint([xmin, ymin, xmax, ymax]: Bbox, groundMetersPerPixel: number): Footprint {
+  return {
+    corners: [
+      [xmin, ymin],
+      [xmax, ymin],
+      [xmax, ymax],
+      [xmin, ymax],
+    ],
+    bbox: [xmin, xmax, ymin, ymax],
+    center: [(xmin + xmax) / 2, (ymin + ymax) / 2],
+    groundMetersPerPixel,
+    clipped: false,
+  };
+}
+
+const X = -9_900_000;
+const Y = 4_800_000;
+const settings: DemSettings = { budgetPixels: 1_000_000, resolutionFactor: 1 };
+
+describe('planDem', () => {
+  it('converts the ground pixel size to 3857 units at the latitude', () => {
+    const plan = planDem(footprint([X, Y, X + 4000, Y + 2000], 5), transformAt(60), settings);
+    expect(plan.request).toMatchObject({ bbox: [X, Y, X + 4000, Y + 2000], width: 400, height: 200 });
+    expect(plan.estimate).toEqual({ points: 80_000, bytes: 320_000, requests: 1 });
+    expect(plan.summary).toBe('400 × 200 DEM pixels, 5 m on the ground');
+  });
+
+  it('applies the resolution factor and stops at the native pixel', () => {
+    const coarse = planDem(footprint([X, Y, X + 4000, Y + 2000], 5), transformAt(60), {
+      ...settings,
+      resolutionFactor: 2,
+    });
+    expect(coarse.request).toMatchObject({ width: 200, height: 100 });
+    const fine = planDem(footprint([X, Y, X + 304.8, Y + 152.4], 0.001), transformAt(60), settings);
+    expect(fine.request).toMatchObject({ width: 1000, height: 500 });
+  });
+
+  it('keeps the aspect when clamping to the server maximum', () => {
+    const wide = planDem(footprint([X, Y, X + 60_000, Y + 6000], 0.5), transformAt(60), settings);
+    expect(wide.request).toMatchObject({ width: 15000, height: 1500 });
+    const tall = planDem(footprint([X, Y, X + 8200, Y + 41_000], 0.5), transformAt(60), settings);
+    expect(tall.request).toMatchObject({ width: 820, height: 4100 });
+  });
+
+  it('flags plans over the budget', () => {
+    const view = footprint([X, Y, X + 1000, Y + 1000], 1);
+    expect(planDem(view, transformAt(0), { ...settings, budgetPixels: 1_000_000 }).overBudget).toBe(false);
+    expect(planDem(view, transformAt(0), { ...settings, budgetPixels: 999_999 }).overBudget).toBe(true);
+  });
+
+  it('builds the exportImage URL', () => {
+    const plan = planDem(footprint([X, Y, X + 4000, Y + 2000], 5), transformAt(60), settings);
+    const url = new URL(plan.request!.url);
+    expect(`${url.origin}${url.pathname}`).toBe(`${DEM_SERVICE_URL}/exportImage`);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      bbox: `${X},${Y},${X + 4000},${Y + 2000}`,
+      bboxSR: '3857',
+      imageSR: '3857',
+      size: '400,200',
+      format: 'tiff',
+      pixelType: 'F32',
+      interpolation: 'RSP_BilinearInterpolation',
+      f: 'image',
+    });
+  });
+
+  it('clips to the service extent', () => {
+    const [west, south] = DEM_EXTENT;
+    const plan = planDem(footprint([west - 1000, south - 1000, west + 1000, south + 500], 1), transformAt(0), settings);
+    expect(plan.request).toMatchObject({ bbox: [west, south, west + 1000, south + 500], width: 1000, height: 500 });
+  });
+
+  it('plans nothing outside the extent', () => {
+    const views: Bbox[] = [
+      [0, 0, 1000, 1000],
+      [DEM_EXTENT[2], Y, DEM_EXTENT[2] + 1000, Y + 1000],
+      [NaN, NaN, NaN, NaN],
+    ];
+    for (const bbox of views) {
+      const plan = planDem(footprint(bbox, 1), transformAt(40), settings);
+      expect(plan.request).toBeNull();
+      expect(plan.estimate).toMatchObject({ points: 0, note: 'outside coverage' });
+      expect(plan.overBudget).toBe(false);
+    }
+  });
+
+  it('takes a footprint in scene coordinates', async () => {
+    const transform = await createSceneTransform(SYNTHETIC_PRJ);
+    const [x, y] = transform.lonLatToScene(-88.2, 40.1);
+    const plan = planDem(footprint([x - 1000, y - 1000, x + 1000, y + 1000], 1), transform, settings);
+    // 2000 US ft is about 610 m of ground.
+    expect(plan.request!.width).toBeGreaterThan(600);
+    expect(plan.request!.width).toBeLessThan(630);
+  });
+});
