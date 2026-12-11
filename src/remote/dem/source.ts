@@ -1,0 +1,40 @@
+/** The ISGS statewide lidar DEM as a remote layer. */
+import type { RemoteSource } from '../types';
+import { fetchDemGrid } from './fetch';
+import { DEFAULT_DEM_SETTINGS, planDem, type DemPlan, type DemSettings } from './plan';
+import { demGridToPoints } from './points';
+
+export const demSource: RemoteSource<DemSettings> = {
+  id: 'isgs-statewide-dem',
+  label: 'ISGS statewide DEM',
+  settingsSchema: [
+    {
+      type: 'number',
+      key: 'budgetPixels',
+      label: 'Suggested budget',
+      unit: 'pixels',
+      min: 0,
+      step: 100_000,
+      default: DEFAULT_DEM_SETTINGS.budgetPixels,
+    },
+    {
+      type: 'number',
+      key: 'resolutionFactor',
+      label: 'Resolution factor',
+      min: 0.25,
+      step: 0.25,
+      default: DEFAULT_DEM_SETTINGS.resolutionFactor,
+    },
+  ],
+  defaultSettings: DEFAULT_DEM_SETTINGS,
+  attribution: 'Elevation: ISGS Illinois statewide lidar DEM (data.isgs.illinois.edu)',
+
+  async plan(footprint, settings, ctx) {
+    return planDem(footprint, ctx.transform, settings);
+  },
+
+  async fetch(plan, ctx, signal) {
+    const grid = await fetchDemGrid(plan as DemPlan, ctx.fetch, signal);
+    return demGridToPoints(grid, ctx.transform, ctx.origin);
+  },
+};
