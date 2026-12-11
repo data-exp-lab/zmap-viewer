@@ -23,7 +23,7 @@ export const DEFAULT_EPT_SETTINGS: EptSettings = {
   finestSpacingM: 2,
   budgetPoints: 2_000_000,
   resolutionFactor: 1,
-  groundOnly: false,
+  groundOnly: true,
 };
 
 export interface EptSelection {

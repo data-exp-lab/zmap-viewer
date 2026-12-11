@@ -86,8 +86,9 @@ describe('eptSource', () => {
 
   it('describes the plan and what the finest spacing resolves to', async () => {
     const plan = await source.plan(view(0), DEFAULT_EPT_SETTINGS, ctx, signal);
-    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ≤21.6 MB download · ~79.2 MB in memory');
+    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ≤21.6 MB download · ~79.2 MB in memory · memory lower after filtering; amount unknown until fetched');
     expect(plan.contentText).toBe('IL_Test_2021 (2021) at 4 m');
+    expect(plan.detailText).toBe('Projects: IL_Test_2021 (2021) at 4 m');
     // Spacing 8, 4, 2 m: the hierarchy ends at depth 1.
     expect(plan.settingNotes).toEqual({ finestSpacingM: 'depth 2 (2 m), this view depth 1 (4 m)' });
     expect(plan.summary).toBe('');
@@ -100,7 +101,18 @@ describe('eptSource', () => {
   it('estimates the download from a measured ratio', async () => {
     const measured = createEptSource({ projects: [project], cache, bytesPerPoint: () => 1.5 }, fetchPoints);
     const plan = await measured.plan(view(0), DEFAULT_EPT_SETTINGS, ctx, signal);
-    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ~2.7 MB download · ~79.2 MB in memory');
+    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ~2.7 MB download · ~79.2 MB in memory · memory lower after filtering; amount unknown until fetched');
+  });
+
+  it('counts the projects instead of naming them when there are several, and lists them in detailText', async () => {
+    // Projects of the same year are all chosen where they overlap.
+    const other: EptProject = { ...project, name: 'IL_Other_2021', eptUrl: 'https://example.invalid/IL_Other_2021/ept.json' };
+    const several = createEptSource({ projects: [project, other], cache }, fetchPoints);
+    const plan = await several.plan(view(0), DEFAULT_EPT_SETTINGS, ctx, signal);
+    expect(plan.estimateText).toMatch(/^2 projects \(2021\) · 4 tiles · /);
+    expect(plan.estimateText).not.toContain('IL_');
+    expect(plan.contentText).toBe('2 projects at 4 m');
+    expect(plan.detailText).toBe('Projects: IL_Test_2021 (2021) at 4 m, IL_Other_2021 (2021) at 4 m');
   });
 
   it('says when the view is outside coverage', async () => {

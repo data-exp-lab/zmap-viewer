@@ -118,6 +118,35 @@ describe('PointCloudLayer', () => {
     layer.dispose();
   });
 
+  it('maps colors over a shared range until it is cleared, across setData', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    layer.setData(cloud(101, 0, [0, 0, 0]));
+    layer.setColorRange([-50, 500]);
+    expect(layer.colorRange).toEqual([-50, 500]);
+    const mapped = (): number[] => layer.lut.getMappingRange().map((v) => Number(v.toFixed(6)));
+    expect(mapped()).toEqual([-50, 500]);
+    layer.setData(cloud(101, 10, [0, 0, 0]));
+    expect(mapped()).toEqual([-50, 500]);
+    layer.setColorRange(null);
+    expect(layer.colorRange).toEqual([12, 108]);
+    expect(mapped()).toEqual([12, 108]);
+    layer.dispose();
+  });
+
+  it('keeps the mapping range when the colormap changes', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    layer.setData(cloud(101, 0, [0, 0, 0]));
+    const low = [0, 0, 0];
+    layer.lut.getColor(2, low);
+    layer.setColormap('Grayscale');
+    expect(layer.lut.getMappingRange().map((v) => Number(v.toFixed(6)))).toEqual([2, 98]);
+    const gray = [0, 0, 0];
+    layer.lut.getColor(2, gray);
+    expect(gray).not.toEqual(low);
+    expect(gray[0]).toBeCloseTo(gray[1], 6);
+    layer.dispose();
+  });
+
   it('rejects mismatched array lengths', () => {
     const layer = new PointCloudLayer('dem', 'DEM');
     expect(() =>

@@ -3,7 +3,7 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
-import { applyElevationRange, buildElevationLut } from './colorMap';
+import { applyColormap, applyElevationRange, buildElevationLut, type ColormapName } from './colorMap';
 import type { Bounds, SceneLayer, Vec3 } from './layers';
 
 export interface PointCloudData {
@@ -72,6 +72,7 @@ export class PointCloudLayer implements SceneLayer {
   private currentOrigin: Vec3 = [0, 0, 0];
   private currentBounds: Bounds = pointBounds(new Float32Array(0));
   private currentRange: [number, number] | null = null;
+  private sharedRange: [number, number] | null = null;
   private zScale = 1;
 
   constructor(id: string, label: string) {
@@ -108,6 +109,21 @@ export class PointCloudLayer implements SceneLayer {
     return this.currentRange;
   }
 
+  /** The range the colors span: the shared one if set, else `elevationRange`. */
+  get colorRange(): [number, number] | null {
+    return this.sharedRange ?? this.currentRange;
+  }
+
+  /** Colors span `range` instead of this layer's own `elevationRange`; null goes back to that. */
+  setColorRange(range: [number, number] | null): void {
+    this.sharedRange = range && [...range];
+    this.applyColorRange();
+  }
+
+  setColormap(name: ColormapName): void {
+    applyColormap(this.lut, name);
+  }
+
   /** Replaces the current points. The arrays are used as they are, not copied. */
   setData({ positions, origin, elevations }: PointCloudData): void {
     if (positions.length !== 3 * elevations.length) {
@@ -125,12 +141,16 @@ export class PointCloudLayer implements SceneLayer {
     this.currentOrigin = [...origin];
     this.currentBounds = pointBounds(positions);
     this.currentRange = percentileRange(elevations);
-    if (this.currentRange) {
-      const [lo, hi] = this.currentRange;
-      // A zero-width mapping range cannot be sampled.
-      applyElevationRange(this.lut, lo, hi > lo ? hi : lo + 1);
-    }
+    this.applyColorRange();
     this.setZScale(this.zScale);
+  }
+
+  private applyColorRange(): void {
+    const range = this.colorRange;
+    if (!range) return;
+    const [lo, hi] = range;
+    // A zero-width mapping range cannot be sampled.
+    applyElevationRange(this.lut, lo, hi > lo ? hi : lo + 1);
   }
 
   clear(): void {

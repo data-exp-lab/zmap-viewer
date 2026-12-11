@@ -74,6 +74,8 @@ export interface RemotePlan {
   estimateText?: string;
   /** What the fetched data is, such as the project and spacing, for the status line once it is shown. */
   contentText?: string;
+  /** Longer detail for the settings section, such as every project a plan draws from. */
+  detailText?: string;
   /** What a setting resolves to in this plan, by setting key. */
   settingNotes?: Record<string, string>;
 }

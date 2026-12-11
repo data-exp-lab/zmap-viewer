@@ -28,9 +28,13 @@ export const FLAT_TARGET_ID = '__flat-top__';
 
 /**
  * A horizontal plane at the highest elevation of all surfaces, covering the combined x/y extent
- * of their grids, so lines show around the data as well as on it.
+ * of their grids, so lines show around the data as well as on it. `minTop` raises it, so that it
+ * stays above other data such as a remote elevation layer.
  */
-export function flatDrapeTarget(surfaces: readonly { grid: DrapeGrid; zmax: number }[]): DrapeTarget | null {
+export function flatDrapeTarget(
+  surfaces: readonly { grid: DrapeGrid; zmax: number }[],
+  minTop?: number | null,
+): DrapeTarget | null {
   let xmin = Infinity;
   let xmax = -Infinity;
   let ymin = Infinity;
@@ -44,6 +48,7 @@ export function flatDrapeTarget(surfaces: readonly { grid: DrapeGrid; zmax: numb
     if (Number.isFinite(zmax)) z = Math.max(z, zmax);
   }
   if (!(xmax > xmin && ymax > ymin && Number.isFinite(z))) return null;
+  if (minTop != null && Number.isFinite(minTop)) z = Math.max(z, minTop);
   return {
     id: FLAT_TARGET_ID,
     label: 'Flat, top of data',

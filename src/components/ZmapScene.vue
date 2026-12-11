@@ -8,7 +8,7 @@ import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Sur
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { RemoteLayerController, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
-import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
+import { buildElevationLut, cssGradient, DEFAULT_COLORMAP, formatFeet, unionRange, type ColormapName } from '../scene/colorMap';
 import { computeFootprint, type Box, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
 import { PointCloudLayer } from '../scene/pointCloud';
@@ -42,6 +42,10 @@ const panelOpen = ref(true);
 const sceneTransform = shallowRef<SceneTransform | null>(null);
 const datumWarning = ref('');
 const remoteRows = ref<RemoteRow[]>([]);
+/** Shown remote layers with data share one color scale. */
+const linkRemoteRanges = ref(true);
+/** Highest point of the shown remote layers, for the flat drape plane. */
+const remoteTop = ref<number | null>(null);
 const boundaryLayer = shallowRef<BoundaryLayer | null>(null);
 const surfaceEntries = shallowRef<Surface[]>([]);
 
@@ -114,6 +118,8 @@ function createRemoteLayers(): void {
     settingsSchema: source.settingsSchema,
     visible: false,
     pointSize: DEFAULT_POINT_SIZE,
+    opacity: 1,
+    colormap: DEFAULT_COLORMAP,
     legend: null,
     livePlanning: source.livePlanning,
     state: {
@@ -144,8 +150,7 @@ function createRemoteLayers(): void {
       layer: {
         setData: (data) => {
           layer.setData(data);
-          const range = layer.elevationRange;
-          row.legend = range && { range, gradient: cssGradient(layer.lut, ...range) };
+          remoteDisplayChanged();
           renderer.resetCameraClippingRange();
           render();
         },
@@ -166,12 +171,40 @@ function createBoundaryLayer(): void {
   boundaryLayer.value = layer;
 }
 
+/** The shown remote layers that have data. */
+function shownRemotes(): { row: RemoteRow; layer: PointCloudLayer }[] {
+  return remoteRows.value.flatMap((row) => {
+    const layer = remotes.get(row.id)?.layer;
+    return row.visible && layer?.elevationRange ? [{ row, layer }] : [];
+  });
+}
+
+/** Updates the shared color scale, the legends and the drape plane height after remote data or visibility change. */
+function remoteDisplayChanged(): void {
+  const shown = shownRemotes();
+  const shared = linkRemoteRanges.value && shown.length > 1 ? unionRange(shown.map(({ layer }) => layer.elevationRange)) : null;
+  for (const row of remoteRows.value) {
+    const layer = remotes.get(row.id)?.layer;
+    if (!layer) continue;
+    layer.setColorRange(row.visible ? shared : null);
+    updateRemoteLegend(row, layer);
+  }
+  const tops = shown.map(({ layer }) => layer.dataBounds[5] + layer.origin[2]).filter(Number.isFinite);
+  remoteTop.value = tops.length > 0 ? Math.max(...tops) : null;
+}
+
+function updateRemoteLegend(row: RemoteRow, layer: PointCloudLayer): void {
+  const range = layer.colorRange;
+  row.legend = range && { range, gradient: cssGradient(layer.lut, ...range) };
+}
+
 function setRemoteVisible(row: RemoteRow, visible: boolean): void {
   const remote = remotes.get(row.id);
   if (!remote) return;
   row.visible = visible;
   remote.layer.setVisible(visible);
   remote.controller.setActive(visible);
+  remoteDisplayChanged();
   grw?.getRenderer().resetCameraClippingRange();
   render();
 }
@@ -186,6 +219,21 @@ function fetchRemote(row: RemoteRow): void {
 function setRemotePointSize(row: RemoteRow, size: number): void {
   row.pointSize = size;
   remotes.get(row.id)?.layer.setPointSize(size);
+  render();
+}
+
+function setRemoteOpacity(row: RemoteRow, opacity: number): void {
+  row.opacity = opacity;
+  remotes.get(row.id)?.layer.setOpacity(opacity);
+  render();
+}
+
+function setRemoteColormap(row: RemoteRow, name: ColormapName): void {
+  const layer = remotes.get(row.id)?.layer;
+  if (!layer) return;
+  row.colormap = name;
+  layer.setColormap(name);
+  updateRemoteLegend(row, layer);
   render();
 }
 
@@ -291,6 +339,11 @@ watch(verticalExaggeration, (ve) => {
   grw?.getRenderer().resetCameraClippingRange();
   render();
   viewChanged();
+});
+
+watch(linkRemoteRanges, () => {
+  remoteDisplayChanged();
+  render();
 });
 
 watch(colorMode, (mode) => {
@@ -401,11 +454,15 @@ onBeforeUnmount(() => {
           :layer="boundaryLayer"
           :transform="sceneTransform"
           :surfaces="surfaceEntries"
+          :min-top="remoteTop"
           @render="render"
         />
 
         <section v-if="remoteRows.length" class="remote">
           <h2>Remote layers</h2>
+          <label v-if="remoteRows.length > 1" class="link-ranges">
+            <input v-model="linkRemoteRanges" type="checkbox" /> Same color scale for shown layers
+          </label>
           <ul class="layers">
             <RemoteLayerRow
               v-for="row in remoteRows"
@@ -417,6 +474,8 @@ onBeforeUnmount(() => {
               @cancel="remotes.get(row.id)?.controller.cancel()"
               @setting="(key, value) => remotes.get(row.id)?.controller.setSetting(key, value)"
               @point-size="setRemotePointSize(row, $event)"
+              @opacity="setRemoteOpacity(row, $event)"
+              @colormap="setRemoteColormap(row, $event)"
             />
           </ul>
         </section>
@@ -547,6 +606,10 @@ button.link {
   gap: 0.4rem;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   padding-top: 0.5rem;
+}
+
+.link-ranges {
+  font-size: 0.8rem;
 }
 
 .field {
