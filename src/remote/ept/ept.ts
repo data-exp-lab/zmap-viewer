@@ -130,9 +130,12 @@ class SharedLoads<T> {
     this.parse = parse;
   }
 
-  async get(url: string, signal: AbortSignal): Promise<T> {
+  /** `onRequest` is called if this call is the one that makes the request. */
+  async get(url: string, signal: AbortSignal, onRequest?: () => void): Promise<T> {
     signal.throwIfAborted();
-    const load = this.loads.get(url) ?? this.start(url);
+    const existing = this.loads.get(url);
+    const load = existing ?? this.start(url);
+    if (!existing) onRequest?.();
     load.waiters++;
     return new Promise<T>((resolve, reject) => {
       const onAbort = () => {
@@ -191,8 +194,16 @@ export class EptHierarchy {
     this.files = new SharedLoads(fetchFn, parseHierarchyFile);
   }
 
-  /** The existing children of a node; empty for a leaf or a node that does not exist. */
-  async getChildren(key: string, signal: AbortSignal): Promise<EptNode[]> {
+  async getRoot(signal: AbortSignal): Promise<EptNode> {
+    const file = await this.load(ROOT_KEY, signal);
+    return { key: ROOT_KEY, points: file.get(ROOT_KEY)! };
+  }
+
+  /**
+   * The existing children of a node; empty for a leaf or a node that does not exist.
+   * `onSubtreeRequest` is called for each subtree file this call has to request.
+   */
+  async getChildren(key: string, signal: AbortSignal, onSubtreeRequest?: () => void): Promise<EptNode[]> {
     const [depth, x, y, z] = parseKey(key);
 
     // Follow the ancestors down from the root, switching files wherever the subtree is split off.
@@ -202,7 +213,7 @@ export class EptHierarchy {
       const ancestor = `${d}-${Math.floor(x / scale)}-${Math.floor(y / scale)}-${Math.floor(z / scale)}`;
       const count = file.get(ancestor);
       if (count === undefined) return [];
-      if (count === -1) file = await this.load(ancestor, signal);
+      if (count === -1) file = await this.load(ancestor, signal, onSubtreeRequest);
     }
 
     const keys: string[] = [];
@@ -213,16 +224,16 @@ export class EptHierarchy {
     return Promise.all(
       keys.map(async (child) => {
         let points = file.get(child)!;
-        if (points === -1) points = (await this.load(child, signal)).get(child)!;
+        if (points === -1) points = (await this.load(child, signal, onSubtreeRequest)).get(child)!;
         return { key: child, points };
       }),
     );
   }
 
   /** The hierarchy file rooted at `key`, which holds that node's own count. */
-  private async load(key: string, signal: AbortSignal): Promise<HierarchyFile> {
+  private async load(key: string, signal: AbortSignal, onRequest?: () => void): Promise<HierarchyFile> {
     const url = `${this.baseUrl}ept-hierarchy/${key}.json`;
-    const file = await this.files.get(url, signal);
+    const file = await this.files.get(url, signal, onRequest);
     if ((file.get(key) ?? -1) < 0) throw new Error(`EPT hierarchy file has no count for its root: ${url}`);
     return file;
   }
