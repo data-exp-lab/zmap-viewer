@@ -52,15 +52,18 @@ export interface SyntheticSummary {
   grids: Record<string, { nx: number; ny: number; xmin: number; ymin: number; dx: number; dy: number; zmin: number; zmax: number; nullCount: number }>;
 }
 
+/** Highest elevation (ft) of any default synthetic surface: below the ground surface around {@link SCENE_CENTER}. */
+export const SYNTHETIC_CEILING_FT = 300;
+
 /** Per-surface offset (ft) and scale of the shared basin shape, shallowest first. */
 const STACK: { offset: number; scale: number }[] = [
-  { offset: 1500, scale: 0.55 },
-  { offset: 1300, scale: 0.6 },
-  { offset: 900, scale: 0.75 },
-  { offset: 500, scale: 1.0 },
-  { offset: 0, scale: 1.08 },
-  { offset: -1000, scale: 1.2 },
-  { offset: -2500, scale: 1.3 },
+  { offset: 100, scale: 0.55 },
+  { offset: -100, scale: 0.6 },
+  { offset: -500, scale: 0.75 },
+  { offset: -900, scale: 1.0 },
+  { offset: -1400, scale: 1.08 },
+  { offset: -2200, scale: 1.2 },
+  { offset: -3200, scale: 1.3 },
   { offset: -4500, scale: 1.4 },
 ];
 
@@ -87,7 +90,7 @@ function makeGrids(nx: number, ny: number, spacing: number, center: number[], de
     const v = (y - depocenter[1]) / (0.6 * hy);
     const bowl = Math.exp(-(u * u + v * v));
     const tilt = 0.0006 * (x - xc) - 0.0003 * (y - yc);
-    return -6500 * bowl + tilt;
+    return -2500 * bowl + tilt;
   };
 
   const grids: ZmapGrid[] = [];
