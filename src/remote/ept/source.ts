@@ -1,0 +1,92 @@
+/** USGS 3DEP lidar point clouds as a remote layer. */
+import { formatCount } from '../format';
+import type { RemoteSource } from '../types';
+import { eptCache } from './ept';
+import { fetchEptPoints } from './fetch';
+import ilIndex from './il-index.json';
+import type { EptProject } from './index';
+import { DEFAULT_EPT_SETTINGS, planEpt, type EptPlan, type EptPlanSources, type EptSelection, type EptSettings } from './plan';
+
+function spacingText({ depth, spacingM }: EptSelection['finest']): string {
+  return `depth ${depth} (${Number(spacingM.toPrecision(2))} m)`;
+}
+
+/** The depth the finest spacing resolves to, and the view's if it stops short of that. */
+function resolvedSpacing(selections: readonly EptSelection[]): string {
+  const texts = selections.map(({ finest, maxDepth, spacingM }) =>
+    maxDepth < finest.depth
+      ? `${spacingText(finest)}, this view ${spacingText({ depth: maxDepth, spacingM })}`
+      : spacingText(finest),
+  );
+  if (new Set(texts).size === 1) return texts[0];
+  return texts.map((text, i) => `${selections[i].project.name}: ${text}`).join('; ');
+}
+
+function estimateText({ selections, estimate }: EptPlan): string {
+  if (selections.length === 0) return 'Outside 3DEP coverage';
+  const names = selections.map(({ project }) => `${project.name} (${project.year ?? 'year unknown'})`).join(', ');
+  const tiles = estimate.requests!;
+  const line = `${names} · ${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'} · ~${formatCount(estimate.points)} pts`;
+  return estimate.note ? `${line} · ${estimate.note}` : line;
+}
+
+export function createEptSource(
+  sources: EptPlanSources,
+  fetchPoints: typeof fetchEptPoints,
+): RemoteSource<EptSettings> {
+  return {
+    id: 'usgs-3dep-lidar',
+    label: 'USGS 3DEP lidar',
+    settingsSchema: [
+      {
+        type: 'number',
+        key: 'finestSpacingM',
+        label: 'Finest spacing',
+        unit: 'm',
+        min: 0.1,
+        step: 0.1,
+        default: DEFAULT_EPT_SETTINGS.finestSpacingM,
+      },
+      {
+        type: 'number',
+        key: 'budgetPoints',
+        label: 'Suggested budget',
+        unit: 'points',
+        min: 0,
+        step: 100_000,
+        default: DEFAULT_EPT_SETTINGS.budgetPoints,
+      },
+      { type: 'checkbox', key: 'groundOnly', label: 'Ground only', default: DEFAULT_EPT_SETTINGS.groundOnly },
+      {
+        type: 'number',
+        key: 'resolutionFactor',
+        label: 'Resolution factor',
+        min: 0.25,
+        step: 0.25,
+        default: DEFAULT_EPT_SETTINGS.resolutionFactor,
+      },
+    ],
+    defaultSettings: DEFAULT_EPT_SETTINGS,
+    attribution: 'Lidar: USGS 3D Elevation Program, Entwine Point Tiles on AWS Open Data',
+
+    async plan(footprint, settings, ctx, signal) {
+      const plan = await planEpt(footprint, settings, ctx.transform, sources, signal);
+      return {
+        ...plan,
+        // The status line already names the projects and counts.
+        summary: '',
+        estimateText: estimateText(plan),
+        ...(plan.selections.length > 0 && { settingNotes: { finestSpacingM: resolvedSpacing(plan.selections) } }),
+      };
+    },
+
+    fetch(plan, ctx, signal, onProgress) {
+      return fetchPoints(plan as EptPlan, ctx, signal, onProgress);
+    },
+  };
+}
+
+export const eptSource = createEptSource(
+  { projects: ilIndex as unknown as EptProject[], cache: eptCache },
+  fetchEptPoints,
+);

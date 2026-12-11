@@ -73,8 +73,8 @@ describe('fetchEptPoints', () => {
     expect(data.origin).toEqual(origin);
     expect(peak).toBe(NODE_CONCURRENCY);
     expect(fetchFn.mock.calls[0][0]).toBe(`${BASE}ept-data/5-0-0-0.laz`);
-    expect(progress[0]).toEqual({ loaded: 0, total: 10, unit: 'nodes', points: 0 });
-    expect(progress.at(-1)).toEqual({ loaded: 10, total: 10, unit: 'nodes', points: 1600 });
+    expect(progress[0]).toEqual({ loaded: 0, total: 10, unit: 'tiles', points: 0 });
+    expect(progress.at(-1)).toEqual({ loaded: 10, total: 10, unit: 'tiles', points: 1600 });
 
     await fetcher(plan(1), { transform, origin }, signal, () => {});
     expect(workers).toHaveLength(1);

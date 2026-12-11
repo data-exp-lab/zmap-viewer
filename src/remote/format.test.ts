@@ -30,6 +30,10 @@ describe('statusLine', () => {
     expect(statusLine({ ...base, status: 'loading', progress: { loaded: 1, total: 4, unit: 'tiles' } })).toBe(
       'Loading… 1 / 4 tiles',
     );
+    expect(statusLine({ ...base, status: 'loading', progress: { loaded: 1, total: 4, unit: 'tiles', points: 2500 } })).toBe(
+      'Loading… 1 / 4 tiles · 2.5K points',
+    );
+    expect(statusLine({ ...base, plan: { ...base.plan!, estimateText: '4 tiles' } })).toBe('4 tiles');
     expect(statusLine({ ...base, status: 'error', error: 'HTTP 500' })).toBe('HTTP 500');
   });
 });

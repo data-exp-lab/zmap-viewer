@@ -28,6 +28,10 @@ export interface EptSelection {
   ept: EptDataset;
   /** Deepest selected depth: the one giving the target spacing, or less if the hierarchy ends first. */
   maxDepth: number;
+  /** What `finestSpacingM` alone asks for, whatever the view. */
+  finest: { depth: number; spacingM: number };
+  /** Ground spacing at `maxDepth`, meters. */
+  spacingM: number;
   /** Breadth-first. */
   nodes: EptNode[];
 }
@@ -138,18 +142,23 @@ export async function planEpt(
   if (chosen.length === 0) return emptyPlan(quad, settings);
 
   const groundSpacing = Math.max(settings.finestSpacingM, footprint.groundMetersPerPixel * settings.resolutionFactor);
-  const targetSpacing = groundSpacing / Math.cos((latitude * Math.PI) / 180);
+  const groundScale = Math.cos((latitude * Math.PI) / 180);
 
   let subtreeRequests = 0;
   const selections = await Promise.all(
     chosen.map(async (project): Promise<EptSelection> => {
       const ept = await cache.open(project.eptUrl, signal);
       const rootSpacing = nodeSpacing(ept.metadata.cube, ept.metadata.span, 0);
-      const targetDepth = Math.max(0, Math.ceil(Math.log2(rootSpacing / targetSpacing)));
+      const depthFor = (spacingM: number) =>
+        Math.max(0, Math.ceil(Math.log2((rootSpacing * groundScale) / spacingM)));
+      const spacingAt = (depth: number) => (rootSpacing * groundScale) / 2 ** depth;
+      const targetDepth = depthFor(groundSpacing);
       const nodes = await selectNodes(ept, quad, targetDepth, signal, () => subtreeRequests++);
       // A key starts with its depth.
       const maxDepth = Math.max(0, ...nodes.map((n) => parseInt(n.key, 10)));
-      return { project, ept, maxDepth, nodes };
+      const finestDepth = depthFor(settings.finestSpacingM);
+      const finest = { depth: finestDepth, spacingM: spacingAt(finestDepth) };
+      return { project, ept, maxDepth, finest, spacingM: spacingAt(maxDepth), nodes };
     }),
   );
 
