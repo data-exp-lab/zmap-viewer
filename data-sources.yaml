@@ -47,6 +47,14 @@ inputs:
       downloaded by npm run 3dep-index (scripts/make-3dep-index.ts); the Illinois subset is committed in
       src/remote/ept/il-index.json
     status: public
+  - name: US Census cartographic boundary files, 1:500k, counties and states
+    location: https://www2.census.gov/geo/tiger/GENZ<year>/shp/ (cb_<year>_us_county_500k.zip, cb_<year>_us_state_500k.zip)
+    owner: US Census Bureau
+    changes: new vintage yearly
+    mode: >-
+      downloaded by npm run boundaries (scripts/make-boundaries.ts); county and state lines for IL, IN, KY,
+      MO, IA and WI are committed in src/scene/boundaries/il-boundaries.json
+    status: public domain
 
 outputs:
   - name: Production build
