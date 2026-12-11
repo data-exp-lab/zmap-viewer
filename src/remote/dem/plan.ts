@@ -70,6 +70,16 @@ export function directionFrom(view: Bbox, extent: Bbox): string | null {
   return [ns, ew].filter(Boolean).join('-') || null;
 }
 
+/** The view's EPSG:3857 bounding box, before it is clipped to the DEM's extent. Null when there is no usable view. */
+export function demFetchArea(footprint: Footprint, transform: Pick<SceneTransform, 'fromScene'>): Bbox | null {
+  if (footprint.missesGround || footprint.polygon.length === 0) return null;
+  const corners = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
+  if (!corners.flat().every(Number.isFinite)) return null;
+  const xs = corners.map((c) => c[0]);
+  const ys = corners.map((c) => c[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+}
+
 export function planDem(
   footprint: Footprint,
   transform: Pick<SceneTransform, 'fromScene' | 'sceneToLonLat'>,
@@ -77,15 +87,11 @@ export function planDem(
 ): DemPlan {
   if (footprint.missesGround) return emptyPlan('view misses the ground', 'The center of the view does not see the ground.');
   if (footprint.polygon.length === 0) return emptyPlan('outside data area', 'The view is outside the area of the dataset.');
-  const corners = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
+  const view = demFetchArea(footprint, transform);
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
-  if (!corners.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
+  if (!view || !Number.isFinite(latitude)) {
     return emptyPlan('could not transform view', 'The view could not be transformed to map coordinates.');
   }
-
-  const xs = corners.map((c) => c[0]);
-  const ys = corners.map((c) => c[1]);
-  const view: Bbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   const bbox: Bbox = [
     Math.max(view[0], DEM_EXTENT[0]),
     Math.max(view[1], DEM_EXTENT[1]),

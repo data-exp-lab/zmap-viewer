@@ -11,6 +11,8 @@ export interface RemoteRow {
   /** False when the plan is only made on request ("Check points in view"). */
   livePlanning: boolean;
   visible: boolean;
+  /** Draw the area the source's heuristic would fetch for the current view. */
+  showOutline: boolean;
   pointSize: number;
   opacity: number;
   colormap: ColormapName;
@@ -35,6 +37,7 @@ const emit = defineEmits<{
   pointSize: [px: number];
   opacity: [opacity: number];
   colormap: [name: ColormapName];
+  outline: [show: boolean];
 }>();
 
 const busy = computed(
@@ -108,6 +111,11 @@ function changeNumber(key: string, event: Event): void {
         <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
       </select>
     </div>
+
+    <label class="outline">
+      <input type="checkbox" :checked="row.showOutline" @change="emit('outline', input($event).checked)" />
+      Show fetch area
+    </label>
 
     <details>
       <summary>Settings</summary>
@@ -191,6 +199,13 @@ function changeNumber(key: string, event: Event): void {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.outline {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
 }
 
 p {

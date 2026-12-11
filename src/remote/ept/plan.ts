@@ -167,6 +167,13 @@ function emptyPlan(quad: Point2[], { groundOnly }: EptSettings, note: keyof type
   };
 }
 
+/** The view footprint as an EPSG:3857 polygon. Null when there is no usable view. */
+export function eptFetchArea(footprint: Footprint, transform: Pick<SceneTransform, 'fromScene'>): Point2[] | null {
+  if (footprint.missesGround || footprint.polygon.length === 0) return null;
+  const quad = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
+  return quad.flat().every(Number.isFinite) ? quad : null;
+}
+
 export async function planEpt(
   footprint: Footprint,
   settings: EptSettings,
@@ -176,9 +183,9 @@ export async function planEpt(
 ): Promise<EptPlan> {
   if (footprint.missesGround) return emptyPlan([], settings, 'view misses the ground');
   if (footprint.polygon.length === 0) return emptyPlan([], settings, 'outside data area');
-  const quad = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
+  const quad = eptFetchArea(footprint, transform);
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
-  if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
+  if (!quad || !Number.isFinite(latitude)) {
     return emptyPlan([], settings, 'could not transform view');
   }
 

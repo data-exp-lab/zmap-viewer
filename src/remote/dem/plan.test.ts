@@ -6,7 +6,7 @@ import { makeSynthetic, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts'
 import { createSceneTransform } from '../../geo/crs';
 import { POINT_MEMORY_BYTES } from '../types';
 import type { Footprint } from '../../scene/footprint';
-import { DEM_EXTENT, DEM_SERVICE_URL, planDem, type Bbox, type DemSettings } from './plan';
+import { DEM_EXTENT, DEM_SERVICE_URL, demFetchArea, planDem, type Bbox, type DemSettings } from './plan';
 
 /** Scene units are EPSG:3857 meters; the latitude is fixed, so 60° doubles ground sizes. */
 function transformAt(latitude: number) {
@@ -169,5 +169,28 @@ describe('the default synthetic grid', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('demFetchArea', () => {
+  const transform = { fromScene: transformAt(40).fromScene };
+
+  it('returns the footprint bbox without clipping it to the DEM extent', () => {
+    expect(demFetchArea(footprint([X, Y, X + 4000, Y + 2000], 5), transform)).toEqual([X, Y, X + 4000, Y + 2000]);
+    const partly: Bbox = [DEM_EXTENT[0] - 5000, Y, DEM_EXTENT[0] + 1000, Y + 2000];
+    expect(demFetchArea(footprint(partly, 5), transform)).toEqual(partly);
+    expect(demFetchArea(footprint([0, 0, 1000, 1000], 5), transform)).toEqual([0, 0, 1000, 1000]);
+  });
+
+  it('bounds a non-rectangular polygon', () => {
+    const polygon = [[X, Y], [X + 8, Y + 2], [X + 3, Y + 9]] as Footprint['polygon'];
+    expect(demFetchArea({ ...footprint([X, Y, X + 10, Y + 10], 1), polygon }, transform)).toEqual([X, Y, X + 8, Y + 9]);
+  });
+
+  it('is null when the view misses the ground, the polygon is empty or it does not transform', () => {
+    const fp = footprint([X, Y, X + 10, Y + 10], 1);
+    expect(demFetchArea({ ...fp, missesGround: true }, transform)).toBeNull();
+    expect(demFetchArea({ ...fp, polygon: [] }, transform)).toBeNull();
+    expect(demFetchArea(fp, { fromScene: () => [NaN, NaN] })).toBeNull();
   });
 });

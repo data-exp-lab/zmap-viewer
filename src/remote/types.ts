@@ -1,5 +1,5 @@
 import type { SceneTransform } from '../geo/crs';
-import type { Footprint } from '../scene/footprint';
+import type { Footprint, Point2 } from '../scene/footprint';
 import type { Vec3 } from '../scene/layers';
 import type { PointCloudData } from '../scene/pointCloud';
 
@@ -91,6 +91,8 @@ export interface RemoteSource<S extends object> {
    * requests: those plan only when asked (`check` or `fetch` on the controller).
    */
   livePlanning: boolean;
+  /** The EPSG:3857 ring the plan's heuristic picks from the view, whatever data exists there. */
+  fetchArea?(fp: Footprint, transform: SceneTransform): Point2[] | null;
   plan(fp: Footprint, settings: S, ctx: RemoteContext, signal: AbortSignal): Promise<RemotePlan>;
   /** `plan` and `ctx` are the pair from one `plan` call, so sources can extend `RemotePlan` with what they need here. */
   fetch(
