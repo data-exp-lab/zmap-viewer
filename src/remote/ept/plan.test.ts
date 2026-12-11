@@ -5,7 +5,7 @@ import type { RemoteFetch } from '../types';
 import { EptCache, type Bounds3 } from './ept';
 import type { EptProject, Ring } from './index';
 import { POINT_MEMORY_BYTES } from '../types';
-import { DEFAULT_EPT_SETTINGS, GROUND_ONLY_MEMORY_NOTE, planEpt, ringIntersectsPolygon, type EptSettings } from './plan';
+import { DEFAULT_EPT_SETTINGS, GROUND_ONLY_MEMORY_NOTE, eptFetchArea, planEpt, ringIntersectsPolygon, type EptSettings } from './plan';
 
 const X = -9_900_000;
 const Y = 4_800_000;
@@ -244,5 +244,23 @@ describe('ringIntersectsPolygon', () => {
     ['apart', rectangle(20, 20, 30, 30), false],
   ])('handles a ring %s', (_, ring, expected) => {
     expect(ringIntersectsPolygon(ring, [outer, hole])).toBe(expected);
+  });
+});
+
+describe('eptFetchArea', () => {
+  const transform = { fromScene: transformAt(40).fromScene };
+
+  it('returns the footprint polygon in 3857 without needing any project', () => {
+    const fp = view(0, 0, 500, 300);
+    expect(eptFetchArea(fp, transform)).toEqual(fp.polygon);
+    const tri = { ...fp, polygon: [[0, 0], [10, 0], [5, 8]] as Footprint['polygon'] };
+    expect(eptFetchArea(tri, transform)).toEqual(tri.polygon);
+  });
+
+  it('is null when the view misses the ground, the polygon is empty or it does not transform', () => {
+    const fp = view(0, 0, 500, 300);
+    expect(eptFetchArea({ ...fp, missesGround: true }, transform)).toBeNull();
+    expect(eptFetchArea({ ...fp, polygon: [] }, transform)).toBeNull();
+    expect(eptFetchArea(fp, { fromScene: () => [NaN, NaN] })).toBeNull();
   });
 });

@@ -6,7 +6,7 @@ import { measuredBytesPerPoint } from './sizes';
 import { fetchEptPoints } from './fetch';
 import ilIndex from './il-index.json';
 import type { EptProject } from './index';
-import { DEFAULT_EPT_SETTINGS, planEpt, type EptPlan, type EptPlanSources, type EptSelection, type EptSettings } from './plan';
+import { DEFAULT_EPT_SETTINGS, eptFetchArea, planEpt, type EptPlan, type EptPlanSources, type EptSelection, type EptSettings } from './plan';
 
 function spacingText({ depth, spacingM }: EptSelection['finest']): string {
   return `depth ${depth} (${Number(spacingM.toPrecision(2))} m)`;
@@ -116,6 +116,8 @@ export function createEptSource(
     attribution: 'Lidar: USGS 3D Elevation Program, Entwine Point Tiles on AWS Open Data',
     // Planning reads project metadata and hierarchy files from S3.
     livePlanning: false,
+
+    fetchArea: eptFetchArea,
 
     async plan(footprint, settings, ctx, signal) {
       const plan = await planEpt(footprint, settings, ctx.transform, sources, signal);

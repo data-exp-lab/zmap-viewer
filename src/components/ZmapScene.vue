@@ -23,6 +23,8 @@ import { computeFootprint, type Box, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
 import { PointCloudLayer } from '../scene/pointCloud';
 import { BoundaryLayer } from '../scene/boundaryLayer';
+import { FetchOutlineLayer, outlineToScene } from '../scene/fetchOutline';
+import { flatDrapeTarget } from '../scene/boundaries/drape';
 import BoundaryControls from './BoundaryControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
@@ -72,6 +74,7 @@ let layers: SurfaceLayer[] = [];
 let elevationLut: vtkColorTransferFunction | null = null;
 let disposed = false;
 const remotes = new Map<string, { layer: PointCloudLayer; controller: RemoteLayerController<object> }>();
+const outlines = new Map<string, FetchOutlineLayer>();
 let remoteOrigin: Vec3 = [0, 0, 0];
 let interactionSubscription: { unsubscribe(): void } | null = null;
 
@@ -112,6 +115,33 @@ function resetCamera(zScale: number): void {
 
 function viewChanged(): void {
   for (const { controller } of remotes.values()) controller.viewChanged();
+  updateOutlines();
+}
+
+/** Recomputes the shown fetch-area outlines from the current view; needs no data or requests. */
+function updateOutlines(): void {
+  const transform = sceneTransform.value;
+  const z = flatDrapeTarget(surfaceEntries.value)?.grid.values[0];
+  const footprint = viewFootprint();
+  let any = false;
+  for (const row of remoteRows.value) {
+    const outline = outlines.get(row.id);
+    if (!outline || !row.showOutline) continue;
+    const source = remoteSources.find((src) => src.id === row.id);
+    const ring = transform && footprint && z !== undefined ? source?.fetchArea?.(footprint, transform) : null;
+    outline.setOutline(ring && transform && z !== undefined ? outlineToScene(ring, transform, z, remoteOrigin) : null);
+    any = true;
+  }
+  if (any) render();
+}
+
+function setRemoteOutline(row: RemoteRow, show: boolean): void {
+  const outline = outlines.get(row.id);
+  if (!outline) return;
+  row.showOutline = show;
+  outline.setVisible(show);
+  if (show) updateOutlines();
+  else render();
 }
 
 function remoteView(): RemoteView | null {
@@ -134,6 +164,7 @@ function createRemoteLayers(): void {
     attribution: source.attribution,
     settingsSchema: source.settingsSchema,
     visible: false,
+    showOutline: false,
     pointSize: DEFAULT_POINT_SIZE,
     opacity: 1,
     colormap: DEFAULT_COLORMAP,
@@ -157,6 +188,10 @@ function createRemoteLayers(): void {
     layer.setPointSize(DEFAULT_POINT_SIZE);
     layer.setZScale(verticalExaggeration.value);
     for (const actor of layer.actors) renderer.addActor(actor);
+    const outline = new FetchOutlineLayer(source.id, remoteOrigin);
+    outline.setZScale(verticalExaggeration.value);
+    renderer.addActor(outline.actor);
+    outlines.set(source.id, outline);
 
     const controller = new RemoteLayerController<object>({
       source,
@@ -388,6 +423,7 @@ watch(verticalExaggeration, (ve) => {
   for (const layer of layers) layer.setZScale(ve);
   for (const { layer } of remotes.values()) layer.setZScale(ve);
   boundaryLayer.value?.setZScale(ve);
+  for (const outline of outlines.values()) outline.setZScale(ve);
   grw?.getRenderer().resetCameraClippingRange();
   render();
   viewChanged();
@@ -454,6 +490,8 @@ onBeforeUnmount(() => {
     layer.dispose();
   }
   remotes.clear();
+  for (const outline of outlines.values()) outline.dispose();
+  outlines.clear();
   boundaryLayer.value?.dispose();
   boundaryLayer.value = null;
   for (const layer of layers) layer.dispose();
@@ -562,6 +600,7 @@ onBeforeUnmount(() => {
               @point-size="setRemotePointSize(row, $event)"
               @opacity="setRemoteOpacity(row, $event)"
               @colormap="setRemoteColormap(row, $event)"
+              @outline="setRemoteOutline(row, $event)"
             />
           </ul>
         </section>

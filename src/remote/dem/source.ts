@@ -1,7 +1,7 @@
 /** The ISGS statewide lidar DEM as a remote layer. */
 import type { RemoteSource } from '../types';
 import { fetchDemGrid } from './fetch';
-import { DEFAULT_DEM_SETTINGS, planDem, type DemPlan, type DemSettings } from './plan';
+import { DEFAULT_DEM_SETTINGS, demFetchArea, planDem, type DemPlan, type DemSettings } from './plan';
 import { demGridToPoints } from './points';
 
 export const demSource: RemoteSource<DemSettings> = {
@@ -29,6 +29,11 @@ export const demSource: RemoteSource<DemSettings> = {
   defaultSettings: DEFAULT_DEM_SETTINGS,
   attribution: 'Elevation: ISGS Illinois statewide lidar DEM (data.isgs.illinois.edu)',
   livePlanning: true,
+
+  fetchArea(footprint, transform) {
+    const b = demFetchArea(footprint, transform);
+    return b && [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]];
+  },
 
   async plan(footprint, settings, ctx) {
     return planDem(footprint, ctx.transform, settings);
