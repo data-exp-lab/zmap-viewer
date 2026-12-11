@@ -1,7 +1,8 @@
 import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { validateLayout } from '../../src/data/layout.ts';
 import { parseZmap } from '../../src/data/zmap.ts';
 import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
 import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
@@ -33,8 +34,20 @@ describe('dataset layouts', () => {
   it('synthetic: generic layer names, recorded in layout.json', async () => {
     expect(SURFACES.map((s) => s.file)).toEqual(SURFACES.map((_, k) => `layer_${k + 1}_top`));
     expect(SURFACES.map((s) => s.label)).toEqual(SURFACES.map((_, k) => `Layer ${k + 1} top`));
-    expect(JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'))).toEqual(SYNTHETIC_LAYOUT);
-    expect(await readLayout(src)).toEqual({ layout: SYNTHETIC_LAYOUT, skipped: [] });
+    const written = JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'));
+    expect(written).toEqual({ $schema: expect.any(String), ...SYNTHETIC_LAYOUT });
+    expect(() => validateLayout(written, LAYOUT_FILE)).not.toThrow();
+    expect(await readLayout(src)).toEqual({ layout: written, skipped: [] });
+  });
+});
+
+describe('layout.json $schema', () => {
+  it('is a relative path that resolves to the repo schema', () => {
+    const written = JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'));
+    expect(written.$schema).not.toContain('\\');
+    const resolved = resolve(src, written.$schema);
+    expect(resolved).toBe(resolve(__dirname, '../../schemas/layout.schema.json'));
+    expect(existsSync(resolved)).toBe(true);
   });
 });
 

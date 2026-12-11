@@ -1,9 +1,12 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import proj4 from 'proj4';
 import { PALETTE } from '../../src/data/palette.ts';
 import type { ZmapGrid } from '../../src/data/zmap.ts';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
+
+const SCHEMA_PATH = fileURLToPath(new URL('../../schemas/layout.schema.json', import.meta.url));
 
 /** Contents of the synthetic dataset; written to its `layout.json`. */
 export const SYNTHETIC_LAYOUT: DatasetLayout = {
@@ -172,7 +175,8 @@ export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): Synt
 
   const layout = SYNTHETIC_LAYOUT;
   mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
+  const schemaPath = relative(outDir, SCHEMA_PATH).split(sep).join('/');
+  writeFileSync(join(outDir, LAYOUT_FILE), JSON.stringify({ $schema: schemaPath, ...layout }, null, 2) + '\n');
 
   mkdirSync(join(outDir, layout.gridDir), { recursive: true });
   layout.surfaces.forEach((s, k) => {
