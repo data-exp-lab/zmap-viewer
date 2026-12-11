@@ -49,6 +49,14 @@ npm test                # vitest, synthetic data only
 DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
 ```
 
+## Remote layers
+
+Remote layers are point clouds fetched from public services for the area in view, listed under "Remote layers" in the panel. Rows start hidden and need the dataset's `.prj`. While a row is shown, it estimates the size of a fetch for the current view; the data is downloaded only when you press Refresh, which replaces the row's points. A fetch over the row's suggested budget needs a click on "Fetch anyway".
+
+- **ISGS statewide DEM**: ground elevations in feet from the [ISGS Illinois statewide lidar DEM](https://data.isgs.illinois.edu/arcgis/rest/services/Elevation/IL_Statewide_Lidar_DEM_WGS/ImageServer), one point per requested pixel. Illinois only. The requested pixel size is the size of a screen pixel on the ground times the resolution factor (larger is coarser). The budget is in pixels (default 1,000,000).
+
+To add a source, implement `RemoteSource` (`src/remote/types.ts`) and add it to `src/remote/sources.ts`.
+
 ## Restricted data and AI assistants
 
 The repo is set up so that development and tests never need real data:
