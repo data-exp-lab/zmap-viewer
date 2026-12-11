@@ -69,23 +69,48 @@ describe('computeFootprint', () => {
     expect(f.clipped).toBe(false);
   });
 
-  it('caps rays above the horizon', () => {
+  it('is too far when the center misses the ground or is beyond maxDistance', () => {
     const horizontal: CameraState = { ...oblique, focalPoint: [0, 1000, 1600] };
-    const f = footprint(horizontal, { maxDistance: 5000 });
-    expect(f.clipped).toBe(true);
-    expect([...f.corners.flat(), ...f.bbox, ...f.center, f.groundMetersPerPixel].every(Number.isFinite)).toBe(true);
-    expectPoints([f.center], [[0, 5000]]);
-    for (const [x, y] of f.corners.slice(2)) {
-      expect(Math.hypot(x, y)).toBeLessThanOrEqual(5000);
-      expect(y).toBeGreaterThan(f.corners[0][1]);
-    }
-    expect(f.groundMetersPerPixel).toBeGreaterThan(0);
+    const missing = footprint(horizontal);
+    expect(missing.tooFar).toBe(true);
+    expect(missing.groundMetersPerPixel).toBeNaN();
+    expect(missing.center).toEqual([0, 0]);
+
+    // The center ray is 2000 long.
+    expect(footprint(oblique, { maxDistance: 1999 }).tooFar).toBe(true);
+    expect(footprint(oblique, { maxDistance: 2001 }).tooFar).toBe(false);
   });
 
-  it('caps ground hits beyond maxDistance', () => {
-    const f = footprint(oblique, { maxDistance: 2100 });
+  it('caps corners past the horizon along the ground from the center, never near the camera', () => {
+    // 10 degrees below the horizon with a 30 degree field of view: the top corners look up.
+    const tilt = (10 * Math.PI) / 180;
+    const shallow: CameraState = { ...oblique, focalPoint: [0, Math.cos(tilt) * 1000, 1600 - Math.sin(tilt) * 1000] };
+    const f = footprint(shallow, { maxDistance: 20_000 });
+    expect(f.tooFar).toBe(false);
     expect(f.clipped).toBe(true);
-    for (const [x, y] of f.corners) expect(Math.hypot(x, y)).toBeLessThanOrEqual(2100);
+    const centerY = 1000 / Math.tan(tilt);
+    expectPoints([f.center], [[0, centerY]]);
+    for (const [x, y] of f.corners.slice(2)) {
+      expect(Math.hypot(x - f.center[0], y - f.center[1])).toBeCloseTo(20_000, 6);
+      // Ahead of the center, not back at the camera.
+      expect(y).toBeGreaterThan(centerY);
+    }
+    expect(f.corners[2][0]).toBeGreaterThan(0);
+    expect(f.corners[3][0]).toBeLessThan(0);
+    for (const [, y] of f.corners.slice(0, 2)) expect(y).toBeLessThan(centerY);
+    expect([...f.corners.flat(), ...f.bbox, f.groundMetersPerPixel].every(Number.isFinite)).toBe(true);
+  });
+
+  it('caps ground hits farther than maxDistance from the center', () => {
+    const f = footprint(oblique);
+    expect(f.clipped).toBe(false);
+    // The top corners are about 2400 from the center and the bottom ones about 880.
+    const near = footprint(oblique, { maxDistance: 2100 });
+    const center = near.center;
+    expect(near.clipped).toBe(true);
+    for (const [x, y] of near.corners) expect(Math.hypot(x - center[0], y - center[1])).toBeLessThanOrEqual(2100 + 1e-6);
+    expect(Math.hypot(near.corners[2][0] - center[0], near.corners[2][1] - center[1])).toBeCloseTo(2100, 6);
+    expectPoints(near.corners.slice(0, 2), f.corners.slice(0, 2));
   });
 
   it('moves the ground plane with vertical exaggeration', () => {

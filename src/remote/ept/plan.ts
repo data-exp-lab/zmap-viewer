@@ -114,11 +114,17 @@ async function selectNodes(
   return selected.filter((n) => n.points > 0);
 }
 
-function emptyPlan(quad: Point2[], { groundOnly }: EptSettings): EptPlan {
+const EMPTY_REASONS = {
+  'zoom in': 'The view is too far out to plan; zoom in.',
+  'could not transform view': 'The view could not be transformed to map coordinates.',
+  'outside coverage': 'No 3DEP point cloud project covers the view.',
+};
+
+function emptyPlan(quad: Point2[], { groundOnly }: EptSettings, note: keyof typeof EMPTY_REASONS): EptPlan {
   return {
-    estimate: { points: 0, requests: 0, note: 'outside coverage' },
+    estimate: { points: 0, requests: 0, note },
     overBudget: false,
-    summary: 'No 3DEP point cloud project covers the view.',
+    summary: EMPTY_REASONS[note],
     selections: [],
     quad,
     groundOnly,
@@ -132,14 +138,17 @@ export async function planEpt(
   { projects, cache }: EptPlanSources,
   signal: AbortSignal,
 ): Promise<EptPlan> {
+  if (footprint.tooFar) return emptyPlan([], settings, 'zoom in');
   const quad = footprint.corners.map(([x, y]) => transform.fromScene(x, y));
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
-  if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) return emptyPlan([], settings);
+  if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
+    return emptyPlan([], settings, 'could not transform view');
+  }
 
   const mercator = proj4('EPSG:3857');
   const quadLonLat = quad.map((p) => mercator.inverse(p));
   const chosen = chooseProjects(projects, quadLonLat);
-  if (chosen.length === 0) return emptyPlan(quad, settings);
+  if (chosen.length === 0) return emptyPlan(quad, settings, 'outside coverage');
 
   const groundSpacing = Math.max(settings.finestSpacingM, footprint.groundMetersPerPixel * settings.resolutionFactor);
   const groundScale = Math.cos((latitude * Math.PI) / 180);

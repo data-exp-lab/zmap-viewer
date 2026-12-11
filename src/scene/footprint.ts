@@ -38,8 +38,14 @@ export interface Footprint {
   center: Point2;
   /** Measured along the screen's horizontal at the center, so not stretched by tilt. */
   groundMetersPerPixel: number;
-  /** True when any corner or the center was cut off at `maxDistance`. */
+  /** True when a corner's ground point was capped at `maxDistance` from the center. */
   clipped: boolean;
+  /**
+   * The center of the screen misses the ground or sees it farther than `maxDistance`. Nothing
+   * else is usable then: the corners and center are the point under the camera and
+   * `groundMetersPerPixel` is NaN.
+   */
+  tooFar: boolean;
 }
 
 function add(a: Vec3, b: Vec3, scale = 1): Vec3 {
@@ -55,6 +61,18 @@ function normalize(a: Vec3): Vec3 {
   return [a[0] / length, a[1] / length, a[2] / length];
 }
 
+function tooFarFootprint([x, y]: Vec3): Footprint {
+  const p: Point2 = [x, y];
+  return {
+    corners: [p, p, p, p],
+    bbox: [x, x, y, y],
+    center: p,
+    groundMetersPerPixel: NaN,
+    clipped: false,
+    tooFar: true,
+  };
+}
+
 export function computeFootprint(input: FootprintInput): Footprint {
   const { camera, viewport, maxDistance } = input;
   const planeZ = (input.groundFt ?? DEFAULT_GROUND_FT) * input.verticalExaggeration;
@@ -67,35 +85,48 @@ export function computeFootprint(input: FootprintInput): Footprint {
   // still sees it, as long as the camera as a whole looks towards the plane.
   const facesPlane = (planeZ - camera.position[2]) * forward[2] > 0;
 
-  /** Ground point seen at normalized screen coordinates in [-1, 1]. */
-  const cast = (sx: number, sy: number): { point: Point2; clipped: boolean } => {
+  /** The ray through normalized screen coordinates in [-1, 1], and where it meets the plane. */
+  const cast = (sx: number, sy: number): { direction: Vec3; t: number; hit: Point2 | null } => {
     const offset = add(add([0, 0, 0], right, sx * halfHeight * aspect), up, sy * halfHeight);
     const origin = camera.parallelProjection ? add(camera.position, offset) : camera.position;
     const direction = camera.parallelProjection ? forward : normalize(add(forward, offset));
     const t = (planeZ - origin[2]) / direction[2];
     const reaches = Number.isFinite(t) && (t > 0 || (camera.parallelProjection && facesPlane));
-    const clipped = !reaches || t > maxDistance;
-    const hit = add(origin, direction, clipped ? maxDistance : t);
-    return { point: [hit[0], hit[1]], clipped };
+    if (!reaches) return { direction, t, hit: null };
+    const hit = add(origin, direction, t);
+    return { direction, t, hit: [hit[0], hit[1]] };
   };
 
-  const bottomLeft = cast(-1, -1);
-  const bottomRight = cast(1, -1);
-  const topRight = cast(1, 1);
-  const topLeft = cast(-1, 1);
-  const center = cast(0, 0);
-  const nextPixel = cast(2 / viewport.width, 0);
+  const middle = cast(0, 0);
+  if (!middle.hit || middle.t > maxDistance) return tooFarFootprint(camera.position);
+  const center = middle.hit;
 
-  const rays = [bottomLeft, bottomRight, topRight, topLeft, center];
-  const xs = rays.map((r) => r.point[0]);
-  const ys = rays.map((r) => r.point[1]);
+  /**
+   * Ground point at screen coordinates. One that misses the ground or lies farther than
+   * `maxDistance` from the center is moved to that distance from the center, in the direction
+   * of the hit, or of the ray's heading when it misses.
+   */
+  const groundPoint = (sx: number, sy: number): { point: Point2; clipped: boolean } => {
+    const { direction, hit } = cast(sx, sy);
+    const [dx, dy] = hit ? [hit[0] - center[0], hit[1] - center[1]] : [direction[0], direction[1]];
+    const length = Math.hypot(dx, dy);
+    if (hit && length <= maxDistance) return { point: hit, clipped: false };
+    const scale = length > 0 ? maxDistance / length : 0;
+    return { point: [center[0] + dx * scale, center[1] + dy * scale], clipped: true };
+  };
+
+  const corners = [groundPoint(-1, -1), groundPoint(1, -1), groundPoint(1, 1), groundPoint(-1, 1)];
+  const nextPixel = groundPoint(2 / viewport.width, 0).point;
+  const points = [...corners.map((c) => c.point), center];
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
 
   return {
-    corners: [bottomLeft.point, bottomRight.point, topRight.point, topLeft.point],
+    corners: corners.map((c) => c.point) as Footprint['corners'],
     bbox: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)],
-    center: center.point,
-    groundMetersPerPixel:
-      Math.hypot(nextPixel.point[0] - center.point[0], nextPixel.point[1] - center.point[1]) * input.linearUnitMeters,
-    clipped: rays.some((r) => r.clipped),
+    center,
+    groundMetersPerPixel: Math.hypot(nextPixel[0] - center[0], nextPixel[1] - center[1]) * input.linearUnitMeters,
+    clipped: corners.some((c) => c.clipped),
+    tooFar: false,
   };
 }

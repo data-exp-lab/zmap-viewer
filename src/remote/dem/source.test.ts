@@ -30,6 +30,7 @@ describe('demSource', () => {
       center: [0, 0],
       groundMetersPerPixel: 1,
       clipped: false,
+    tooFar: false,
     };
 
     const plan = await demSource.plan(footprint, demSource.defaultSettings, ctx, signal);

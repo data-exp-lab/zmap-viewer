@@ -23,7 +23,7 @@ function resolvedSpacing(selections: readonly EptSelection[]): string {
 }
 
 function estimateText({ selections, estimate }: EptPlan): string {
-  if (selections.length === 0) return 'Outside 3DEP coverage';
+  if (selections.length === 0) return `Nothing to load (${estimate.note})`;
   const names = selections.map(({ project }) => `${project.name} (${project.year ?? 'year unknown'})`).join(', ');
   const tiles = estimate.requests!;
   const line = `${names} · ${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'} · ~${formatCount(estimate.points)} pts`;
@@ -74,7 +74,7 @@ export function createEptSource(
       return {
         ...plan,
         // The status line already names the projects and counts.
-        summary: '',
+        summary: plan.selections.length > 0 ? '' : plan.summary,
         estimateText: estimateText(plan),
         ...(plan.selections.length > 0 && { settingNotes: { finestSpacingM: resolvedSpacing(plan.selections) } }),
       };

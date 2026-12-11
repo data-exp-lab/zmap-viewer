@@ -54,13 +54,20 @@ export function exportImageUrl(bbox: Bbox, width: number, height: number): strin
   return `${DEM_SERVICE_URL}/exportImage?${params}`;
 }
 
-function outsideCoverage(): DemPlan {
+function emptyPlan(note: string, summary: string): DemPlan {
   return {
-    estimate: { points: 0, bytes: 0, requests: 0, note: 'outside coverage' },
+    estimate: { points: 0, bytes: 0, requests: 0, note },
     overBudget: false,
-    summary: 'The view is outside the coverage of the DEM.',
+    summary,
     request: null,
   };
+}
+
+/** Compass direction of `view` from `extent`, e.g. "north-east", or null when they overlap. */
+export function directionFrom(view: Bbox, extent: Bbox): string | null {
+  const ns = view[1] >= extent[3] ? 'north' : view[3] <= extent[1] ? 'south' : '';
+  const ew = view[0] >= extent[2] ? 'east' : view[2] <= extent[0] ? 'west' : '';
+  return [ns, ew].filter(Boolean).join('-') || null;
 }
 
 export function planDem(
@@ -68,23 +75,29 @@ export function planDem(
   transform: Pick<SceneTransform, 'fromScene' | 'sceneToLonLat'>,
   settings: DemSettings = DEFAULT_DEM_SETTINGS,
 ): DemPlan {
-  const corners = footprint.corners
-    .map(([x, y]) => transform.fromScene(x, y))
-    .filter(([x, y]) => Number.isFinite(x) && Number.isFinite(y));
+  if (footprint.tooFar) return emptyPlan('zoom in', 'The view is too far out to plan; zoom in.');
+  const corners = footprint.corners.map(([x, y]) => transform.fromScene(x, y));
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
-  if (corners.length === 0 || !Number.isFinite(latitude)) return outsideCoverage();
+  if (!corners.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
+    return emptyPlan('could not transform view', 'The view could not be transformed to map coordinates.');
+  }
 
   const xs = corners.map((c) => c[0]);
   const ys = corners.map((c) => c[1]);
+  const view: Bbox = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
   const bbox: Bbox = [
-    Math.max(Math.min(...xs), DEM_EXTENT[0]),
-    Math.max(Math.min(...ys), DEM_EXTENT[1]),
-    Math.min(Math.max(...xs), DEM_EXTENT[2]),
-    Math.min(Math.max(...ys), DEM_EXTENT[3]),
+    Math.max(view[0], DEM_EXTENT[0]),
+    Math.max(view[1], DEM_EXTENT[1]),
+    Math.min(view[2], DEM_EXTENT[2]),
+    Math.min(view[3], DEM_EXTENT[3]),
   ];
   const spanX = bbox[2] - bbox[0];
   const spanY = bbox[3] - bbox[1];
-  if (spanX <= 0 || spanY <= 0) return outsideCoverage();
+  if (spanX <= 0 || spanY <= 0) {
+    const direction = directionFrom(view, DEM_EXTENT);
+    const summary = direction ? `The view is ${direction} of the DEM's coverage.` : 'The view is outside the coverage of the DEM.';
+    return emptyPlan('outside coverage', summary);
+  }
 
   const mercatorPerGround = 1 / Math.cos((latitude * Math.PI) / 180);
   let pixel = Math.max(DEM_NATIVE_PIXEL, footprint.groundMetersPerPixel * settings.resolutionFactor * mercatorPerGround);

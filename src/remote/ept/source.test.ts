@@ -63,6 +63,7 @@ function view(origin: number): Footprint {
     center: [origin + 50, origin + 50],
     groundMetersPerPixel: 0.1,
     clipped: false,
+    tooFar: false,
   };
 }
 
@@ -90,7 +91,8 @@ describe('eptSource', () => {
 
   it('says when the view is outside coverage', async () => {
     const plan = await source.plan(view(1e6), DEFAULT_EPT_SETTINGS, ctx, signal);
-    expect(plan.estimateText).toBe('Outside 3DEP coverage');
+    expect(plan.estimateText).toBe('Nothing to load (outside coverage)');
+    expect(plan.summary).toBe('No 3DEP point cloud project covers the view.');
     expect(plan.settingNotes).toBeUndefined();
   });
 

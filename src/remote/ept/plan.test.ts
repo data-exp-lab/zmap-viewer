@@ -37,6 +37,7 @@ function view(xmin: number, ymin: number, xmax: number, ymax: number, groundMete
     center: [X + (xmin + xmax) / 2, Y + (ymin + ymax) / 2],
     groundMetersPerPixel,
     clipped: false,
+    tooFar: false,
   };
 }
 

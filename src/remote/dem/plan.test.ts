@@ -24,6 +24,7 @@ function footprint([xmin, ymin, xmax, ymax]: Bbox, groundMetersPerPixel: number)
     center: [(xmin + xmax) / 2, (ymin + ymax) / 2],
     groundMetersPerPixel,
     clipped: false,
+    tooFar: false,
   };
 }
 
@@ -84,18 +85,32 @@ describe('planDem', () => {
     expect(plan.request).toMatchObject({ bbox: [west, south, west + 1000, south + 500], width: 1000, height: 500 });
   });
 
-  it('plans nothing outside the extent', () => {
-    const views: Bbox[] = [
-      [0, 0, 1000, 1000],
-      [DEM_EXTENT[2], Y, DEM_EXTENT[2] + 1000, Y + 1000],
-      [NaN, NaN, NaN, NaN],
+  it('plans nothing outside the extent, and says on which side the view is', () => {
+    const views: [Bbox, string][] = [
+      [[0, 0, 1000, 1000], 'south-east'],
+      [[DEM_EXTENT[2], Y, DEM_EXTENT[2] + 1000, Y + 1000], 'east'],
+      [[X, DEM_EXTENT[1] - 2000, X + 1000, DEM_EXTENT[1] - 1000], 'south'],
     ];
-    for (const bbox of views) {
+    for (const [bbox, direction] of views) {
       const plan = planDem(footprint(bbox, 1), transformAt(40), settings);
       expect(plan.request).toBeNull();
       expect(plan.estimate).toMatchObject({ points: 0, note: 'outside coverage' });
       expect(plan.overBudget).toBe(false);
+      expect(plan.summary).toBe(`The view is ${direction} of the DEM's coverage.`);
     }
+  });
+
+  it('says when the view cannot be transformed', () => {
+    const plan = planDem(footprint([NaN, NaN, NaN, NaN], 1), transformAt(40), settings);
+    expect(plan.request).toBeNull();
+    expect(plan.estimate).toMatchObject({ points: 0, note: 'could not transform view' });
+  });
+
+  it('asks to zoom in when the view is too far out', () => {
+    const plan = planDem({ ...footprint([X, Y, X + 1, Y + 1], NaN), tooFar: true }, transformAt(40), settings);
+    expect(plan.request).toBeNull();
+    expect(plan.estimate).toMatchObject({ points: 0, note: 'zoom in' });
+    expect(plan.summary).toBe('The view is too far out to plan; zoom in.');
   });
 
   it('takes a footprint in scene coordinates', async () => {
