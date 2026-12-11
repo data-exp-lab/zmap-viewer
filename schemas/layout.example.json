@@ -1,0 +1,10 @@
+{
+  "$schema": "./layout.schema.json",
+  "gridDir": "grids",
+  "prjPath": "projection/example.prj",
+  "surfaces": [
+    { "id": "layer_1_top", "label": "Layer 1 top", "file": "layer_1_top", "color": "#4e79a7", "z-order": 2 },
+    { "id": "layer_2_top", "label": "Layer 2 top", "file": "layer_2_top", "color": "#f28e2b", "z-order": 1 },
+    { "id": "layer_3_top", "label": "Layer 3 top", "file": "layer_3_top", "color": "#59a14f" }
+  ]
+}

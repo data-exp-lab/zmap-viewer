@@ -20,8 +20,12 @@ export interface DatasetLayout {
   /** Shallowest to deepest. */
   surfaces: SurfaceLayout[];
   prjPath: string;
-  crsName: string;
+  /** Editor hint pointing at the JSON Schema; ignored by the viewer. */
+  $schema?: string;
 }
+
+const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath']);
+const SURFACE_KEYS = new Set(['id', 'label', 'file', 'color', 'z-order']);
 
 /** Parses and checks the text of a `layout.json`; `where` names it in error messages. */
 export function parseLayout(text: string, where: string): DatasetLayout {
@@ -38,8 +42,14 @@ export function parseLayout(text: string, where: string): DatasetLayout {
 /** Checks a parsed `layout.json`; `where` names it in error messages. */
 export function validateLayout(raw: unknown, where: string): DatasetLayout {
   const layout = raw as DatasetLayout;
+  for (const key of Object.keys(layout ?? {})) {
+    if (!LAYOUT_KEYS.has(key)) throw new Error(`${where}: unknown key ${JSON.stringify(key)}`);
+  }
   const ids = new Set<string>();
   for (const s of layout?.surfaces ?? []) {
+    for (const key of Object.keys(s)) {
+      if (!SURFACE_KEYS.has(key)) throw new Error(`${where}: surface ${s.id}: unknown key ${JSON.stringify(key)}`);
+    }
     if (!/^[a-z0-9_]+$/.test(s.id)) throw new Error(`${where}: surface id ${JSON.stringify(s.id)} must be [a-z0-9_]+`);
     if (ids.has(s.id)) throw new Error(`${where}: duplicate surface id ${s.id}`);
     if (!/^#[0-9a-fA-F]{6}$/.test(s.color)) throw new Error(`${where}: surface ${s.id}: color must be #rrggbb`);
@@ -50,7 +60,7 @@ export function validateLayout(raw: unknown, where: string): DatasetLayout {
     ids.add(s.id);
   }
   if (ids.size === 0) throw new Error(`${where}: no surfaces`);
-  if (!layout.gridDir || !layout.prjPath || !layout.crsName) throw new Error(`${where}: gridDir, prjPath and crsName are required`);
+  if (!layout.gridDir || !layout.prjPath) throw new Error(`${where}: gridDir and prjPath are required`);
   return layout;
 }
 

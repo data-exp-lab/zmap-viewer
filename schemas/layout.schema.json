@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ZMAP viewer dataset layout",
+  "description": "Describes a dataset directory: its ZMAP grids and projection file. Surface ids must be unique, but JSON Schema cannot express that; only validateLayout checks it.",
+  "type": "object",
+  "required": ["gridDir", "prjPath", "surfaces"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of this schema, for editor autocomplete. Ignored by the viewer."
+    },
+    "gridDir": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Directory holding the ZMAP files, relative to the dataset directory."
+    },
+    "prjPath": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Projection (.prj) file path, relative to the dataset directory."
+    },
+    "surfaces": {
+      "type": "array",
+      "minItems": 1,
+      "description": "The surfaces in the dataset, shallowest to deepest. Ids must be unique (checked only by validateLayout).",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "file", "color"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "Stable unique id: lowercase letters, digits and underscores."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name shown in the viewer."
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "ZMAP file name inside gridDir."
+          },
+          "color": {
+            "type": "string",
+            "pattern": "^#[0-9a-fA-F]{6}$",
+            "description": "CSS hex color, e.g. #4e79a7."
+          },
+          "z-order": {
+            "type": "number",
+            "description": "Optional display position. Surfaces with a z-order come first, ascending; the rest follow in list order."
+          }
+        }
+      }
+    }
+  }
+}

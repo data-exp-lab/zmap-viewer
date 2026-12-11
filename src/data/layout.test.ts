@@ -1,0 +1,58 @@
+import { readFileSync } from 'node:fs';
+import Ajv2020 from 'ajv/dist/2020';
+import { describe, expect, it } from 'vitest';
+import { SYNTHETIC_LAYOUT } from '../../scripts/lib/synthetic.ts';
+import { validateLayout } from './layout';
+
+const schema = JSON.parse(readFileSync('schemas/layout.schema.json', 'utf8'));
+const example = JSON.parse(readFileSync('schemas/layout.example.json', 'utf8'));
+const validateSchema = new Ajv2020({ strict: true }).compile(schema);
+
+const surface = { id: 'a_1', label: 'A', file: 'a', color: '#4e79a7' };
+const base = { gridDir: 'grids', prjPath: 'p.prj', surfaces: [surface] };
+const without = (o: Record<string, unknown>, k: string) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== k));
+const withSurface = (patch: Record<string, unknown>) => ({ ...base, surfaces: [{ ...surface, ...patch }] });
+
+const cases: [string, unknown, boolean][] = [
+  ['minimal', base, true],
+  ['with z-order', withSurface({ 'z-order': 3 }), true],
+  ['with $schema', { ...base, $schema: './layout.schema.json' }, true],
+  ['missing gridDir', without(base, 'gridDir'), false],
+  ['missing prjPath', without(base, 'prjPath'), false],
+  ['missing surfaces', without(base, 'surfaces'), false],
+  ['empty surfaces', { ...base, surfaces: [] }, false],
+  ['bad id', withSurface({ id: 'Bad-Id' }), false],
+  ['bad color', withSurface({ color: 'red' }), false],
+  ['missing label', { ...base, surfaces: [without(surface, 'label')] }, false],
+  ['missing file', { ...base, surfaces: [without(surface, 'file')] }, false],
+  ['non-numeric z-order', withSurface({ 'z-order': 'high' }), false],
+  ['unknown top-level key', { ...base, colour: 'x' }, false],
+  ['unknown surface key', withSurface({ zorder: 1 }), false],
+  ['crsName', { ...base, crsName: 'X' }, false],
+];
+
+describe('layout schema and validateLayout', () => {
+  it.each(cases)('%s', (_name, layout, valid) => {
+    expect(validateSchema(layout)).toBe(valid);
+    if (valid) expect(() => validateLayout(layout, 'x')).not.toThrow();
+    else expect(() => validateLayout(layout, 'x')).toThrow();
+  });
+
+  it('names unknown keys', () => {
+    expect(() => validateLayout({ ...base, colour: 'x' }, 'w')).toThrow('w: unknown key "colour"');
+    expect(() => validateLayout(withSurface({ zorder: 1 }), 'w')).toThrow('w: surface a_1: unknown key "zorder"');
+    expect(() => validateLayout({ ...base, crsName: 'X' }, 'w')).toThrow('unknown key "crsName"');
+  });
+
+  it('rejects duplicate surface ids', () => {
+    expect(() => validateLayout({ ...base, surfaces: [surface, surface] }, 'w')).toThrow('duplicate surface id a_1');
+  });
+
+  it.each([
+    ['example file', example],
+    ['synthetic layout', SYNTHETIC_LAYOUT],
+  ])('%s passes both', (_n, layout) => {
+    expect(validateSchema(layout)).toBe(true);
+    expect(() => validateLayout(layout, 'x')).not.toThrow();
+  });
+});

@@ -11,8 +11,9 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
   gridDir: 'grids',
   surfaces: PALETTE.map((color, k) => ({ id: `layer_${k + 1}_top`, label: `Layer ${k + 1} top`, file: `layer_${k + 1}_top`, color })),
   prjPath: 'projection/synthetic_tm.prj',
-  crsName: 'Synthetic_Transverse_Mercator',
 };
+
+const SYNTHETIC_CRS_NAME = 'Synthetic_Transverse_Mercator';
 
 /** Default grid centre, [lon, lat] in degrees. */
 export const SCENE_CENTER: [number, number] = [-88.3, 39.3];
@@ -21,7 +22,7 @@ export const SCENE_DEPOCENTER: [number, number] = [-88.4, 39.15];
 
 /** An invented CRS: WGS84 transverse Mercator in US feet, centred on the grid. */
 export const SYNTHETIC_PRJ =
-  `PROJCS["${SYNTHETIC_LAYOUT.crsName}",` +
+  `PROJCS["${SYNTHETIC_CRS_NAME}",` +
   'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
   'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
   'PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],' +
