@@ -2,15 +2,13 @@
 import { onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
-import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
-import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
+import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
+import { buildElevationLut, cssGradient } from '../scene/colorMap';
 import { SurfaceLayer, type Bounds } from '../scene/layers';
 
 const DEFAULT_VE = 25;
-const COLORMAP = 'Viridis (matplotlib)';
-const LEGEND_STOPS = 16;
 
 type ColorMode = 'unit' | 'elevation';
 
@@ -43,27 +41,6 @@ let disposed = false;
 
 function render(): void {
   grw?.getRenderWindow().render();
-}
-
-function buildElevationLut(zmin: number, zmax: number): vtkColorTransferFunction {
-  const lut = vtkColorTransferFunction.newInstance();
-  const preset = vtkColorMaps.getPresetByName(COLORMAP);
-  if (preset) lut.applyColorMap(preset);
-  lut.setMappingRange(zmin, zmax);
-  lut.updateRange();
-  return lut;
-}
-
-function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: number): string {
-  const rgb = [0, 0, 0];
-  const stops: string[] = [];
-  for (let k = 0; k < LEGEND_STOPS; k++) {
-    const t = k / (LEGEND_STOPS - 1);
-    lut.getColor(zmin + t * (zmax - zmin), rgb);
-    const [r, g, b] = rgb.map((c) => Math.round(c * 255));
-    stops.push(`rgb(${r}, ${g}, ${b}) ${(t * 100).toFixed(1)}%`);
-  }
-  return `linear-gradient(to top, ${stops.join(', ')})`;
 }
 
 function formatFeet(z: number): string {
