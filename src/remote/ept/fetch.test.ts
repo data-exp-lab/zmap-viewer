@@ -1,0 +1,136 @@
+import { readFileSync } from 'node:fs';
+import { createLazPerf } from 'laz-perf';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
+import { createSceneTransform, type SceneTransform } from '../../geo/crs';
+import type { Vec3 } from '../../scene/layers';
+import type { Progress, RemoteFetch } from '../types';
+import { createEptFetcher, type EptWorker } from './fetch';
+import { createHandler, type WorkerRequest } from './handler';
+import { NODE_CONCURRENCY } from './pipeline';
+import type { EptPlan } from './plan';
+
+const BASE = 'https://example.invalid/IL_Made_Up_2021/';
+const laz = readFileSync(new URL('./__fixtures__/synthetic.laz', import.meta.url));
+const lazResponse = () => new Response(new Uint8Array(laz));
+const origin: Vec3 = [0, 0, 0];
+
+let transform: SceneTransform;
+beforeAll(async () => {
+  transform = await createSceneTransform(SYNTHETIC_PRJ);
+});
+
+function plan(count: number, groundOnly = false): EptPlan {
+  const metadata = { scale: [0.01, 0.01, 0.01], offset: [-9_815_000, 4_870_000, 100] };
+  const nodes = Array.from({ length: count }, (_, i) => ({ key: `5-${i}-0-0`, points: 400 }));
+  return {
+    selections: [{ ept: { metadata, hierarchy: { baseUrl: BASE } }, nodes }],
+    groundOnly,
+  } as unknown as EptPlan;
+}
+
+/** A Worker stand-in that runs the real handler, with messages delivered asynchronously. */
+function fakeWorkers(fetchFn: RemoteFetch) {
+  const sent: WorkerRequest[] = [];
+  const workers: (EptWorker & { terminate: ReturnType<typeof vi.fn<() => void>> })[] = [];
+  const create = () => {
+    const worker: (typeof workers)[number] = {
+      onmessage: null,
+      onerror: null,
+      terminate: vi.fn<() => void>(),
+      postMessage(request) {
+        sent.push(request);
+        queueMicrotask(() => handle(request));
+      },
+    };
+    const handle = createHandler({ createLazPerf: () => createLazPerf(), fetch: fetchFn }, (response) =>
+      queueMicrotask(() => worker.onmessage?.({ data: response } as MessageEvent)),
+    );
+    workers.push(worker);
+    return worker;
+  };
+  return { fetcher: createEptFetcher(create), sent, workers };
+}
+
+const signal = new AbortController().signal;
+
+describe('fetchEptPoints', () => {
+  it('loads every node with limited concurrency and reports progress', async () => {
+    let active = 0;
+    let peak = 0;
+    const fetchFn = vi.fn<RemoteFetch>(async () => {
+      peak = Math.max(peak, ++active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active--;
+      return lazResponse();
+    });
+    const { fetcher, workers } = fakeWorkers(fetchFn);
+    const progress: Progress[] = [];
+    const data = await fetcher(plan(10, true), { transform, origin }, signal, (p) => progress.push(p));
+
+    expect(data.elevations.length).toBe(1600);
+    expect(data.positions.length).toBe(4800);
+    expect(data.origin).toEqual(origin);
+    expect(peak).toBe(NODE_CONCURRENCY);
+    expect(fetchFn.mock.calls[0][0]).toBe(`${BASE}ept-data/5-0-0-0.laz`);
+    expect(progress[0]).toEqual({ loaded: 0, total: 10, unit: 'nodes', points: 0 });
+    expect(progress.at(-1)).toEqual({ loaded: 10, total: 10, unit: 'nodes', points: 1600 });
+
+    await fetcher(plan(1), { transform, origin }, signal, () => {});
+    expect(workers).toHaveLength(1);
+    await fetcher(plan(1), { transform, origin: [1, 0, 0] }, signal, () => {});
+    expect(workers).toHaveLength(2);
+    expect(workers[0].terminate).toHaveBeenCalled();
+  });
+
+  it('aborts the requests in the worker', async () => {
+    const aborted: string[] = [];
+    const fetchFn = vi.fn<RemoteFetch>(
+      (url, init) =>
+        new Promise((_, reject) => {
+          init?.signal?.addEventListener('abort', () => {
+            aborted.push(url);
+            reject(init.signal?.reason);
+          });
+        }),
+    );
+    const { fetcher, sent } = fakeWorkers(fetchFn);
+    const job = new AbortController();
+    const result = fetcher(plan(8), { transform, origin }, job.signal, () => {});
+    await vi.waitFor(() => expect(fetchFn).toHaveBeenCalledTimes(NODE_CONCURRENCY));
+    job.abort();
+
+    await expect(result).rejects.toThrow('abort');
+    await vi.waitFor(() => expect(aborted).toHaveLength(NODE_CONCURRENCY));
+    expect(sent.at(-1)).toMatchObject({ type: 'abort' });
+    expect(fetchFn).toHaveBeenCalledTimes(NODE_CONCURRENCY);
+  });
+
+  it.each([
+    ['missing', 404, 'HTTP 404'],
+    ['not a LAZ file', 200, 'Failed to decode'],
+  ])('rejects on a bad node (%s) and replaces the worker', async (body, status, message) => {
+    const fetchFn = vi
+      .fn<RemoteFetch>(async () => lazResponse())
+      .mockResolvedValueOnce(new Response(body, { status }));
+    const { fetcher, workers } = fakeWorkers(fetchFn);
+    await expect(fetcher(plan(1), { transform, origin }, signal, () => {})).rejects.toThrow(message);
+    expect(workers[0].terminate).toHaveBeenCalled();
+    await expect(fetcher(plan(1), { transform, origin }, signal, () => {})).resolves.toBeDefined();
+    expect(workers).toHaveLength(2);
+  });
+
+  it('rejects when the worker itself fails', async () => {
+    const { fetcher, workers } = fakeWorkers(() => new Promise(() => {}));
+    const result = fetcher(plan(1), { transform, origin }, signal, () => {});
+    workers[0].onerror?.({ message: 'boom' } as ErrorEvent);
+    await expect(result).rejects.toThrow('boom');
+  });
+
+  it('needs no worker for an empty plan', async () => {
+    const { fetcher, workers } = fakeWorkers(async () => lazResponse());
+    const data = await fetcher(plan(0), { transform, origin }, signal, () => {});
+    expect(data.elevations.length).toBe(0);
+    expect(workers).toHaveLength(0);
+  });
+});

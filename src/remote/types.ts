@@ -40,6 +40,8 @@ export interface Progress {
   total?: number;
   /** What `loaded` and `total` count. */
   unit?: string;
+  /** Points received so far. */
+  points?: number;
 }
 
 export interface RemotePlan {

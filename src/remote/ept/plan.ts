@@ -36,6 +36,7 @@ export interface EptPlan extends RemotePlan {
   selections: EptSelection[];
   /** The footprint's corners, EPSG:3857. */
   quad: Point2[];
+  groundOnly: boolean;
 }
 
 export interface EptPlanSources {
@@ -109,13 +110,14 @@ async function selectNodes(
   return selected.filter((n) => n.points > 0);
 }
 
-function emptyPlan(quad: Point2[]): EptPlan {
+function emptyPlan(quad: Point2[], { groundOnly }: EptSettings): EptPlan {
   return {
     estimate: { points: 0, requests: 0, note: 'outside coverage' },
     overBudget: false,
     summary: 'No 3DEP point cloud project covers the view.',
     selections: [],
     quad,
+    groundOnly,
   };
 }
 
@@ -128,12 +130,12 @@ export async function planEpt(
 ): Promise<EptPlan> {
   const quad = footprint.corners.map(([x, y]) => transform.fromScene(x, y));
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
-  if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) return emptyPlan([]);
+  if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) return emptyPlan([], settings);
 
   const mercator = proj4('EPSG:3857');
   const quadLonLat = quad.map((p) => mercator.inverse(p));
   const chosen = chooseProjects(projects, quadLonLat);
-  if (chosen.length === 0) return emptyPlan(quad);
+  if (chosen.length === 0) return emptyPlan(quad, settings);
 
   const groundSpacing = Math.max(settings.finestSpacingM, footprint.groundMetersPerPixel * settings.resolutionFactor);
   const targetSpacing = groundSpacing / Math.cos((latitude * Math.PI) / 180);
@@ -165,5 +167,6 @@ export async function planEpt(
     summary: `${points.toLocaleString('en-US')} points from ${names}`,
     selections,
     quad,
+    groundOnly: settings.groundOnly,
   };
 }
