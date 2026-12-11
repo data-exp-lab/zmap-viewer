@@ -23,29 +23,72 @@ export interface FootprintInput {
   verticalExaggeration: number;
   /** Ground plane elevation, unscaled. */
   groundFt?: number;
-  /** Longest ray length from the camera, scene units. */
+  /**
+   * Farthest a corner's ground point may be from the center's, scene units. Corners that see past
+   * the horizon are put at this distance.
+   */
   maxDistance: number;
   linearUnitMeters: number;
+  /** [xmin, xmax, ymin, ymax], scene units: `polygon` is clipped to it. */
+  domain?: Box;
 }
+
+/** [xmin, xmax, ymin, ymax] */
+export type Box = [number, number, number, number];
 
 export type Point2 = [number, number];
 
 export interface Footprint {
   /** Bottom-left, bottom-right, top-right and top-left of the screen. */
   corners: [Point2, Point2, Point2, Point2];
-  /** [xmin, xmax, ymin, ymax] of the corners and center. */
-  bbox: [number, number, number, number];
+  /** The ground in view: the corners' quadrilateral clipped to the domain. Empty when none of it is in the domain. */
+  polygon: Point2[];
+  /** Bounds of `polygon`, or of the corners when it is empty. */
+  bbox: Box;
   center: Point2;
   /** Measured along the screen's horizontal at the center, so not stretched by tilt. */
   groundMetersPerPixel: number;
   /** True when a corner's ground point was capped at `maxDistance` from the center. */
   clipped: boolean;
   /**
-   * The center of the screen misses the ground or sees it farther than `maxDistance`. Nothing
-   * else is usable then: the corners and center are the point under the camera and
-   * `groundMetersPerPixel` is NaN.
+   * The center of the screen does not see the ground. Nothing else is usable then: the corners
+   * and center are the point under the camera, `polygon` is empty and `groundMetersPerPixel` is NaN.
    */
-  tooFar: boolean;
+  missesGround: boolean;
+}
+
+function boundsOf(points: readonly Point2[]): Box {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+
+/** Sutherland–Hodgman clipping of a convex or simple polygon to a box. */
+export function clipToBox(polygon: readonly Point2[], [xmin, xmax, ymin, ymax]: Box): Point2[] {
+  const edges: [(p: Point2) => number, number][] = [
+    [(p) => p[0] - xmin, 0],
+    [(p) => xmax - p[0], 0],
+    [(p) => p[1] - ymin, 1],
+    [(p) => ymax - p[1], 1],
+  ];
+  let out: Point2[] = [...polygon];
+  for (const [inside] of edges) {
+    const input = out;
+    out = [];
+    for (let i = 0; i < input.length; i++) {
+      const a = input[i];
+      const b = input[(i + 1) % input.length];
+      const da = inside(a);
+      const db = inside(b);
+      if (da >= 0) out.push(a);
+      if ((da >= 0) !== (db >= 0)) {
+        const t = da / (da - db);
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+  }
+  const same = (a: Point2, b: Point2) => a[0] === b[0] && a[1] === b[1];
+  return out.filter((p, i) => !same(p, out[(i + 1) % out.length]) || out.length === 1);
 }
 
 function add(a: Vec3, b: Vec3, scale = 1): Vec3 {
@@ -61,15 +104,16 @@ function normalize(a: Vec3): Vec3 {
   return [a[0] / length, a[1] / length, a[2] / length];
 }
 
-function tooFarFootprint([x, y]: Vec3): Footprint {
+function noGroundFootprint([x, y]: Vec3): Footprint {
   const p: Point2 = [x, y];
   return {
     corners: [p, p, p, p],
+    polygon: [],
     bbox: [x, x, y, y],
     center: p,
     groundMetersPerPixel: NaN,
     clipped: false,
-    tooFar: true,
+    missesGround: true,
   };
 }
 
@@ -98,7 +142,7 @@ export function computeFootprint(input: FootprintInput): Footprint {
   };
 
   const middle = cast(0, 0);
-  if (!middle.hit || middle.t > maxDistance) return tooFarFootprint(camera.position);
+  if (!middle.hit) return noGroundFootprint(camera.position);
   const center = middle.hit;
 
   /**
@@ -117,16 +161,16 @@ export function computeFootprint(input: FootprintInput): Footprint {
 
   const corners = [groundPoint(-1, -1), groundPoint(1, -1), groundPoint(1, 1), groundPoint(-1, 1)];
   const nextPixel = groundPoint(2 / viewport.width, 0).point;
-  const points = [...corners.map((c) => c.point), center];
-  const xs = points.map((p) => p[0]);
-  const ys = points.map((p) => p[1]);
+  const quad = corners.map((c) => c.point) as Footprint['corners'];
+  const polygon = input.domain ? clipToBox(quad, input.domain) : quad;
 
   return {
-    corners: corners.map((c) => c.point) as Footprint['corners'],
-    bbox: [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)],
+    corners: quad,
+    polygon,
+    bbox: boundsOf(polygon.length > 0 ? polygon : quad),
     center,
     groundMetersPerPixel: Math.hypot(nextPixel[0] - center[0], nextPixel[1] - center[1]) * input.linearUnitMeters,
     clipped: corners.some((c) => c.clipped),
-    tooFar: false,
+    missesGround: false,
   };
 }

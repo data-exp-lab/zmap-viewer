@@ -75,8 +75,9 @@ export function planDem(
   transform: Pick<SceneTransform, 'fromScene' | 'sceneToLonLat'>,
   settings: DemSettings = DEFAULT_DEM_SETTINGS,
 ): DemPlan {
-  if (footprint.tooFar) return emptyPlan('zoom in', 'The view is too far out to plan; zoom in.');
-  const corners = footprint.corners.map(([x, y]) => transform.fromScene(x, y));
+  if (footprint.missesGround) return emptyPlan('view misses the ground', 'The center of the view does not see the ground.');
+  if (footprint.polygon.length === 0) return emptyPlan('outside data area', 'The view is outside the area of the dataset.');
+  const corners = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
   if (!corners.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
     return emptyPlan('could not transform view', 'The view could not be transformed to map coordinates.');

@@ -32,13 +32,15 @@ function transformAt(latitude: number) {
 
 /** Coordinates relative to (X, Y). */
 function view(xmin: number, ymin: number, xmax: number, ymax: number, groundMetersPerPixel = 0.1): Footprint {
+  const corners = rectangle(X + xmin, Y + ymin, X + xmax, Y + ymax);
   return {
-    corners: rectangle(X + xmin, Y + ymin, X + xmax, Y + ymax),
+    corners,
+    polygon: corners,
     bbox: [X + xmin, X + xmax, Y + ymin, Y + ymax],
     center: [X + (xmin + xmax) / 2, Y + (ymin + ymax) / 2],
     groundMetersPerPixel,
     clipped: false,
-    tooFar: false,
+    missesGround: false,
   };
 }
 

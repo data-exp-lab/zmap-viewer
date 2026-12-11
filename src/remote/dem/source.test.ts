@@ -23,18 +23,20 @@ describe('demSource', () => {
     });
     const ctx: RemoteContext = { transform, origin: [0, 0, 0], fetch: fetchFn };
     const signal = new AbortController().signal;
+    const corners: Footprint['corners'] = [
+      [-100, -100],
+      [100, -100],
+      [100, 100],
+      [-100, 100],
+    ];
     const footprint: Footprint = {
-      corners: [
-        [-100, -100],
-        [100, -100],
-        [100, 100],
-        [-100, 100],
-      ],
+      corners,
+      polygon: corners,
       bbox: [-100, 100, -100, 100],
       center: [0, 0],
       groundMetersPerPixel: 1,
       clipped: false,
-    tooFar: false,
+      missesGround: false,
     };
 
     const plan = await demSource.plan(footprint, demSource.defaultSettings, ctx, signal);

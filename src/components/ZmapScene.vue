@@ -9,13 +9,12 @@ import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { RemoteLayerController, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
 import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
-import { computeFootprint, type Footprint } from '../scene/footprint';
+import { computeFootprint, type Box, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
 import { PointCloudLayer } from '../scene/pointCloud';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
 const DEFAULT_VE = 25;
-const DEFAULT_MAX_VIEW_METERS = 100_000;
 const DEFAULT_POINT_SIZE = 2;
 
 type ColorMode = 'unit' | 'elevation';
@@ -176,10 +175,15 @@ function setRemotePointSize(row: RemoteRow, size: number): void {
   render();
 }
 
-/** Null until the CRS is loaded. `maxDistance` is in scene units. */
+/**
+ * Null until the CRS is loaded. The ground in view is clipped to the surfaces' extent. `maxDistance`
+ * is in scene units; by default, corners past the horizon reach across the whole extent.
+ */
 function viewFootprint(maxDistance?: number, groundFt?: number): Footprint | null {
   const transform = sceneTransform.value;
-  if (!grw || !transform) return null;
+  if (!grw || !transform || layers.length === 0) return null;
+  const b = sceneBounds(1);
+  const domain: Box = [b[0], b[1], b[2], b[3]];
   const [width, height] = grw.getApiSpecificRenderWindow().getSize();
   if (!width || !height) return null;
   const camera = grw.getRenderer().getActiveCamera();
@@ -195,8 +199,9 @@ function viewFootprint(maxDistance?: number, groundFt?: number): Footprint | nul
     viewport: { width, height },
     verticalExaggeration: verticalExaggeration.value,
     groundFt,
-    maxDistance: maxDistance ?? DEFAULT_MAX_VIEW_METERS / transform.linearUnitMeters,
+    maxDistance: maxDistance ?? 2 * Math.hypot(b[1] - b[0], b[3] - b[2]),
     linearUnitMeters: transform.linearUnitMeters,
+    domain,
   });
 }
 

@@ -38,7 +38,7 @@ export interface EptSelection {
 
 export interface EptPlan extends RemotePlan {
   selections: EptSelection[];
-  /** The footprint's corners, EPSG:3857. */
+  /** The footprint's polygon, EPSG:3857. */
   quad: Point2[];
   groundOnly: boolean;
 }
@@ -141,7 +141,8 @@ async function selectNodes(
 }
 
 const EMPTY_REASONS = {
-  'zoom in': 'The view is too far out to plan; zoom in.',
+  'view misses the ground': 'The center of the view does not see the ground.',
+  'outside data area': 'The view is outside the area of the dataset.',
   'could not transform view': 'The view could not be transformed to map coordinates.',
   'outside coverage': 'No 3DEP point cloud project covers the view.',
 };
@@ -164,8 +165,9 @@ export async function planEpt(
   { projects, cache, bytesPerPoint }: EptPlanSources,
   signal: AbortSignal,
 ): Promise<EptPlan> {
-  if (footprint.tooFar) return emptyPlan([], settings, 'zoom in');
-  const quad = footprint.corners.map(([x, y]) => transform.fromScene(x, y));
+  if (footprint.missesGround) return emptyPlan([], settings, 'view misses the ground');
+  if (footprint.polygon.length === 0) return emptyPlan([], settings, 'outside data area');
+  const quad = footprint.polygon.map(([x, y]) => transform.fromScene(x, y));
   const latitude = transform.sceneToLonLat(...footprint.center)[1];
   if (!quad.flat().every(Number.isFinite) || !Number.isFinite(latitude)) {
     return emptyPlan([], settings, 'could not transform view');

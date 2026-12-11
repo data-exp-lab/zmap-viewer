@@ -2,9 +2,9 @@ import proj4 from 'proj4';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../scripts/lib/synthetic.ts';
 import { createSceneTransform, type SceneTransform } from '../geo/crs';
-import { computeFootprint, DEFAULT_GROUND_FT, type CameraState } from '../scene/footprint';
+import { computeFootprint, DEFAULT_GROUND_FT, type Box, type CameraState } from '../scene/footprint';
 import type { Vec3 } from '../scene/layers';
-import { planDem } from './dem/plan';
+import { DEM_MAX_HEIGHT, DEM_MAX_WIDTH, planDem } from './dem/plan';
 import { EptCache, type Bounds3 } from './ept/ept';
 import type { EptProject } from './ept/index';
 import { DEFAULT_EPT_SETTINGS, planEpt } from './ept/plan';
@@ -12,7 +12,6 @@ import type { RemoteFetch } from './types';
 
 /** As in `ZmapScene.vue`. */
 const VE = 25;
-const MAX_VIEW_METERS = 100_000;
 const VIEWPORT = { width: 1200, height: 800 };
 const VIEW_ANGLE = 30;
 
@@ -22,13 +21,21 @@ beforeAll(async () => {
   transform = await createSceneTransform(SYNTHETIC_PRJ);
 });
 
+/** The default synthetic grid: 80 x 95 nodes at 3000 ft around scene (0, 0), z from -13,600 to 1,530 ft. */
+const HX = (79 * 3000) / 2;
+const HY = (94 * 3000) / 2;
+const DOMAIN: Box = [-HX, HX, -HY, HY];
+const GRID_BOUNDS: Bounds3 = [-HX, HX, -HY, HY, -13_600 * VE, 1_530 * VE];
+
+/** As `viewFootprint` in `ZmapScene.vue`. */
 function footprint(camera: CameraState) {
   return computeFootprint({
     camera,
     viewport: VIEWPORT,
     verticalExaggeration: VE,
-    maxDistance: MAX_VIEW_METERS / transform.linearUnitMeters,
+    maxDistance: 2 * Math.hypot(2 * HX, 2 * HY),
     linearUnitMeters: transform.linearUnitMeters,
+    domain: DOMAIN,
   });
 }
 
@@ -64,21 +71,48 @@ function nearView(km: number): CameraState {
 }
 
 describe('from camera to plan on the synthetic grid', () => {
-  it('asks to zoom in for the reset view of a large grid', () => {
-    // 80 x 95 nodes at 24,000 ft, as the synthetic grid used to be, and z from -12,000 to 1,500 ft.
-    const hx = (79 * 24_000) / 2;
-    const hy = (94 * 24_000) / 2;
-    const fp = footprint(resetView([-hx, hx, -hy, hy, -12_000 * VE, 1_500 * VE]));
-    expect(fp.tooFar).toBe(true);
+  it('plans a coarse DEM request over the whole grid from the reset view', () => {
+    const fp = footprint(resetView(GRID_BOUNDS));
+    expect(fp.missesGround).toBe(false);
     const plan = planDem(fp, transform);
+    const [xmin, ymin, xmax, ymax] = plan.request!.bbox;
+    for (const [x, y] of [
+      [-HX, -HY],
+      [HX, -HY],
+      [HX, HY],
+      [-HX, HY],
+    ]) {
+      const [mx, my] = transform.fromScene(x, y);
+      // Within 100 m: the grid's straight edges are slightly curved in EPSG:3857.
+      expect(mx).toBeGreaterThan(xmin - 100);
+      expect(mx).toBeLessThan(xmax + 100);
+      expect(my).toBeGreaterThan(ymin - 100);
+      expect(my).toBeLessThan(ymax + 100);
+    }
+    // No larger than the grid, give or take the same.
+    const [wx, wy] = transform.fromScene(-HX, -HY);
+    const [ex, ny] = transform.fromScene(HX, HY);
+    expect(xmax - xmin).toBeLessThan(ex - wx + 1000);
+    expect(ymax - ymin).toBeLessThan(ny - wy + 1000);
+    expect(plan.request!.width).toBeLessThanOrEqual(DEM_MAX_WIDTH);
+    expect(plan.request!.height).toBeLessThanOrEqual(DEM_MAX_HEIGHT);
+  });
+
+  it('plans nothing when the view is turned away from the grid', () => {
+    const away = nearView(60);
+    const shifted: CameraState = {
+      ...away,
+      position: [away.position[0] + 10 * HX, away.position[1], away.position[2]],
+      focalPoint: [away.focalPoint[0] + 10 * HX, away.focalPoint[1], away.focalPoint[2]],
+    };
+    const plan = planDem(footprint(shifted), transform);
     expect(plan.request).toBeNull();
-    expect(plan.estimate.note).toBe('zoom in');
-    expect(plan.summary).toBe('The view is too far out to plan; zoom in.');
+    expect(plan.estimate.note).toBe('outside data area');
   });
 
   it('plans a DEM request around the grid centre from 60 km out', () => {
     const fp = footprint(nearView(60));
-    expect(fp.tooFar).toBe(false);
+    expect(fp.missesGround).toBe(false);
     const plan = planDem(fp, transform);
     const [cx, cy] = transform.fromScene(0, 0);
     const [xmin, ymin, xmax, ymax] = plan.request!.bbox;
@@ -133,5 +167,15 @@ describe('from camera to plan on the synthetic grid', () => {
     );
     expect(plan.selections.map((s) => s.project.name)).toEqual(['Synthetic_2024']);
     expect(plan.estimate).toMatchObject({ points: 1000, requests: 1 });
+
+    const whole = await planEpt(
+      footprint(resetView(GRID_BOUNDS)),
+      DEFAULT_EPT_SETTINGS,
+      transform,
+      { projects: [project], cache: new EptCache(fetchFn) },
+      new AbortController().signal,
+    );
+    expect(whole.selections.map((s) => s.project.name)).toEqual(['Synthetic_2024']);
+    expect(whole.estimate.points).toBe(1000);
   });
 });

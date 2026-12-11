@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeFootprint, type CameraState, type FootprintInput, type Point2 } from './footprint';
+import { clipToBox, computeFootprint, type CameraState, type FootprintInput, type Point2 } from './footprint';
 
 const FOOT = 0.3048;
 
@@ -69,16 +69,33 @@ describe('computeFootprint', () => {
     expect(f.clipped).toBe(false);
   });
 
-  it('is too far when the center misses the ground or is beyond maxDistance', () => {
+  it('has no ground when the center misses it, however far the ground is otherwise', () => {
     const horizontal: CameraState = { ...oblique, focalPoint: [0, 1000, 1600] };
     const missing = footprint(horizontal);
-    expect(missing.tooFar).toBe(true);
+    expect(missing.missesGround).toBe(true);
+    expect(missing.polygon).toEqual([]);
     expect(missing.groundMetersPerPixel).toBeNaN();
     expect(missing.center).toEqual([0, 0]);
 
-    // The center ray is 2000 long.
-    expect(footprint(oblique, { maxDistance: 1999 }).tooFar).toBe(true);
-    expect(footprint(oblique, { maxDistance: 2001 }).tooFar).toBe(false);
+    // The center ray is 2000 long, which does not matter.
+    const near = footprint(oblique, { maxDistance: 100 });
+    expect(near.missesGround).toBe(false);
+    expectPoints([near.center], [[0, Math.sqrt(3) * 1000]]);
+  });
+
+  it('clips the ground in view to the domain', () => {
+    const f = footprint(topDown, { domain: [1000, 5000, 0, 2500] });
+    const halfWidth = 4000 / 3;
+    expect(f.polygon).toHaveLength(4);
+    expect(f.bbox[0]).toBeCloseTo(1000, 6);
+    expect(f.bbox[1]).toBeCloseTo(1000 + halfWidth, 6);
+    expect(f.bbox[2]).toBeCloseTo(1000, 6);
+    expect(f.bbox[3]).toBeCloseTo(2500, 6);
+    // The corners are not clipped.
+    expectPoints([f.corners[0]], [[1000 - halfWidth, 1000]]);
+
+    expect(footprint(topDown, { domain: [1e5, 2e5, 0, 1] }).polygon).toEqual([]);
+    expect(footprint(topDown, { domain: [-1e5, 1e5, -1e5, 1e5] }).polygon).toEqual(footprint(topDown).corners);
   });
 
   it('caps corners past the horizon along the ground from the center, never near the camera', () => {
@@ -86,7 +103,7 @@ describe('computeFootprint', () => {
     const tilt = (10 * Math.PI) / 180;
     const shallow: CameraState = { ...oblique, focalPoint: [0, Math.cos(tilt) * 1000, 1600 - Math.sin(tilt) * 1000] };
     const f = footprint(shallow, { maxDistance: 20_000 });
-    expect(f.tooFar).toBe(false);
+    expect(f.missesGround).toBe(false);
     expect(f.clipped).toBe(true);
     const centerY = 1000 / Math.tan(tilt);
     expectPoints([f.center], [[0, centerY]]);
@@ -140,5 +157,21 @@ describe('computeFootprint', () => {
     expect(f.clipped).toBe(false);
     expect(f.corners[0][1]).toBeCloseTo(Math.sqrt(3) * 1000 - 4000, 6);
     expect(f.corners[3][1]).toBeCloseTo(Math.sqrt(3) * 1000 + 4000, 6);
+  });
+});
+
+describe('clipToBox', () => {
+  it('cuts a triangle crossing a corner of the box', () => {
+    const clipped = clipToBox(
+      [
+        [-1, -1],
+        [3, -1],
+        [-1, 3],
+      ],
+      [0, 2, 0, 2],
+    );
+    // The box minus the triangle above the line x + y = 2.
+    expect(clipped).toHaveLength(3);
+    expect(new Set(clipped.map(([x, y]) => `${x},${y}`))).toEqual(new Set(['0,0', '2,0', '0,2']));
   });
 });

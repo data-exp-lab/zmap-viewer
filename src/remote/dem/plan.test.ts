@@ -17,18 +17,20 @@ function transformAt(latitude: number) {
 }
 
 function footprint([xmin, ymin, xmax, ymax]: Bbox, groundMetersPerPixel: number): Footprint {
+  const corners: Footprint['corners'] = [
+    [xmin, ymin],
+    [xmax, ymin],
+    [xmax, ymax],
+    [xmin, ymax],
+  ];
   return {
-    corners: [
-      [xmin, ymin],
-      [xmax, ymin],
-      [xmax, ymax],
-      [xmin, ymax],
-    ],
+    corners,
+    polygon: corners,
     bbox: [xmin, xmax, ymin, ymax],
     center: [(xmin + xmax) / 2, (ymin + ymax) / 2],
     groundMetersPerPixel,
     clipped: false,
-    tooFar: false,
+    missesGround: false,
   };
 }
 
@@ -112,11 +114,25 @@ describe('planDem', () => {
     expect(plan.estimate).toMatchObject({ points: 0, note: 'could not transform view' });
   });
 
-  it('asks to zoom in when the view is too far out', () => {
-    const plan = planDem({ ...footprint([X, Y, X + 1, Y + 1], NaN), tooFar: true }, transformAt(40), settings);
-    expect(plan.request).toBeNull();
-    expect(plan.estimate).toMatchObject({ points: 0, note: 'zoom in' });
-    expect(plan.summary).toBe('The view is too far out to plan; zoom in.');
+  it('plans nothing when the view misses the ground or the dataset', () => {
+    const sky = planDem({ ...footprint([X, Y, X + 1, Y + 1], NaN), polygon: [], missesGround: true }, transformAt(40), settings);
+    expect(sky.request).toBeNull();
+    expect(sky.estimate).toMatchObject({ points: 0, note: 'view misses the ground' });
+    const away = planDem({ ...footprint([X, Y, X + 1, Y + 1], 1), polygon: [] }, transformAt(40), settings);
+    expect(away.estimate).toMatchObject({ points: 0, note: 'outside data area' });
+    expect(away.summary).toBe('The view is outside the area of the dataset.');
+  });
+
+  it('requests only the bounds of the clipped polygon', () => {
+    const fp = footprint([X, Y, X + 4000, Y + 4000], 10);
+    const polygon: Footprint['polygon'] = [
+      [X, Y],
+      [X + 1000, Y],
+      [X + 1000, Y + 2000],
+      [X, Y + 2000],
+    ];
+    const plan = planDem({ ...fp, polygon }, transformAt(0), settings);
+    expect(plan.request!.bbox).toEqual([X, Y, X + 1000, Y + 2000]);
   });
 
   it('takes a footprint in scene coordinates', async () => {

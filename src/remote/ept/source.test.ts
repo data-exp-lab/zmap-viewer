@@ -56,18 +56,20 @@ const ctx = {
 
 function view(origin: number): Footprint {
   const [lo, hi] = [origin + 1, origin + 100];
+  const corners: Footprint['corners'] = [
+    [lo, lo],
+    [hi, lo],
+    [hi, hi],
+    [lo, hi],
+  ];
   return {
-    corners: [
-      [lo, lo],
-      [hi, lo],
-      [hi, hi],
-      [lo, hi],
-    ],
+    corners,
+    polygon: corners,
     bbox: [lo, hi, lo, hi],
     center: [origin + 50, origin + 50],
     groundMetersPerPixel: 0.1,
     clipped: false,
-    tooFar: false,
+    missesGround: false,
   };
 }
 

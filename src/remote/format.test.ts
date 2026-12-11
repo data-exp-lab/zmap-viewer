@@ -63,7 +63,7 @@ describe('statusLines', () => {
   });
 
   it('says why there is nothing to load', () => {
-    for (const note of ['zoom in', 'outside coverage']) {
+    for (const note of ['outside data area', 'outside coverage']) {
       const plan = { estimate: { points: 0, bytes: 0, note }, overBudget: false, summary: '' };
       expect(statusLines({ ...base, plan }).next).toBe(`On Fetch: nothing to load (${note})`);
     }
