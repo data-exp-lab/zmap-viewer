@@ -6,9 +6,11 @@ import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/Co
 import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { buildElevationLut, cssGradient } from '../scene/colorMap';
+import { computeFootprint, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds } from '../scene/layers';
 
 const DEFAULT_VE = 25;
+const DEFAULT_MAX_VIEW_METERS = 100_000;
 
 type ColorMode = 'unit' | 'elevation';
 
@@ -75,6 +77,30 @@ function resetCamera(zScale: number): void {
   renderer.resetCamera(b);
   renderer.resetCameraClippingRange();
   grw.getRenderWindow().render();
+}
+
+/** Null until the CRS is loaded. `maxDistance` is in scene units. */
+function viewFootprint(maxDistance?: number, groundFt?: number): Footprint | null {
+  const transform = sceneTransform.value;
+  if (!grw || !transform) return null;
+  const [width, height] = grw.getApiSpecificRenderWindow().getSize();
+  if (!width || !height) return null;
+  const camera = grw.getRenderer().getActiveCamera();
+  return computeFootprint({
+    camera: {
+      position: camera.getPosition(),
+      focalPoint: camera.getFocalPoint(),
+      viewUp: camera.getViewUp(),
+      viewAngle: camera.getViewAngle(),
+      parallelProjection: camera.getParallelProjection(),
+      parallelScale: camera.getParallelScale(),
+    },
+    viewport: { width, height },
+    verticalExaggeration: verticalExaggeration.value,
+    groundFt,
+    maxDistance: maxDistance ?? DEFAULT_MAX_VIEW_METERS / transform.linearUnitMeters,
+    linearUnitMeters: transform.linearUnitMeters,
+  });
 }
 
 /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
@@ -150,7 +176,7 @@ watch(colorMode, (mode) => {
   render();
 });
 
-defineExpose({ sceneTransform });
+defineExpose({ sceneTransform, viewFootprint });
 
 onMounted(() => {
   if (!container.value) return;
