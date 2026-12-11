@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -34,11 +34,63 @@ describe('dataset layouts', () => {
     expect(SURFACES.map((s) => s.file)).toEqual(SURFACES.map((_, k) => `layer_${k + 1}_top`));
     expect(SURFACES.map((s) => s.label)).toEqual(SURFACES.map((_, k) => `Layer ${k + 1} top`));
     expect(JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'))).toEqual(SYNTHETIC_LAYOUT);
-    expect(readLayout(src)).toEqual(SYNTHETIC_LAYOUT);
+    expect(readLayout(src)).toEqual({ layout: SYNTHETIC_LAYOUT, skipped: [] });
+  });
+});
+
+describe('readLayout modes', () => {
+  const copyDataset = (name: string): string => {
+    const dir = join(root, name);
+    cpSync(src, dir, { recursive: true });
+    return dir;
+  };
+  const ids = SURFACES.map((s) => s.id);
+
+  it('with surfaces listed, loads exactly those', () => {
+    const dir = copyDataset('subset');
+    const listed = [SURFACES[5], SURFACES[1]];
+    writeFileSync(join(dir, LAYOUT_FILE), JSON.stringify({ ...SYNTHETIC_LAYOUT, surfaces: listed }));
+    writeFileSync(join(dir, 'grids', 'junk.txt'), 'not a grid');
+    const { layout, skipped } = readLayout(dir);
+    expect(layout.surfaces).toEqual(listed);
+    expect(skipped).toEqual([]);
   });
 
-  it('rejects a directory without layout.json', () => {
-    expect(() => readLayout(root)).toThrow(/no layout\.json/);
+  it('without surfaces, scans gridDir and reports files that do not parse', () => {
+    const dir = copyDataset('scan');
+    writeFileSync(join(dir, LAYOUT_FILE), JSON.stringify({ gridDir: 'grids', prjPath: SYNTHETIC_LAYOUT.prjPath }));
+    writeFileSync(join(dir, 'grids', 'junk.txt'), 'not a grid');
+    writeFileSync(join(dir, 'grids', '.hidden'), 'x');
+    mkdirSync(join(dir, 'grids', 'sub'));
+    const { layout, skipped } = readLayout(dir);
+    expect(layout.surfaces.map((s) => s.id)).toEqual(ids);
+    expect(layout.prjPath).toBe(SYNTHETIC_LAYOUT.prjPath);
+    expect(skipped.map((s) => s.name)).toEqual(['junk.txt']);
+  });
+
+  it('without layout.json, uses the single .prj and scans the directory itself', () => {
+    const dir = join(root, 'flat');
+    mkdirSync(dir);
+    for (const s of SURFACES) copyFileSync(join(src, 'grids', s.file), join(dir, s.file));
+    copyFileSync(join(src, SYNTHETIC_LAYOUT.prjPath), join(dir, 'p.prj'));
+    const { layout, skipped } = readLayout(dir);
+    expect([layout.gridDir, layout.prjPath]).toEqual(['.', 'p.prj']);
+    expect(layout.surfaces.map((s) => s.file)).toEqual(SURFACES.map((s) => s.file));
+    expect(skipped).toEqual([]);
+  });
+
+  it('without layout.json, fails when there are no .prj files', () => {
+    const dir = join(root, 'noprj');
+    mkdirSync(dir);
+    expect(() => readLayout(dir)).toThrow(/no \.prj file.*layout\.json/);
+  });
+
+  it('without layout.json, fails naming the .prj files when there are several', () => {
+    const dir = join(root, 'twoprj');
+    mkdirSync(dir);
+    writeFileSync(join(dir, 'a.prj'), 'x');
+    writeFileSync(join(dir, 'b.PRJ'), 'x');
+    expect(() => readLayout(dir)).toThrow(/a\.prj, b\.PRJ.*layout\.json/);
   });
 });
 

@@ -24,24 +24,41 @@ export interface DatasetLayout {
   $schema?: string;
 }
 
+/** What a user writes in `layout.json`: `surfaces` may be left out to load every ZMAP file in `gridDir`. */
+export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
+
 const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath']);
 const SURFACE_KEYS = new Set(['id', 'label', 'file', 'color', 'z-order']);
 
 /** Parses and checks the text of a `layout.json`; `where` names it in error messages. */
 export function parseLayout(text: string, where: string): DatasetLayout {
-  let raw: unknown;
+  return validateLayout(parseJson(text, where), where);
+}
+
+/** Like {@link parseLayout}, but `surfaces` may be missing. */
+export function parseSourceLayout(text: string, where: string): SourceLayout {
+  return validateSourceLayout(parseJson(text, where), where);
+}
+
+function parseJson(text: string, where: string): unknown {
   try {
-    raw = JSON.parse(text);
+    return JSON.parse(text);
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     throw new Error(`${where} is not valid JSON (${msg}). Check for a trailing comma or a comment.`);
   }
-  return validateLayout(raw, where);
 }
 
-/** Checks a parsed `layout.json`; `where` names it in error messages. */
+/** Checks a fully listed layout, the shape the browser reads; `where` names it in error messages. */
 export function validateLayout(raw: unknown, where: string): DatasetLayout {
-  const layout = raw as DatasetLayout;
+  const layout = validateSourceLayout(raw, where);
+  if (!layout.surfaces) throw new Error(`${where}: no surfaces`);
+  return layout as DatasetLayout;
+}
+
+/** Checks a parsed `layout.json` as a user writes it: `surfaces` may be missing but not empty. */
+export function validateSourceLayout(raw: unknown, where: string): SourceLayout {
+  const layout = raw as SourceLayout;
   for (const key of Object.keys(layout ?? {})) {
     if (!LAYOUT_KEYS.has(key)) throw new Error(`${where}: unknown key ${JSON.stringify(key)}`);
   }
@@ -59,7 +76,7 @@ export function validateLayout(raw: unknown, where: string): DatasetLayout {
     }
     ids.add(s.id);
   }
-  if (ids.size === 0) throw new Error(`${where}: no surfaces`);
+  if (layout?.surfaces !== undefined && ids.size === 0) throw new Error(`${where}: no surfaces`);
   if (!layout.gridDir || !layout.prjPath) throw new Error(`${where}: gridDir and prjPath are required`);
   return layout;
 }

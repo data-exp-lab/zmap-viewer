@@ -1,10 +1,9 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import proj4 from 'proj4';
+import { PALETTE } from '../../src/data/palette.ts';
 import type { ZmapGrid } from '../../src/data/zmap.ts';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
-
-const PALETTE = ['#4e79a7', '#76b7b2', '#59a14f', '#edc948', '#f28e2b', '#e15759', '#b07aa1', '#9c755f'];
 
 /** Contents of the synthetic dataset; written to its `layout.json`. */
 export const SYNTHETIC_LAYOUT: DatasetLayout = {
