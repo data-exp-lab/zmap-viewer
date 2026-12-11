@@ -1,5 +1,9 @@
 # zmap-viewer
 
+[![CI](https://github.com/data-exp-lab/zmap-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/data-exp-lab/zmap-viewer/actions/workflows/ci.yml)
+
+CI runs typecheck, tests and a build (on synthetic data) for every push to `main` and every pull request.
+
 A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates.
 
 ## Setup
