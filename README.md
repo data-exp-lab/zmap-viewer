@@ -20,10 +20,15 @@ By default every command works on a **synthetic** dataset in `.synthetic/` (giti
 
 ### Dataset layout files
 
-Every dataset directory has a `layout.json` that says which grid files it has, with each surface's id, display name and color, plus the projection file. The viewer reads `layout.json` and the ZMAP grids it lists directly, so names in the viewer always come from the dataset.
+A dataset directory is described in one of three ways. All need a projection (`.prj`) file and ZMAP grids, which the viewer reads directly, so names in the viewer always come from the dataset.
+
+1. **`layout.json` listing `surfaces`**: loads only the listed surfaces, each with its id, display name, file and color. This is how to load a subset of a directory's grids.
+2. **`layout.json` without `surfaces`**: loads every ZMAP file in `gridDir` that parses (scan rules below).
+3. **No `layout.json`**: for a flat directory with exactly one `.prj` at the top level. The `.prj` is the projection and the grids are the files next to it.
 
 ```json
 {
+  "$schema": "../schemas/layout.schema.json",
   "gridDir": "grids",
   "surfaces": [
     { "id": "layer_1_top", "label": "Layer 1 top", "file": "layer_1_top", "color": "#4e79a7" }
@@ -32,11 +37,20 @@ Every dataset directory has a `layout.json` that says which grid files it has, w
 }
 ```
 
-The viewer lists surfaces in the order given. A surface can have an optional numeric `"z-order"` key. Surfaces with one come first in the viewer, sorted by it (ties keep list order), and surfaces without one follow in list order. Without `surfaces` (directory mode), every ZMAP file in `gridDir` that parses is loaded, shallowest first by mean elevation, with ids, labels and colors made up from the file names; files that do not parse are skipped and reported. A directory with no `layout.json` works the same way if it holds exactly one `.prj`: its grids are the files next to it. Listing `surfaces` loads only those. Types and validation are in `src/data/layout.ts`.
+The JSON Schema is [`schemas/layout.schema.json`](schemas/layout.schema.json), with a worked example in [`schemas/layout.example.json`](schemas/layout.example.json). Set `"$schema"` to the relative path from the `layout.json` to the schema file (no URL for now) and editors such as VS Code autocomplete keys and underline mistakes. The generated `.synthetic/layout.json` does this; a dataset outside the repo sets its own relative path. Unknown keys are rejected, so a typo like `"zorder"` fails with an error naming the key. The schema cannot catch duplicate surface ids; only the viewer does.
+
+The viewer lists surfaces in the order given. A surface can have an optional numeric `"z-order"` key. Surfaces with one come first in the viewer, sorted by it (ties keep list order), and surfaces without one follow in list order. Types and validation are in `src/data/layout.ts`.
+
+Scan rules (cases 2 and 3):
+
+- Files directly in `gridDir` are considered; subdirectories are not searched. Hidden files, `.prj` files and `layout.json` are ignored.
+- A file that does not parse as ZMAP is skipped and reported as a warning with its parse error. If none parse, loading fails.
+- The id is the file name without its extension, lowercased, with runs of characters other than `a-z`, `0-9` and `_` replaced by `_`; duplicates get `_2`, `_3`, and so on. The label is the file name without its extension. Colors come from the palette in order.
+- The order is shallowest first, by mean elevation of the grid (highest mean first).
 
 ### How the viewer gets the data
 
-There is no conversion step. A Vite plugin (`scripts/dataset-plugin.ts`) serves one dataset directory at `/data/`: `.synthetic/` by default, or the directory in the `DATASET` environment variable. The browser fetches `layout.json`, parses each ZMAP grid with `src/data/zmap.ts` and computes z ranges itself. `npm run build` copies `layout.json`, the projection file and the listed grids into `dist/data/`, so a build carries the restrictions of the dataset it was built from.
+There is no conversion step. A Vite plugin (`scripts/dataset-plugin.ts`) serves one dataset directory at `/data/`: `.synthetic/` by default, or the directory in the `DATASET` environment variable. The browser fetches `layout.json`, parses each ZMAP grid with `src/data/zmap.ts` and computes z ranges itself. The plugin resolves the dataset (scanning when `surfaces` is not listed) and serves and builds the resolved layout, so `dist/data/layout.json` is the fully listed version. `npm run build` copies it, the projection file and the listed grids into `dist/data/`, so a build carries the restrictions of the dataset it was built from.
 
 A restricted dataset is read only when you name its directory with `DATASET` (see [Restricted data and AI assistants](#restricted-data-and-ai-assistants)); its `layout.json` lives with the data, never in the repo. See [`data-sources.yaml`](data-sources.yaml).
 
