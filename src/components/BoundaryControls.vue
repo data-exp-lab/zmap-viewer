@@ -3,13 +3,15 @@ import { computed, reactive, ref, watch } from 'vue';
 import type { Surface } from '../data/dataset';
 import type { SceneTransform } from '../geo/crs';
 import type { BoundaryKind, BoundaryLayer } from '../scene/boundaryLayer';
-import { flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from '../scene/boundaries/drape';
+import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from '../scene/boundaries/drape';
 
 const props = defineProps<{
   layer: BoundaryLayer;
   transform: SceneTransform;
   /** In display order. */
   surfaces: Surface[];
+  /** Highest elevation of other data shown, such as remote layers: the flat plane stays above it. */
+  minTop?: number | null;
 }>();
 
 const emit = defineEmits<{ render: [] }>();
@@ -19,7 +21,7 @@ const showState = ref(props.layer.isKindVisible('state'));
 const showCounty = ref(props.layer.isKindVisible('county'));
 /** The flat plane first, as the default. */
 const targets = computed<DrapeTarget[]>(() => {
-  const flat = flatDrapeTarget(props.surfaces);
+  const flat = flatDrapeTarget(props.surfaces, props.minTop);
   return flat ? [flat, ...props.surfaces] : [...props.surfaces];
 });
 const findTarget = (id: string): DrapeTarget | null => targets.value.find((t) => t.id === id) ?? null;
@@ -82,6 +84,14 @@ watch(targetId, (id) => {
   props.layer.setDrapeTarget(findTarget(id));
   emit('render');
 });
+watch(
+  () => props.minTop,
+  () => {
+    if (status.value !== 'ready' || targetId.value !== FLAT_TARGET_ID) return;
+    props.layer.setDrapeTarget(findTarget(FLAT_TARGET_ID));
+    emit('render');
+  },
+);
 </script>
 
 <template>

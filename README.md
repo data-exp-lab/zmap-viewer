@@ -57,7 +57,15 @@ Remote layers are point clouds fetched from public services for the area in view
 - **USGS 3DEP lidar**: lidar points from the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) Entwine Point Tile (EPT) data on [AWS Open Data](https://registry.opendata.aws/usgs-lidar/), with elevations converted to feet. Illinois only, from the committed project index `src/remote/ept/il-index.json` (`npm run 3dep-index` rebuilds it). Where survey projects overlap, each place in the view gets the newest project that covers it; an older project fills in only where no newer one does. Tiles are fetched whole, and a coarse tile can cover much more than the view, so points outside the view, or inside a newer chosen project, are dropped after download. The estimate counts the points downloaded, so fewer may be shown. Settings:
   - finest spacing (default 2 m): the smallest point spacing to ask for. Spacing is in ground meters. A view zoomed further out uses the size of a screen pixel on the ground times the resolution factor instead. The octree level this resolves to is shown next to the setting.
   - suggested budget (default 2,000,000 points).
-  - ground only (default off): keeps only points classified as ground. The estimate still counts all points. Noise points are always dropped.
+  - ground only (default on): keeps only points classified as ground. The estimate still counts all points. Noise points are always dropped.
+
+  When a view draws on several 3DEP projects, the status lines give their number and years; the Settings section lists each project and its spacing.
+
+Each row has an opacity slider and a colormap menu. Each remote layer colors by its own elevation range (2nd to 98th percentile).
+
+Shown remote layers that have data always share one color range covering all of theirs. With Coloring set to Elevation, "Share color scale with remote layers" (off by default) adds the shown surfaces (zmin to zmax) to that range. It is off because depths between surfaces span hundreds of meters to kilometers, so a shared range washes out the relief of a ground surface. Colormaps stay separate: the surfaces have one colormap menu, under Coloring, and each remote row its own. The checkbox next to "Surfaces" shows or hides every surface at once.
+
+The boundary drape's "Flat, top of data" plane rises above the highest point of the shown remote layers, so lines stay visible over them.
 
 To add a source, implement `RemoteSource` (`src/remote/types.ts`) and add it to `src/remote/sources.ts`.
 

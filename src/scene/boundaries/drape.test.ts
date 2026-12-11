@@ -133,8 +133,17 @@ describe('flatDrapeTarget', () => {
     for (const [, , z] of line) expect(z).toBe(80);
   });
 
+  it('rises to minTop when that is above the surfaces, and ignores it otherwise', () => {
+    const surfaces = [{ grid: a, zmax: 5 }];
+    expect(Array.from(flatDrapeTarget(surfaces, 120)!.grid.values)).toEqual([120, 120, 120, 120]);
+    expect(Array.from(flatDrapeTarget(surfaces, 2)!.grid.values)).toEqual([5, 5, 5, 5]);
+    expect(Array.from(flatDrapeTarget(surfaces, null)!.grid.values)).toEqual([5, 5, 5, 5]);
+    expect(Array.from(flatDrapeTarget(surfaces, -Infinity)!.grid.values)).toEqual([5, 5, 5, 5]);
+  });
+
   it('is null without surfaces', () => {
     expect(flatDrapeTarget([])).toBeNull();
+    expect(flatDrapeTarget([], 100)).toBeNull();
   });
 });
 

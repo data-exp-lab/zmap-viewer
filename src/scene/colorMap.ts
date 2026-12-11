@@ -1,7 +1,20 @@
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
 
-const COLORMAP = 'Viridis (matplotlib)';
+/** vtk.js preset names offered for elevation coloring; the first is the default. */
+export const COLORMAPS = [
+  'Viridis (matplotlib)',
+  'Inferno (matplotlib)',
+  'Plasma (matplotlib)',
+  'Magma (matplotlib)',
+  'gist_earth',
+  'Cool to Warm',
+  'Rainbow Desaturated',
+  'Grayscale',
+] as const;
+export type ColormapName = (typeof COLORMAPS)[number];
+export const DEFAULT_COLORMAP: ColormapName = COLORMAPS[0];
+
 const LEGEND_STOPS = 16;
 
 export function applyElevationRange(lut: vtkColorTransferFunction, zmin: number, zmax: number): void {
@@ -9,12 +22,32 @@ export function applyElevationRange(lut: vtkColorTransferFunction, zmin: number,
   lut.updateRange();
 }
 
-export function buildElevationLut(zmin: number, zmax: number): vtkColorTransferFunction {
+/** Replaces the LUT's colors with a preset, keeping its mapping range. */
+export function applyColormap(lut: vtkColorTransferFunction, name: ColormapName): void {
+  const [zmin, zmax] = lut.getMappingRange();
+  const preset = vtkColorMaps.getPresetByName(name);
+  if (preset) lut.applyColorMap(preset);
+  if (zmax > zmin) applyElevationRange(lut, zmin, zmax);
+}
+
+export function buildElevationLut(zmin: number, zmax: number, colormap: ColormapName = DEFAULT_COLORMAP): vtkColorTransferFunction {
   const lut = vtkColorTransferFunction.newInstance();
-  const preset = vtkColorMaps.getPresetByName(COLORMAP);
+  const preset = vtkColorMaps.getPresetByName(colormap);
   if (preset) lut.applyColorMap(preset);
   applyElevationRange(lut, zmin, zmax);
   return lut;
+}
+
+/** The smallest range covering every given range, or null if there are none. */
+export function unionRange(ranges: readonly ([number, number] | null)[]): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of ranges) {
+    if (!r) continue;
+    lo = Math.min(lo, r[0]);
+    hi = Math.max(hi, r[1]);
+  }
+  return lo <= hi ? [lo, hi] : null;
 }
 
 export function formatFeet(z: number): string {

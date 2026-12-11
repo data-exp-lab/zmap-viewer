@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
@@ -8,7 +8,17 @@ import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Sur
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { RemoteLayerController, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
-import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
+import {
+  applyColormap,
+  applyElevationRange,
+  buildElevationLut,
+  COLORMAPS,
+  cssGradient,
+  DEFAULT_COLORMAP,
+  formatFeet,
+  type ColormapName,
+} from '../scene/colorMap';
+import { colorRanges, type Range, type ScaleMember } from '../scene/colorScale';
 import { computeFootprint, type Box, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
 import { PointCloudLayer } from '../scene/pointCloud';
@@ -36,12 +46,23 @@ const errorMessage = ref('');
 const layerControls = reactive<LayerControl[]>([]);
 const verticalExaggeration = ref(DEFAULT_VE);
 const colorMode = ref<ColorMode>('unit');
+/** The range the surfaces' elevation colors span, shown in their legend. */
 const zRange = ref<[number, number]>([0, 0]);
+/** zmin to zmax over all surfaces: their range when not sharing a scale. */
+let surfaceRange: Range | null = null;
+const surfaceColormap = ref<ColormapName>(DEFAULT_COLORMAP);
 const legendGradient = ref('');
 const panelOpen = ref(true);
 const sceneTransform = shallowRef<SceneTransform | null>(null);
 const datumWarning = ref('');
 const remoteRows = ref<RemoteRow[]>([]);
+/**
+ * Shown remote layers with data always share one color scale; this adds the shown surfaces to it.
+ * Off by default: depths between surfaces span far more than surface relief, which would wash out.
+ */
+const surfacesShareScale = ref(false);
+/** Top of the shown remote layers without stray spikes, for the flat drape plane. */
+const remoteTop = ref<number | null>(null);
 const boundaryLayer = shallowRef<BoundaryLayer | null>(null);
 const surfaceEntries = shallowRef<Surface[]>([]);
 
@@ -114,6 +135,8 @@ function createRemoteLayers(): void {
     settingsSchema: source.settingsSchema,
     visible: false,
     pointSize: DEFAULT_POINT_SIZE,
+    opacity: 1,
+    colormap: DEFAULT_COLORMAP,
     legend: null,
     livePlanning: source.livePlanning,
     state: {
@@ -144,8 +167,8 @@ function createRemoteLayers(): void {
       layer: {
         setData: (data) => {
           layer.setData(data);
-          const range = layer.elevationRange;
-          row.legend = range && { range, gradient: cssGradient(layer.lut, ...range) };
+          colorScalesChanged();
+          remoteTopChanged();
           renderer.resetCameraClippingRange();
           render();
         },
@@ -166,12 +189,72 @@ function createBoundaryLayer(): void {
   boundaryLayer.value = layer;
 }
 
+/** The shown remote layers that have data. */
+function shownRemotes(): { row: RemoteRow; layer: PointCloudLayer }[] {
+  return remoteRows.value.flatMap((row) => {
+    const layer = remotes.get(row.id)?.layer;
+    return row.visible && layer?.elevationRange ? [{ row, layer }] : [];
+  });
+}
+
+/** zmin to zmax of the shown surfaces, or null when none is shown or they are not colored by elevation. */
+function shownSurfaceRange(): Range | null {
+  if (colorMode.value !== 'elevation') return null;
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const [i, entry] of surfaceEntries.value.entries()) {
+    if (!layerControls[i]?.visible) continue;
+    lo = Math.min(lo, entry.zmin);
+    hi = Math.max(hi, entry.zmax);
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+/** Applies the shared or own color range to the surfaces and every remote layer, and updates the legends. */
+function colorScalesChanged(): void {
+  const remoteLayers = remoteRows.value.map((row) => ({ row, layer: remotes.get(row.id)?.layer }));
+  const members: ScaleMember[] = [
+    { own: surfaceRange, contributes: surfacesShareScale.value ? shownSurfaceRange() : null },
+    ...remoteLayers.map(({ row, layer }) => ({
+      own: layer?.elevationRange ?? null,
+      contributes: row.visible ? (layer?.elevationRange ?? null) : null,
+    })),
+  ];
+  const [surfaces, ...remoteRanges] = colorRanges(members, true);
+  if (elevationLut && surfaces) {
+    const [lo, hi] = surfaces;
+    // A zero-width mapping range cannot be sampled.
+    applyElevationRange(elevationLut, lo, hi > lo ? hi : lo + 1);
+    zRange.value = [lo, hi];
+    legendGradient.value = cssGradient(elevationLut, lo, hi);
+  }
+  for (const [i, { row, layer }] of remoteLayers.entries()) {
+    if (!layer) continue;
+    const range = remoteRanges[i];
+    layer.setColorRange(range && range !== layer.elevationRange ? range : null);
+    updateRemoteLegend(row, layer);
+  }
+}
+
+/** The flat drape plane stays above the shown remote layers, apart from their stray spikes. */
+function remoteTopChanged(): void {
+  const tops = shownRemotes().flatMap(({ layer }) => (layer.top === null ? [] : [layer.top]));
+  remoteTop.value = tops.length > 0 ? Math.max(...tops) : null;
+}
+
+function updateRemoteLegend(row: RemoteRow, layer: PointCloudLayer): void {
+  const range = layer.colorRange;
+  row.legend = range && { range, gradient: cssGradient(layer.lut, ...range) };
+}
+
 function setRemoteVisible(row: RemoteRow, visible: boolean): void {
   const remote = remotes.get(row.id);
   if (!remote) return;
   row.visible = visible;
   remote.layer.setVisible(visible);
   remote.controller.setActive(visible);
+  colorScalesChanged();
+  remoteTopChanged();
   grw?.getRenderer().resetCameraClippingRange();
   render();
 }
@@ -186,6 +269,21 @@ function fetchRemote(row: RemoteRow): void {
 function setRemotePointSize(row: RemoteRow, size: number): void {
   row.pointSize = size;
   remotes.get(row.id)?.layer.setPointSize(size);
+  render();
+}
+
+function setRemoteOpacity(row: RemoteRow, opacity: number): void {
+  row.opacity = opacity;
+  remotes.get(row.id)?.layer.setOpacity(opacity);
+  render();
+}
+
+function setRemoteColormap(row: RemoteRow, name: ColormapName): void {
+  const layer = remotes.get(row.id)?.layer;
+  if (!layer) return;
+  row.colormap = name;
+  layer.setColormap(name);
+  updateRemoteLegend(row, layer);
   render();
 }
 
@@ -248,7 +346,8 @@ async function loadScene(): Promise<void> {
   surfaceEntries.value = entries;
   const zmin = Math.min(...entries.map((e) => e.zmin));
   const zmax = Math.max(...entries.map((e) => e.zmax));
-  elevationLut = buildElevationLut(zmin, zmax);
+  elevationLut = buildElevationLut(zmin, zmax, surfaceColormap.value);
+  surfaceRange = [zmin, zmax];
   zRange.value = [zmin, zmax];
   legendGradient.value = cssGradient(elevationLut, zmin, zmax);
 
@@ -279,6 +378,7 @@ watch(
       layer.setVisible(c.visible);
       layer.setOpacity(c.opacity);
     }
+    colorScalesChanged();
     render();
   },
   { deep: true },
@@ -293,8 +393,30 @@ watch(verticalExaggeration, (ve) => {
   viewChanged();
 });
 
+watch(surfacesShareScale, () => {
+  colorScalesChanged();
+  render();
+});
+
+watch(surfaceColormap, (name) => {
+  if (!elevationLut) return;
+  applyColormap(elevationLut, name);
+  legendGradient.value = cssGradient(elevationLut, ...zRange.value);
+  render();
+});
+
+const allSurfacesVisible = computed(() => layerControls.length > 0 && layerControls.every((c) => c.visible));
+const someSurfacesVisible = computed(() => layerControls.some((c) => c.visible));
+
+/** Shows every surface, or hides them all if all are already shown. */
+function toggleAllSurfaces(): void {
+  const visible = !allSurfacesVisible.value;
+  for (const c of layerControls) c.visible = visible;
+}
+
 watch(colorMode, (mode) => {
   for (const layer of layers) layer.setElevationColoring(mode === 'elevation' ? elevationLut : null);
+  colorScalesChanged();
   render();
 });
 
@@ -348,7 +470,16 @@ onBeforeUnmount(() => {
     <div ref="container" class="viewport"></div>
     <aside v-if="status === 'ready'" class="panel">
       <header class="panel-header">
-        <h2>Surfaces</h2>
+        <label class="all-surfaces">
+          <input
+            type="checkbox"
+            :checked="allSurfacesVisible"
+            :indeterminate="someSurfacesVisible && !allSurfacesVisible"
+            title="Show or hide all surfaces"
+            @change="toggleAllSurfaces"
+          />
+          <h2>Surfaces</h2>
+        </label>
         <button type="button" class="link" @click="panelOpen = !panelOpen">
           {{ panelOpen ? 'Hide' : 'Show' }}
         </button>
@@ -385,6 +516,17 @@ onBeforeUnmount(() => {
           <label><input v-model="colorMode" type="radio" value="elevation" /> Elevation</label>
         </fieldset>
 
+        <label v-if="colorMode === 'elevation'" class="colormap">
+          <span>Colormap</span>
+          <select v-model="surfaceColormap">
+            <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
+          </select>
+        </label>
+
+        <label v-if="colorMode === 'elevation'" class="shared-scale">
+          <input v-model="surfacesShareScale" type="checkbox" /> Share color scale with remote layers
+        </label>
+
         <div v-if="colorMode === 'elevation'" class="legend">
           <div class="legend-bar" :style="{ background: legendGradient }"></div>
           <div class="legend-labels">
@@ -401,6 +543,7 @@ onBeforeUnmount(() => {
           :layer="boundaryLayer"
           :transform="sceneTransform"
           :surfaces="surfaceEntries"
+          :min-top="remoteTop"
           @render="render"
         />
 
@@ -417,6 +560,8 @@ onBeforeUnmount(() => {
               @cancel="remotes.get(row.id)?.controller.cancel()"
               @setting="(key, value) => remotes.get(row.id)?.controller.setSetting(key, value)"
               @point-size="setRemotePointSize(row, $event)"
+              @opacity="setRemoteOpacity(row, $event)"
+              @colormap="setRemoteColormap(row, $event)"
             />
           </ul>
         </section>
@@ -547,6 +692,28 @@ button.link {
   gap: 0.4rem;
   border-top: 1px solid rgba(255, 255, 255, 0.2);
   padding-top: 0.5rem;
+}
+
+.shared-scale {
+  font-size: 0.8rem;
+}
+
+.all-surfaces {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  cursor: pointer;
+}
+
+.colormap {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.colormap select {
+  flex: 1;
+  min-width: 0;
 }
 
 .field {

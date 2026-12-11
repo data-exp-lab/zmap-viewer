@@ -1,6 +1,7 @@
 <script lang="ts">
 import type { RemoteState } from '../remote/controller';
 import type { SettingField } from '../remote/types';
+import type { ColormapName } from '../scene/colorMap';
 
 export interface RemoteRow {
   id: string;
@@ -11,6 +12,8 @@ export interface RemoteRow {
   livePlanning: boolean;
   visible: boolean;
   pointSize: number;
+  opacity: number;
+  colormap: ColormapName;
   state: RemoteState<object>;
   /** The layer's own color scale, once it has data. */
   legend: { range: [number, number]; gradient: string } | null;
@@ -20,7 +23,7 @@ export interface RemoteRow {
 <script setup lang="ts">
 import { computed } from 'vue';
 import { statusLines } from '../remote/format';
-import { formatFeet } from '../scene/colorMap';
+import { COLORMAPS, formatFeet } from '../scene/colorMap';
 
 const props = defineProps<{ row: RemoteRow }>();
 const emit = defineEmits<{
@@ -30,6 +33,8 @@ const emit = defineEmits<{
   cancel: [];
   setting: [key: string, value: unknown];
   pointSize: [px: number];
+  opacity: [opacity: number];
+  colormap: [name: ColormapName];
 }>();
 
 const busy = computed(
@@ -82,9 +87,34 @@ function changeNumber(key: string, event: Event): void {
     </div>
     <p v-if="row.state.plan?.summary && (row.state.planCurrent || row.livePlanning)" class="note">{{ row.state.plan.summary }}</p>
 
+    <div class="display">
+      <input
+        type="range"
+        min="0"
+        max="1"
+        step="0.05"
+        :value="row.opacity"
+        :disabled="!row.visible"
+        :title="`Opacity ${Math.round(row.opacity * 100)}%`"
+        aria-label="Opacity"
+        @input="emit('opacity', input($event).valueAsNumber)"
+      />
+      <select
+        :value="row.colormap"
+        title="Colormap"
+        aria-label="Colormap"
+        @change="emit('colormap', ($event.target as HTMLSelectElement).value as ColormapName)"
+      >
+        <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
+      </select>
+    </div>
+
     <details>
       <summary>Settings</summary>
       <div class="settings">
+        <p v-if="row.state.plan?.detailText && (row.state.planCurrent || row.livePlanning)" class="note">
+          {{ row.state.plan.detailText }}
+        </p>
         <template v-for="f in row.settingsSchema" :key="f.key">
           <label v-if="f.type === 'checkbox'">
             <input
@@ -166,6 +196,19 @@ function changeNumber(key: string, event: Event): void {
 p {
   margin: 0;
   overflow-wrap: anywhere;
+}
+
+.display {
+  display: grid;
+  grid-template-columns: 5rem 1fr;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.display input[type='range'],
+.display select {
+  width: 100%;
+  min-width: 0;
 }
 
 .status.error {

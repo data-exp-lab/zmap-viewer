@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   percentileRange,
+  percentiles,
   PointCloudLayer,
   pointBounds,
   vertexCells,
@@ -44,6 +45,13 @@ describe('percentileRange', () => {
   it('is null without finite values', () => {
     expect(percentileRange(new Float32Array(0))).toBeNull();
     expect(percentileRange(new Float32Array([NaN]))).toBeNull();
+  });
+});
+
+describe('percentiles', () => {
+  it('returns the percentiles in the order asked', () => {
+    const values = Float32Array.from({ length: 11 }, (_, i) => 10 - i);
+    expect(percentiles(values, [90, 0, 50])).toEqual([9, 0, 5]);
   });
 });
 
@@ -97,6 +105,21 @@ describe('PointCloudLayer', () => {
     layer.dispose();
   });
 
+  it('takes the top without stray spikes, apart from the bounds', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    expect(layer.top).toBeNull();
+    const data = cloud(10001, 0, [0, 0, 0]);
+    data.elevations.fill(100);
+    data.positions[3 * 5000 + 2] = 1e6;
+    data.elevations[5000] = 1e6;
+    layer.setData(data);
+    expect(layer.top).toBe(100);
+    expect(layer.dataBounds[5]).toBe(1e6);
+    layer.clear();
+    expect(layer.top).toBeNull();
+    layer.dispose();
+  });
+
   it('keeps the vertical scale across setData', () => {
     const layer = new PointCloudLayer('dem', 'DEM');
     layer.setZScale(10);
@@ -115,6 +138,35 @@ describe('PointCloudLayer', () => {
     });
     expect(layer.elevationRange).toEqual([7, 7]);
     expect(layer.lut.getMappingRange()).toEqual([7, 8]);
+    layer.dispose();
+  });
+
+  it('maps colors over a shared range until it is cleared, across setData', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    layer.setData(cloud(101, 0, [0, 0, 0]));
+    layer.setColorRange([-50, 500]);
+    expect(layer.colorRange).toEqual([-50, 500]);
+    const mapped = (): number[] => layer.lut.getMappingRange().map((v) => Number(v.toFixed(6)));
+    expect(mapped()).toEqual([-50, 500]);
+    layer.setData(cloud(101, 10, [0, 0, 0]));
+    expect(mapped()).toEqual([-50, 500]);
+    layer.setColorRange(null);
+    expect(layer.colorRange).toEqual([12, 108]);
+    expect(mapped()).toEqual([12, 108]);
+    layer.dispose();
+  });
+
+  it('keeps the mapping range when the colormap changes', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    layer.setData(cloud(101, 0, [0, 0, 0]));
+    const low = [0, 0, 0];
+    layer.lut.getColor(2, low);
+    layer.setColormap('Grayscale');
+    expect(layer.lut.getMappingRange().map((v) => Number(v.toFixed(6)))).toEqual([2, 98]);
+    const gray = [0, 0, 0];
+    layer.lut.getColor(2, gray);
+    expect(gray).not.toEqual(low);
+    expect(gray[0]).toBeCloseTo(gray[1], 6);
     layer.dispose();
   });
 

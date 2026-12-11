@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseZmap } from '../../src/data/zmap.ts';
 import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
 import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
-import { SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
+import { SYNTHETIC_CEILING_FT, SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
 
 const OPTS = { nx: 48, ny: 36, spacing: 45000 };
 
@@ -70,6 +70,11 @@ describe('synthetic grids', () => {
         if (!Number.isNaN(upper)) expect(grids[k].values[n]).toBeLessThan(upper);
       }
     }
+  });
+
+  it('stay below the ground surface with the default options', () => {
+    const grids = makeSynthetic(join(root, 'defaults')).grids;
+    for (const g of Object.values(grids)) expect(g.zmax).toBeLessThan(SYNTHETIC_CEILING_FT);
   });
 
   it('is deterministic', () => {

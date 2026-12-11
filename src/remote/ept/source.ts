@@ -23,12 +23,49 @@ function resolvedSpacing(selections: readonly EptSelection[]): string {
   return texts.map((text, i) => `${selections[i].project.name}: ${text}`).join('; ');
 }
 
+function projectName({ project }: EptSelection): string {
+  return `${project.name} (${project.year ?? 'year unknown'})`;
+}
+
+function plural(n: number, one: string, many: string): string {
+  return `${formatCount(n)} ${n === 1 ? one : many}`;
+}
+
+function spread(values: readonly number[], format: (v: number) => string): string {
+  const lo = Math.min(...values);
+  const hi = Math.max(...values);
+  return lo === hi ? format(lo) : `${format(lo)}–${format(hi)}`;
+}
+
+/** The project's name for one project; for several, how many and which years, as the list can be long. */
+function projectsText(selections: readonly EptSelection[]): string {
+  if (selections.length === 1) return projectName(selections[0]);
+  const years = selections.flatMap(({ project }) => (project.year === null ? [] : [project.year]));
+  const count = plural(selections.length, 'project', 'projects');
+  return years.length > 0 ? `${count} (${spread(years, String)})` : count;
+}
+
+function metersText(m: number): string {
+  return `${Number(m.toPrecision(2))} m`;
+}
+
+function contentText(selections: readonly EptSelection[]): string {
+  if (selections.length === 1) return `${projectName(selections[0])} at ${metersText(selections[0].spacingM)}`;
+  return `${plural(selections.length, 'project', 'projects')} at ${spread(
+    selections.map((s) => s.spacingM),
+    (m) => String(Number(m.toPrecision(2))),
+  )} m`;
+}
+
+function detailText(selections: readonly EptSelection[]): string {
+  return `Projects: ${selections.map((s) => `${projectName(s)} at ${metersText(s.spacingM)}`).join(', ')}`;
+}
+
 function estimateText({ selections, estimate }: EptPlan): string {
   if (selections.length === 0) return `Nothing to load (${estimate.note})`;
-  const names = selections.map(({ project }) => `${project.name} (${project.year ?? 'year unknown'})`).join(', ');
   const tiles = estimate.requests!;
   return [
-    names,
+    projectsText(selections),
     `${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'}`,
     `~${formatCount(estimate.points)} pts`,
     formatDownload(estimate),
@@ -87,7 +124,11 @@ export function createEptSource(
         // The status line already names the projects and counts.
         summary: plan.selections.length > 0 ? '' : plan.summary,
         estimateText: estimateText(plan),
-        ...(plan.selections.length > 0 && { settingNotes: { finestSpacingM: resolvedSpacing(plan.selections) } }),
+        ...(plan.selections.length > 0 && {
+          contentText: contentText(plan.selections),
+          detailText: detailText(plan.selections),
+          settingNotes: { finestSpacingM: resolvedSpacing(plan.selections) },
+        }),
       };
     },
 

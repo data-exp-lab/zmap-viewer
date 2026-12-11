@@ -224,9 +224,10 @@ describe('selection and estimate', () => {
 
   it('reports the subtree files it had to fetch', async () => {
     const { cache } = fakeCache();
-    const first = await plan(footprint, { finestSpacingM: 2.1 }, { cache });
+    const settings = { finestSpacingM: 2.1, groundOnly: false };
+    const first = await plan(footprint, settings, { cache });
     expect(first.estimate.note).toBe('1 hierarchy subtree file(s) fetched while planning');
-    const second = await plan(footprint, { finestSpacingM: 2.1 }, { cache });
+    const second = await plan(footprint, settings, { cache });
     expect(second.estimate.note).toBeUndefined();
   });
 });
