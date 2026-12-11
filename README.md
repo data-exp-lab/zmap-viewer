@@ -61,7 +61,11 @@ Remote layers are point clouds fetched from public services for the area in view
 
   When a view draws on several 3DEP projects, the status lines give their number and years; the Settings section lists each project and its spacing.
 
-Each row has an opacity slider and a colormap menu. Each layer colors by its own elevation range (2nd to 98th percentile); with "Same color scale for shown layers" checked (the default), shown layers that have data share one range covering all of theirs. The boundary drape's "Flat, top of data" plane rises above the highest point of the shown remote layers, so lines stay visible over them.
+Each row has an opacity slider and a colormap menu. Each remote layer colors by its own elevation range (2nd to 98th percentile).
+
+With "Same color scale for shown layers" checked (the default, under Coloring), every shown layer colored by elevation shares one range covering all of theirs: the shown surfaces (zmin to zmax, when Coloring is Elevation) and the shown remote layers that have data. Colormaps stay separate: the surfaces have one colormap menu, under Coloring, and each remote row its own. The checkbox next to "Surfaces" shows or hides every surface at once.
+
+The boundary drape's "Flat, top of data" plane rises above the highest point of the shown remote layers, so lines stay visible over them.
 
 To add a source, implement `RemoteSource` (`src/remote/types.ts`) and add it to `src/remote/sources.ts`.
 
