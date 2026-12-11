@@ -6,6 +6,11 @@
 # Claude only edits and commits. This script does every outward-facing step itself
 # (labels, issue comments, push, PR), and the Claude process runs with push and gh disabled.
 #
+# Ready issues run by priority, then issue number. Priority comes from the labels
+# "agents: priority high" and "agents: priority low" (neither: medium; both: high). An issue
+# also inherits the highest priority of any ready issue that depends on it, directly or through
+# a chain, so dependencies run first. Dependencies still take precedence over priority.
+#
 # Usage: scripts/agent-queue.sh [--dry-run] [--limit N] [--issue N]
 #   --dry-run   print the queue and the base each issue would get, change nothing
 #   --limit N   stop after N issues
@@ -23,6 +28,8 @@ LABEL_WIP="agents: in progress"
 LABEL_REVIEW="agents: ready for review"
 LABEL_FAILED="agents: failed"
 LABEL_BLOCKED="agents: blocked"
+LABEL_PRIO_HIGH="agents: priority high"
+LABEL_PRIO_LOW="agents: priority low"
 
 BASE_BRANCH="${BASE_BRANCH:-main}"
 MODEL="${MODEL:-sonnet}"
@@ -57,7 +64,7 @@ while (($#)); do
     --dry-run) DRY_RUN=1 ;;
     --limit) LIMIT=$2; shift ;;
     --issue) ONLY=$2; shift ;;
-    -h | --help) sed -n '2,18p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,22p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
   shift
@@ -72,6 +79,7 @@ RUN_DIR="$MAIN_ROOT/.agent-runs"
 declare -A MADE=()        # issue -> "pr_number branch" created during this run
 declare -A BRANCH_BASE=() # branch -> base, for branches created during this run
 declare -A SEEN=()
+declare -A PRIO_NOTE=()    # issue -> "high, from #N" for the dry-run output
 declare -A READY_LABELS=() # issue -> its labels, one per line
 CURRENT=""
 BASE=""
@@ -229,7 +237,7 @@ process_issue() {
   wt="$WT_ROOT/agents-issue-$n"
 
   if ((DRY_RUN)); then
-    log "#$n $title"
+    log "#$n [${PRIO_NOTE[$n]:-medium}] $title"
     log "    branch $branch <- $BASE${STACK_NOTE:+  ($STACK_NOTE)}"
     MADE[$n]="? $branch"
     BRANCH_BASE[$branch]=$BASE
@@ -389,6 +397,10 @@ if ((!DRY_RUN)); then
     --description "Agent run failed; see the issue comments" >/dev/null 2>&1 || true
   gh label create "$LABEL_BLOCKED" --color FBCA04 \
     --description "Queued for an agent but waiting on a dependency" >/dev/null 2>&1 || true
+  gh label create "$LABEL_PRIO_HIGH" --color D93F0B \
+    --description "Agent queue runs this first (and what it depends on)" >/dev/null 2>&1 || true
+  gh label create "$LABEL_PRIO_LOW" --color C5DEF5 \
+    --description "Agent queue runs this after other ready issues" >/dev/null 2>&1 || true
   trap on_interrupt INT TERM
 fi
 
@@ -396,8 +408,13 @@ processed=0
 while :; do
   git -C "$MAIN_ROOT" fetch --quiet --prune origin
   refresh_prs
-  ready_json=$(gh issue list --state open --label "$LABEL_READY" --limit 100 --json number,labels)
-  mapfile -t ready < <(jq -r '.[].number' <<<"$ready_json" | sort -n)
+  ready_json=$(gh issue list --state open --label "$LABEL_READY" --limit 100 --json number,title,labels,body)
+  ready=()
+  PRIO_NOTE=()
+  while IFS=$'\t' read -r num prio from _; do
+    ready+=("$num")
+    PRIO_NOTE[$num]="$prio${from:+, from #$from}"
+  done < <(jq -r -f "$SCRIPT_DIR/lib/queue-order.jq" <<<"$ready_json")
   READY_LABELS=()
   while IFS=$'\t' read -r num labels; do
     READY_LABELS[$num]=${labels//,/$'\n'}
