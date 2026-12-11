@@ -17,6 +17,10 @@ export function buildElevationLut(zmin: number, zmax: number): vtkColorTransferF
   return lut;
 }
 
+export function formatFeet(z: number): string {
+  return `${Math.round(z).toLocaleString()} ft`;
+}
+
 /** CSS gradient for a vertical legend bar, `zmin` at the bottom. */
 export function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: number): string {
   const rgb = [0, 0, 0];
