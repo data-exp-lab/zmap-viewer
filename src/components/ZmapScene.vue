@@ -4,7 +4,7 @@ import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
-import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
+import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Surface } from '../data/dataset';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { RemoteLayerController, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
@@ -12,6 +12,8 @@ import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
 import { computeFootprint, type Box, type Footprint } from '../scene/footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from '../scene/layers';
 import { PointCloudLayer } from '../scene/pointCloud';
+import { BoundaryLayer } from '../scene/boundaryLayer';
+import BoundaryControls from './BoundaryControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
 const DEFAULT_VE = 25;
@@ -40,6 +42,8 @@ const panelOpen = ref(true);
 const sceneTransform = shallowRef<SceneTransform | null>(null);
 const datumWarning = ref('');
 const remoteRows = ref<RemoteRow[]>([]);
+const boundaryLayer = shallowRef<BoundaryLayer | null>(null);
+const surfaceEntries = shallowRef<Surface[]>([]);
 
 let grw: vtkGenericRenderWindow | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -152,6 +156,16 @@ function createRemoteLayers(): void {
   }
 }
 
+/** Lines start hidden. They need the CRS, so there are none without it. */
+function createBoundaryLayer(): void {
+  if (disposed || !grw || !sceneTransform.value) return;
+  const b = sceneBounds(1);
+  const layer = new BoundaryLayer([Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0]);
+  layer.setZScale(verticalExaggeration.value);
+  for (const actor of layer.actors) grw.getRenderer().addActor(actor);
+  boundaryLayer.value = layer;
+}
+
 function setRemoteVisible(row: RemoteRow, visible: boolean): void {
   const remote = remotes.get(row.id);
   if (!remote) return;
@@ -231,6 +245,7 @@ async function loadScene(): Promise<void> {
   if (disposed || !grw) return;
 
   layers = entries.map((e) => new SurfaceLayer(e));
+  surfaceEntries.value = entries;
   const zmin = Math.min(...entries.map((e) => e.zmin));
   const zmax = Math.max(...entries.map((e) => e.zmax));
   elevationLut = buildElevationLut(zmin, zmax);
@@ -252,6 +267,7 @@ async function loadScene(): Promise<void> {
   resetCamera(verticalExaggeration.value);
   await loadCrs(dataset);
   createRemoteLayers();
+  createBoundaryLayer();
 }
 
 watch(
@@ -271,6 +287,7 @@ watch(
 watch(verticalExaggeration, (ve) => {
   for (const layer of layers) layer.setZScale(ve);
   for (const { layer } of remotes.values()) layer.setZScale(ve);
+  boundaryLayer.value?.setZScale(ve);
   grw?.getRenderer().resetCameraClippingRange();
   render();
   viewChanged();
@@ -315,6 +332,8 @@ onBeforeUnmount(() => {
     layer.dispose();
   }
   remotes.clear();
+  boundaryLayer.value?.dispose();
+  boundaryLayer.value = null;
   for (const layer of layers) layer.dispose();
   layers = [];
   elevationLut?.delete();
@@ -376,6 +395,14 @@ onBeforeUnmount(() => {
         </div>
 
         <button type="button" class="reset" @click="resetCamera(verticalExaggeration)">Reset camera</button>
+
+        <BoundaryControls
+          v-if="boundaryLayer && sceneTransform"
+          :layer="boundaryLayer"
+          :transform="sceneTransform"
+          :surfaces="surfaceEntries"
+          @render="render"
+        />
 
         <section v-if="remoteRows.length" class="remote">
           <h2>Remote layers</h2>
