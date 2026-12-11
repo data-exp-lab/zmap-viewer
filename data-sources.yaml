@@ -19,6 +19,14 @@ inputs:
     changes: regenerated on demand, deterministic
     mode: default input for all scripts and the viewer; tests generate their own copy in a temp directory
     status: invented data, no restrictions
+  - name: NOAA CONUS datum shift grid (NAD27 to NAD83)
+    location: https://cdn.proj.org/us_noaa_conus.tif
+    owner: NOAA, distributed by the PROJ project
+    changes: static
+    mode: >-
+      fetched by the viewer at scene load, only for NAD27 datasets; a cropped copy for tests is in
+      src/geo/__fixtures__/
+    status: public domain
 
 outputs:
   - name: Production build

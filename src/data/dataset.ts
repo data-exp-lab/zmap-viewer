@@ -26,9 +26,9 @@ export class DatasetMissingError extends Error {
   }
 }
 
-type Fetch = (url: string) => Promise<Response>;
+export type Fetch =(url: string) => Promise<Response>;
 
-function encodePath(path: string): string {
+export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 

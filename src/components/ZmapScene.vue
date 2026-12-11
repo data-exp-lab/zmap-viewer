@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, reactive, ref, shallowRef, watch } from 'vue';
 import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
-import { DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
+import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset } from '../data/dataset';
+import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { SurfaceLayer, type Bounds } from '../scene/layers';
 
 const DEFAULT_VE = 25;
@@ -31,6 +32,8 @@ const colorMode = ref<ColorMode>('unit');
 const zRange = ref<[number, number]>([0, 0]);
 const legendGradient = ref('');
 const panelOpen = ref(true);
+const sceneTransform = shallowRef<SceneTransform | null>(null);
+const datumWarning = ref('');
 
 let grw: vtkGenericRenderWindow | null = null;
 let resizeObserver: ResizeObserver | null = null;
@@ -97,6 +100,17 @@ function resetCamera(zScale: number): void {
   grw.getRenderWindow().render();
 }
 
+/** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
+async function loadCrs(dataset: Dataset): Promise<void> {
+  try {
+    sceneTransform.value = await loadSceneTransform(dataset.layout, DATA_BASE_URL);
+    datumWarning.value = sceneTransform.value.datumWarning ?? '';
+  } catch (err) {
+    console.error(err);
+    datumWarning.value = `Coordinate system unavailable: ${err instanceof Error ? err.message : String(err)}`;
+  }
+}
+
 async function loadScene(): Promise<void> {
   let dataset: Dataset;
   try {
@@ -131,6 +145,7 @@ async function loadScene(): Promise<void> {
   );
   status.value = 'ready';
   resetCamera(verticalExaggeration.value);
+  await loadCrs(dataset);
 }
 
 watch(
@@ -157,6 +172,8 @@ watch(colorMode, (mode) => {
   for (const layer of layers) layer.setElevationColoring(mode === 'elevation' ? elevationLut : null);
   render();
 });
+
+defineExpose({ sceneTransform });
 
 onMounted(() => {
   if (!container.value) return;
@@ -196,6 +213,7 @@ onBeforeUnmount(() => {
           {{ panelOpen ? 'Hide' : 'Show' }}
         </button>
       </header>
+      <p v-if="datumWarning" class="datum-warning">{{ datumWarning }}</p>
       <template v-if="panelOpen">
         <ul class="layers">
           <li v-for="c in layerControls" :key="c.id" class="layer-row">
@@ -308,6 +326,11 @@ button.link {
   cursor: pointer;
   padding: 0;
   font: inherit;
+}
+
+.datum-warning {
+  margin: 0;
+  color: #fc6;
 }
 
 .layers {
