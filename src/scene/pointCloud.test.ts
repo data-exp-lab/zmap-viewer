@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   percentileRange,
+  percentiles,
   PointCloudLayer,
   pointBounds,
   vertexCells,
@@ -44,6 +45,13 @@ describe('percentileRange', () => {
   it('is null without finite values', () => {
     expect(percentileRange(new Float32Array(0))).toBeNull();
     expect(percentileRange(new Float32Array([NaN]))).toBeNull();
+  });
+});
+
+describe('percentiles', () => {
+  it('returns the percentiles in the order asked', () => {
+    const values = Float32Array.from({ length: 11 }, (_, i) => 10 - i);
+    expect(percentiles(values, [90, 0, 50])).toEqual([9, 0, 5]);
   });
 });
 
@@ -94,6 +102,21 @@ describe('PointCloudLayer', () => {
     expect(state(layer)).toEqual({ points: 0, verts: 0, scalars: 0 });
     expect(layer.elevationRange).toBeNull();
     expect(layer.dataBounds[0]).toBe(Infinity);
+    layer.dispose();
+  });
+
+  it('takes the top without stray spikes, apart from the bounds', () => {
+    const layer = new PointCloudLayer('dem', 'DEM');
+    expect(layer.top).toBeNull();
+    const data = cloud(10001, 0, [0, 0, 0]);
+    data.elevations.fill(100);
+    data.positions[3 * 5000 + 2] = 1e6;
+    data.elevations[5000] = 1e6;
+    layer.setData(data);
+    expect(layer.top).toBe(100);
+    expect(layer.dataBounds[5]).toBe(1e6);
+    layer.clear();
+    expect(layer.top).toBeNull();
     layer.dispose();
   });
 

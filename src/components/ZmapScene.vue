@@ -61,7 +61,7 @@ const remoteRows = ref<RemoteRow[]>([]);
  * Off by default: depths between surfaces span far more than surface relief, which would wash out.
  */
 const surfacesShareScale = ref(false);
-/** Highest point of the shown remote layers, for the flat drape plane. */
+/** Top of the shown remote layers without stray spikes, for the flat drape plane. */
 const remoteTop = ref<number | null>(null);
 const boundaryLayer = shallowRef<BoundaryLayer | null>(null);
 const surfaceEntries = shallowRef<Surface[]>([]);
@@ -236,11 +236,9 @@ function colorScalesChanged(): void {
   }
 }
 
-/** The flat drape plane stays above the shown remote layers. */
+/** The flat drape plane stays above the shown remote layers, apart from their stray spikes. */
 function remoteTopChanged(): void {
-  const tops = shownRemotes()
-    .map(({ layer }) => layer.dataBounds[5] + layer.origin[2])
-    .filter(Number.isFinite);
+  const tops = shownRemotes().flatMap(({ layer }) => (layer.top === null ? [] : [layer.top]));
   remoteTop.value = tops.length > 0 ? Math.max(...tops) : null;
 }
 
