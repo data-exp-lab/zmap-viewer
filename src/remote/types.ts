@@ -49,6 +49,10 @@ export interface RemotePlan {
   /** Over the suggested budget: fetching then needs a confirmation. */
   overBudget: boolean;
   summary: string;
+  /** Replaces the status line's formatting of `estimate`. */
+  estimateText?: string;
+  /** What a setting resolves to in this plan, by setting key. */
+  settingNotes?: Record<string, string>;
 }
 
 export interface RemoteSource<S extends object> {

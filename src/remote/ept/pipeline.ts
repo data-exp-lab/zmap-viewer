@@ -79,7 +79,7 @@ export async function loadNodes(
   let next = 0;
   let done = 0;
   let points = 0;
-  const report = () => onProgress({ loaded: done, total: nodes.length, unit: 'nodes', points });
+  const report = () => onProgress({ loaded: done, total: nodes.length, unit: 'tiles', points });
 
   async function load(index: number): Promise<void> {
     const { url, scale, offset } = nodes[index];

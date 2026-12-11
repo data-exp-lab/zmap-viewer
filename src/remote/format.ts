@@ -3,6 +3,10 @@ import type { RemotePlan } from './types';
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 
+export function formatCount(value: number): string {
+  return compact.format(value);
+}
+
 function formatBytes(bytes: number): string {
   const units = ['B', 'kB', 'MB', 'GB', 'TB'];
   const i = Math.min(Math.max(Math.floor(Math.log10(bytes || 1) / 3), 0), units.length - 1);
@@ -27,15 +31,16 @@ export function statusLine<S>({ status, plan, progress, pointCount, error }: Rem
     case 'ready':
     case 'over-budget': {
       if (!plan) return shown ?? 'Not fetched';
-      const estimate = formatEstimate(plan.estimate);
+      const estimate = plan.estimateText ?? formatEstimate(plan.estimate);
       const next = shown ? `${shown} shown · next ${estimate}` : estimate;
       return status === 'over-budget' ? `${next} · over suggested budget` : next;
     }
     case 'loading': {
       if (!progress) return 'Loading…';
-      const { loaded, total, unit } = progress;
+      const { loaded, total, unit, points } = progress;
       const count = total === undefined ? compact.format(loaded) : `${compact.format(loaded)} / ${compact.format(total)}`;
-      return `Loading… ${count}${unit ? ` ${unit}` : ''}`;
+      const received = points === undefined ? '' : ` · ${compact.format(points)} points`;
+      return `Loading… ${count}${unit ? ` ${unit}` : ''}${received}`;
     }
     case 'loaded':
       return shown ?? 'Loaded';

@@ -54,6 +54,10 @@ DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
 Remote layers are point clouds fetched from public services for the area in view, listed under "Remote layers" in the panel. Rows start hidden and need the dataset's `.prj`. While a row is shown, it estimates the size of a fetch for the current view; the data is downloaded only when you press Refresh, which replaces the row's points. A fetch over the row's suggested budget needs a click on "Fetch anyway".
 
 - **ISGS statewide DEM**: ground elevations in feet from the [ISGS Illinois statewide lidar DEM](https://data.isgs.illinois.edu/arcgis/rest/services/Elevation/IL_Statewide_Lidar_DEM_WGS/ImageServer), one point per requested pixel. Illinois only. The requested pixel size is the size of a screen pixel on the ground times the resolution factor (larger is coarser). The budget is in pixels (default 1,000,000).
+- **USGS 3DEP lidar**: lidar points from the [USGS 3D Elevation Program](https://www.usgs.gov/3d-elevation-program) Entwine Point Tile (EPT) data on [AWS Open Data](https://registry.opendata.aws/usgs-lidar/), with elevations converted to feet. Illinois only, from the committed project index `src/remote/ept/il-index.json` (`npm run 3dep-index` rebuilds it). Where survey projects overlap, only those of the newest overlapping year are shown. Settings:
+  - finest spacing (default 2 m): the smallest point spacing to ask for. Spacing is in ground meters. A view zoomed further out uses the size of a screen pixel on the ground times the resolution factor instead. The octree level this resolves to is shown next to the setting.
+  - suggested budget (default 2,000,000 points).
+  - ground only (default off): keeps only points classified as ground. The estimate still counts all points. Noise points are always dropped.
 
 To add a source, implement `RemoteSource` (`src/remote/types.ts`) and add it to `src/remote/sources.ts`.
 

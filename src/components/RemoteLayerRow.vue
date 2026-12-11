@@ -96,6 +96,9 @@ function changeNumber(key: string, event: Event): void {
               @change="changeNumber(f.key, $event)"
             />
             {{ f.unit }}
+            <span v-if="row.state.plan?.settingNotes?.[f.key]" class="note">
+              {{ row.state.plan.settingNotes[f.key] }}
+            </span>
           </label>
         </template>
         <label>
