@@ -6,6 +6,7 @@ const base: RemoteState<object> = {
   status: 'ready',
   settings: {},
   plan: { estimate: { points: 1_234_000, bytes: 5_000_000 }, overBudget: false, summary: '' },
+  planCurrent: true,
   progress: null,
   pointCount: null,
   error: null,
@@ -35,5 +36,15 @@ describe('statusLine', () => {
     );
     expect(statusLine({ ...base, plan: { ...base.plan!, estimateText: '4 tiles' } })).toBe('4 tiles');
     expect(statusLine({ ...base, status: 'error', error: 'HTTP 500' })).toBe('HTTP 500');
+  });
+
+  it('says when a plan that is not live is stale', () => {
+    const stale = { ...base, planCurrent: false };
+    expect(statusLine(stale, { livePlanning: false })).toBe('Not checked for this view — click "Check points in view"');
+    expect(statusLine({ ...stale, status: 'loaded', pointCount: 1500 }, { livePlanning: false })).toBe(
+      '1,500 points shown · Not checked for this view — click "Check points in view"',
+    );
+    expect(statusLine({ ...stale, status: 'planning' }, { livePlanning: false })).toBe('Estimating…');
+    expect(statusLine(stale)).toBe('~1.2M points · ~5 MB');
   });
 });

@@ -7,6 +7,8 @@ export interface RemoteRow {
   label: string;
   attribution: string;
   settingsSchema: SettingField[];
+  /** False when the plan is only made on request ("Check points in view"). */
+  livePlanning: boolean;
   visible: boolean;
   pointSize: number;
   state: RemoteState<object>;
@@ -23,7 +25,8 @@ import { formatFeet } from '../scene/colorMap';
 const props = defineProps<{ row: RemoteRow }>();
 const emit = defineEmits<{
   visible: [visible: boolean];
-  refresh: [];
+  fetch: [];
+  check: [];
   cancel: [];
   setting: [key: string, value: unknown];
   pointSize: [px: number];
@@ -32,6 +35,8 @@ const emit = defineEmits<{
 const busy = computed(
   () => props.row.state.status === 'loading' || props.row.state.status === 'planning',
 );
+
+const confirmFetch = computed(() => props.row.state.status === 'over-budget' && props.row.state.planCurrent);
 
 function settingValue(key: string): unknown {
   return (props.row.state.settings as Record<string, unknown>)[key];
@@ -60,18 +65,21 @@ function changeNumber(key: string, event: Event): void {
         <span class="spinner" aria-hidden="true"></span>
         <button type="button" @click="emit('cancel')">Cancel</button>
       </template>
-      <button v-else type="button" @click="emit('refresh')">
-        {{ row.state.status === 'over-budget' ? 'Fetch anyway' : 'Refresh' }}
+      <button v-if="!row.livePlanning" type="button" :disabled="busy" @click="emit('check')">
+        Check points in view
+      </button>
+      <button v-if="!busy" type="button" @click="emit('fetch')">
+        {{ confirmFetch ? 'Fetch anyway' : 'Fetch' }}
       </button>
     </div>
     <p
       class="status"
-      :class="{ error: row.state.status === 'error', warning: row.state.status === 'over-budget' }"
+      :class="{ error: row.state.status === 'error', warning: confirmFetch }"
       role="status"
     >
-      {{ statusLine(row.state) }}
+      {{ statusLine(row.state, { livePlanning: row.livePlanning }) }}
     </p>
-    <p v-if="row.state.plan?.summary" class="note">{{ row.state.plan.summary }}</p>
+    <p v-if="row.state.plan?.summary && (row.state.planCurrent || row.livePlanning)" class="note">{{ row.state.plan.summary }}</p>
 
     <details>
       <summary>Settings</summary>

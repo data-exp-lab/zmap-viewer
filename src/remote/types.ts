@@ -61,6 +61,11 @@ export interface RemoteSource<S extends object> {
   settingsSchema: SettingField[];
   defaultSettings: S;
   attribution: string;
+  /**
+   * Plan again by itself whenever the view changes. Off for sources whose planning makes
+   * requests: those plan only when asked (`check` or `fetch` on the controller).
+   */
+  livePlanning: boolean;
   plan(fp: Footprint, settings: S, ctx: RemoteContext, signal: AbortSignal): Promise<RemotePlan>;
   /** `plan` and `ctx` are the pair from one `plan` call, so sources can extend `RemotePlan` with what they need here. */
   fetch(

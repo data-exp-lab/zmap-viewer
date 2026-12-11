@@ -35,6 +35,7 @@ class FakeSource implements RemoteSource<Settings> {
   readonly attribution = 'none';
   readonly settingsSchema = schema;
   readonly defaultSettings = { spacing: 10 };
+  livePlanning = true;
 
   overBudget = false;
   planError: Error | null = null;
@@ -76,16 +77,17 @@ function cloud(n: number): PointCloudData {
 const flush = () => vi.advanceTimersByTimeAsync(0);
 const debounce = () => vi.advanceTimersByTimeAsync(300);
 
-function setup() {
+function setup({ livePlanning = true } = {}) {
   const source = new FakeSource();
+  source.livePlanning = livePlanning;
   const setData = vi.fn<(data: PointCloudData) => void>();
   const view = { footprint: {}, ctx: {} } as RemoteView;
   const getView = vi.fn<() => RemoteView | null>(() => view);
   const controller = new RemoteLayerController({ source, layer: { setData }, getView });
   const status = () => controller.state.status;
-  /** Starts a refresh and lets it reach `fetch`. */
+  /** Starts a fetch and lets it reach the source's `fetch`. */
   const start = async (options?: { confirmed: boolean }) => {
-    const done = controller.refresh(options);
+    const done = controller.fetch(options);
     await flush();
     return { done };
   };
@@ -164,13 +166,13 @@ describe('planning', () => {
     await flush();
     expect(status()).toBe('error');
     expect(controller.state.error).toBe('no coverage');
-    await controller.refresh();
+    await controller.fetch();
     expect(controller.state.error).toBe('no coverage');
     expect(source.fetches).toHaveLength(0);
   });
 });
 
-describe('refresh', () => {
+describe('fetch', () => {
   it('replaces the data and reports progress', async () => {
     const { source, setData, controller, status, start, load } = setup();
     await load(3);
@@ -219,12 +221,12 @@ describe('refresh', () => {
   it('plans again after a plan is cancelled', async () => {
     const { source, controller, status } = setup();
     source.holdPlans = true;
-    const done = controller.refresh();
+    const done = controller.fetch();
     controller.cancel();
     await done;
     expect(status()).toBe('idle');
     source.holdPlans = false;
-    void controller.refresh();
+    void controller.fetch();
     await flush();
     expect(source.plans).toHaveLength(2);
     expect(status()).toBe('loading');
@@ -236,7 +238,7 @@ describe('refresh', () => {
     controller.setActive(true);
     await flush();
     expect(status()).toBe('over-budget');
-    await controller.refresh();
+    await controller.fetch();
     expect(source.fetches).toHaveLength(0);
     expect(status()).toBe('over-budget');
 
@@ -253,7 +255,7 @@ describe('refresh', () => {
     controller.setActive(true);
     await flush();
     controller.viewChanged();
-    await controller.refresh({ confirmed: true });
+    await controller.fetch({ confirmed: true });
     expect(source.plans).toHaveLength(2);
     expect(source.fetches).toHaveLength(0);
     expect(status()).toBe('over-budget');
@@ -294,9 +296,98 @@ describe('refresh', () => {
   it('reports a view that is not ready', async () => {
     const { getView, controller, status } = setup();
     getView.mockReturnValue(null);
-    await controller.refresh();
+    await controller.fetch();
     expect(status()).toBe('error');
     expect(controller.state.error).toMatch(/not ready/);
+  });
+});
+
+describe('planning on request', () => {
+  it('never plans on view changes, but marks the plan stale', async () => {
+    const { source, controller, status } = setup({ livePlanning: false });
+    controller.setActive(true);
+    controller.viewChanged();
+    controller.setSetting('spacing', 20);
+    await debounce();
+    expect(source.plans).toHaveLength(0);
+    expect(status()).toBe('idle');
+    expect(controller.state.planCurrent).toBe(false);
+
+    await controller.check();
+    expect(controller.state.planCurrent).toBe(true);
+    controller.viewChanged();
+    await debounce();
+    expect(source.plans).toHaveLength(1);
+    expect(controller.state.planCurrent).toBe(false);
+    expect(controller.state.plan?.summary).toBe('plan 1');
+  });
+
+  it('plans once on check and never fetches', async () => {
+    const { source, controller, status } = setup({ livePlanning: false });
+    await controller.check();
+    await debounce();
+    expect(source.plans).toHaveLength(1);
+    expect(source.fetches).toHaveLength(0);
+    expect(status()).toBe('ready');
+
+    source.overBudget = true;
+    controller.viewChanged();
+    await controller.check();
+    expect(source.plans).toHaveLength(2);
+    expect(status()).toBe('over-budget');
+    expect(source.fetches).toHaveLength(0);
+  });
+
+  it('plans a stale view, then fetches, on fetch', async () => {
+    const { source, controller, status, start } = setup({ livePlanning: false });
+    controller.setActive(true);
+    await controller.check();
+    controller.viewChanged();
+    const { done } = await start();
+    expect(source.plans).toHaveLength(2);
+    expect(source.fetches).toHaveLength(1);
+    source.fetches[0].resolve(cloud(2));
+    await done;
+    expect(status()).toBe('loaded');
+    expect(controller.state.planCurrent).toBe(true);
+  });
+
+  it('does not plan again after a fetch during which the view changed', async () => {
+    const { source, controller, start } = setup({ livePlanning: false });
+    controller.setActive(true);
+    const { done } = await start();
+    controller.viewChanged();
+    source.fetches[0].resolve(cloud(2));
+    await done;
+    await debounce();
+    expect(source.plans).toHaveLength(1);
+    expect(controller.state.planCurrent).toBe(false);
+  });
+
+  it('drops a running check when the view changes or on cancel', async () => {
+    const { source, controller, status } = setup({ livePlanning: false });
+    source.holdPlans = true;
+    void controller.check();
+    expect(status()).toBe('planning');
+    controller.viewChanged();
+    expect(source.plans[0].signal.aborted).toBe(true);
+    expect(status()).toBe('idle');
+
+    void controller.check();
+    controller.cancel();
+    expect(source.plans[1].signal.aborted).toBe(true);
+    expect(status()).toBe('idle');
+  });
+
+  it('keeps the plan current with live planning', async () => {
+    const { controller } = setup();
+    controller.setActive(true);
+    await flush();
+    expect(controller.state.planCurrent).toBe(true);
+    controller.viewChanged();
+    expect(controller.state.planCurrent).toBe(false);
+    await debounce();
+    expect(controller.state.planCurrent).toBe(true);
   });
 });
 

@@ -28,6 +28,7 @@ export const demSource: RemoteSource<DemSettings> = {
   ],
   defaultSettings: DEFAULT_DEM_SETTINGS,
   attribution: 'Elevation: ISGS Illinois statewide lidar DEM (data.isgs.illinois.edu)',
+  livePlanning: true,
 
   async plan(footprint, settings, ctx) {
     return planDem(footprint, ctx.transform, settings);

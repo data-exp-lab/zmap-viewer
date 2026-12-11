@@ -21,8 +21,21 @@ export function formatEstimate({ points, bytes, requests, note }: RemotePlan['es
   return parts.join(' · ');
 }
 
-export function statusLine<S>({ status, plan, progress, pointCount, error }: RemoteState<S>): string {
+export const NOT_CHECKED = 'Not checked for this view — click "Check points in view"';
+
+export interface StatusOptions {
+  /** As `RemoteSource.livePlanning`: false means a stale plan is not replaced by itself. */
+  livePlanning?: boolean;
+}
+
+export function statusLine<S>(
+  { status, plan, planCurrent, progress, pointCount, error }: RemoteState<S>,
+  { livePlanning = true }: StatusOptions = {},
+): string {
   const shown = pointCount === null ? null : `${pointCount.toLocaleString('en-US')} points`;
+  if (!livePlanning && !planCurrent && ['idle', 'ready', 'over-budget', 'loaded'].includes(status)) {
+    return shown ? `${shown} shown · ${NOT_CHECKED}` : NOT_CHECKED;
+  }
   switch (status) {
     case 'idle':
       return 'Not fetched';

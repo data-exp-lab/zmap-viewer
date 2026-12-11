@@ -7,6 +7,10 @@ import type { RemoteContext, RemoteFetch } from '../types';
 import { demSource } from './source';
 
 describe('demSource', () => {
+  it('plans live, since planning makes no requests', () => {
+    expect(demSource.livePlanning).toBe(true);
+  });
+
   it('plans a view and fetches it as points', async () => {
     const transform = await createSceneTransform(SYNTHETIC_PRJ);
     const fetchFn = vi.fn<RemoteFetch>(async () => {

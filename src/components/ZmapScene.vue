@@ -112,7 +112,16 @@ function createRemoteLayers(): void {
     visible: false,
     pointSize: DEFAULT_POINT_SIZE,
     legend: null,
-    state: { status: 'idle', settings: source.defaultSettings, plan: null, progress: null, pointCount: null, error: null },
+    livePlanning: source.livePlanning,
+    state: {
+      status: 'idle',
+      settings: source.defaultSettings,
+      plan: null,
+      planCurrent: false,
+      progress: null,
+      pointCount: null,
+      error: null,
+    },
   }));
 
   for (const [i, source] of remoteSources.entries()) {
@@ -154,9 +163,10 @@ function setRemoteVisible(row: RemoteRow, visible: boolean): void {
   render();
 }
 
-function refreshRemote(row: RemoteRow): void {
-  // Refresh first, so that showing the row does not start a second plan.
-  void remotes.get(row.id)?.controller.refresh({ confirmed: row.state.status === 'over-budget' });
+function fetchRemote(row: RemoteRow): void {
+  // Fetch first, so that showing the row does not start a second plan.
+  const confirmed = row.state.status === 'over-budget' && row.state.planCurrent;
+  void remotes.get(row.id)?.controller.fetch({ confirmed });
   setRemoteVisible(row, true);
 }
 
@@ -370,7 +380,8 @@ onBeforeUnmount(() => {
               :key="row.id"
               :row="row"
               @visible="setRemoteVisible(row, $event)"
-              @refresh="refreshRemote(row)"
+              @fetch="fetchRemote(row)"
+              @check="remotes.get(row.id)?.controller.check()"
               @cancel="remotes.get(row.id)?.controller.cancel()"
               @setting="(key, value) => remotes.get(row.id)?.controller.setSetting(key, value)"
               @point-size="setRemotePointSize(row, $event)"

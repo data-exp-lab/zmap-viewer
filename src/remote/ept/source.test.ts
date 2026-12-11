@@ -75,6 +75,7 @@ describe('eptSource', () => {
   it('is registered, with the documented defaults', () => {
     expect(remoteSources).toContain(eptSource);
     expect(Object.fromEntries(eptSource.settingsSchema.map((f) => [f.key, f.default]))).toEqual(DEFAULT_EPT_SETTINGS);
+    expect(eptSource.livePlanning).toBe(false);
   });
 
   it('describes the plan and what the finest spacing resolves to', async () => {
