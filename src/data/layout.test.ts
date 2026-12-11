@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import { SYNTHETIC_LAYOUT } from '../../scripts/lib/synthetic.ts';
-import { validateLayout } from './layout';
+import { validateLayout, validateSourceLayout } from './layout';
 
 const schema = JSON.parse(readFileSync('schemas/layout.schema.json', 'utf8'));
 const example = JSON.parse(readFileSync('schemas/layout.example.json', 'utf8'));
@@ -13,13 +13,14 @@ const base = { gridDir: 'grids', prjPath: 'p.prj', surfaces: [surface] };
 const without = (o: Record<string, unknown>, k: string) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== k));
 const withSurface = (patch: Record<string, unknown>) => ({ ...base, surfaces: [{ ...surface, ...patch }] });
 
-const cases: [string, unknown, boolean][] = [
+/** [name, layout, valid for source layouts, valid for fully listed layouts]; the latter defaults to the former. */
+const cases: [string, unknown, boolean, boolean?][] = [
   ['minimal', base, true],
   ['with z-order', withSurface({ 'z-order': 3 }), true],
   ['with $schema', { ...base, $schema: './layout.schema.json' }, true],
   ['missing gridDir', without(base, 'gridDir'), false],
   ['missing prjPath', without(base, 'prjPath'), false],
-  ['missing surfaces', without(base, 'surfaces'), false],
+  ['missing surfaces', without(base, 'surfaces'), true, false],
   ['empty surfaces', { ...base, surfaces: [] }, false],
   ['bad id', withSurface({ id: 'Bad-Id' }), false],
   ['bad color', withSurface({ color: 'red' }), false],
@@ -32,9 +33,11 @@ const cases: [string, unknown, boolean][] = [
 ];
 
 describe('layout schema and validateLayout', () => {
-  it.each(cases)('%s', (_name, layout, valid) => {
+  it.each(cases)('%s', (_name, layout, valid, validListed = valid) => {
     expect(validateSchema(layout)).toBe(valid);
-    if (valid) expect(() => validateLayout(layout, 'x')).not.toThrow();
+    if (valid) expect(() => validateSourceLayout(layout, 'x')).not.toThrow();
+    else expect(() => validateSourceLayout(layout, 'x')).toThrow();
+    if (validListed) expect(() => validateLayout(layout, 'x')).not.toThrow();
     else expect(() => validateLayout(layout, 'x')).toThrow();
   });
 

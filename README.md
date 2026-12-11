@@ -32,7 +32,7 @@ Every dataset directory has a `layout.json` that says which grid files it has, w
 }
 ```
 
-The viewer lists surfaces in the order given. A surface can have an optional numeric `"z-order"` key. Surfaces with one come first in the viewer, sorted by it (ties keep list order), and surfaces without one follow in list order. A directory without `layout.json` is rejected. Types and validation are in `src/data/layout.ts`.
+The viewer lists surfaces in the order given. A surface can have an optional numeric `"z-order"` key. Surfaces with one come first in the viewer, sorted by it (ties keep list order), and surfaces without one follow in list order. Without `surfaces` (directory mode), every ZMAP file in `gridDir` that parses is loaded, shallowest first by mean elevation, with ids, labels and colors made up from the file names; files that do not parse are skipped and reported. A directory with no `layout.json` works the same way if it holds exactly one `.prj`: its grids are the files next to it. Listing `surfaces` loads only those. Types and validation are in `src/data/layout.ts`.
 
 ### How the viewer gets the data
 
