@@ -52,6 +52,10 @@ npm test                # vitest, synthetic data only
 DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
 ```
 
+### Loading a folder
+
+Drag a dataset folder onto the viewer, or use "Browse…" / "Load folder…", to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the panel. Settings reset on each load.
+
 ## Remote layers
 
 Remote layers are point clouds fetched from public services for the area in view, listed under "Remote layers" in the panel. Rows start hidden and need the dataset's `.prj`. The data is downloaded only when you press Fetch, which replaces the row's points. A fetch over the row's suggested budget needs a click on "Fetch anyway". While the DEM row is shown it estimates the size of a fetch for the current view as the camera moves; that estimate is arithmetic and makes no requests. The 3DEP row's estimate reads metadata from S3, so it is made only when you press "Check points in view" (or Fetch); after the view changes the row says the view has not been checked. Rows plan for the ground in view, cut to the area of the dataset's surfaces, at a resolution set by the size of a screen pixel on the ground: zoomed out, a fetch covers the whole dataset area coarsely. A view whose center does not see the ground, or that shows no part of the dataset area, plans nothing. Each row's status has two lines: "Showing:" describes the points loaded by the last fetch (count, memory, and what they are), and the second line says what Fetch would load (points, download size, memory) or why there is nothing to load. A 3DEP download size starts as an upper bound (≤, the uncompressed size) and becomes an estimate (~) once a fetch from that project has measured the compressed size; the measurement is kept in memory for the session.

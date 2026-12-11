@@ -4,7 +4,8 @@ import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
-import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Surface } from '../data/dataset';
+import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
+import type { DataSource } from '../data/droppedFiles';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { RemoteLayerController, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
@@ -27,6 +28,12 @@ import { FetchOutlineLayer, outlineToScene } from '../scene/fetchOutline';
 import { flatDrapeTarget } from '../scene/boundaries/drape';
 import BoundaryControls from './BoundaryControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
+
+const props = defineProps<{ source?: DataSource }>();
+const emit = defineEmits<{ browse: [] }>();
+const baseUrl = computed(() => props.source?.baseUrl ?? DATA_BASE_URL);
+const fetchFn = computed<Fetch>(() => props.source?.fetch ?? ((url) => fetch(url)));
+const skippedFiles = computed(() => props.source?.skipped ?? []);
 
 const DEFAULT_VE = 25;
 const DEFAULT_POINT_SIZE = 2;
@@ -355,7 +362,7 @@ function viewFootprint(maxDistance?: number, groundFt?: number): Footprint | nul
 /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
 async function loadCrs(dataset: Dataset): Promise<void> {
   try {
-    sceneTransform.value = await loadSceneTransform(dataset.layout, DATA_BASE_URL);
+    sceneTransform.value = await loadSceneTransform(dataset.layout, baseUrl.value, fetchFn.value);
     datumWarning.value = sceneTransform.value.datumWarning ?? '';
   } catch (err) {
     console.error(err);
@@ -366,7 +373,7 @@ async function loadCrs(dataset: Dataset): Promise<void> {
 async function loadScene(): Promise<void> {
   let dataset: Dataset;
   try {
-    dataset = await loadDataset();
+    dataset = await loadDataset(baseUrl.value, fetchFn.value);
   } catch (err) {
     if (err instanceof DatasetMissingError) {
       status.value = 'missing';
@@ -523,6 +530,13 @@ onBeforeUnmount(() => {
         </button>
       </header>
       <p v-if="datumWarning" class="datum-warning">{{ datumWarning }}</p>
+      <details v-if="skippedFiles.length" class="datum-warning">
+        <summary>{{ skippedFiles.length }} file(s) skipped (not ZMAP)</summary>
+        <ul>
+          <li v-for="s in skippedFiles" :key="s.name">{{ s.name }}: {{ s.error }}</li>
+        </ul>
+      </details>
+      <button type="button" class="reset" @click="emit('browse')">Load folder…</button>
       <template v-if="panelOpen">
         <ul class="layers">
           <li v-for="c in layerControls" :key="c.id" class="layer-row">
@@ -608,7 +622,8 @@ onBeforeUnmount(() => {
     </aside>
     <div v-if="status === 'loading'" class="overlay">Loading surfaces…</div>
     <div v-else-if="status === 'missing'" class="overlay">
-      No dataset found: run <code>npm run synth</code> and reload.
+      Drop a dataset folder here, or
+      <button type="button" class="reset" @click="emit('browse')">Browse…</button>
     </div>
     <div v-else-if="status === 'error'" class="overlay error">Failed to load scene: {{ errorMessage }}</div>
   </div>
