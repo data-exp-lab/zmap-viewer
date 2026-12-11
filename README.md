@@ -63,7 +63,7 @@ Remote layers are point clouds fetched from public services for the area in view
 
 Each row has an opacity slider and a colormap menu. Each remote layer colors by its own elevation range (2nd to 98th percentile).
 
-With "Same color scale for shown layers" checked (the default, under Coloring), every shown layer colored by elevation shares one range covering all of theirs: the shown surfaces (zmin to zmax, when Coloring is Elevation) and the shown remote layers that have data. Colormaps stay separate: the surfaces have one colormap menu, under Coloring, and each remote row its own. The checkbox next to "Surfaces" shows or hides every surface at once.
+Shown remote layers that have data always share one color range covering all of theirs. With Coloring set to Elevation, "Share color scale with remote layers" (off by default) adds the shown surfaces (zmin to zmax) to that range. It is off because depths between surfaces span hundreds of meters to kilometers, so a shared range washes out the relief of a ground surface. Colormaps stay separate: the surfaces have one colormap menu, under Coloring, and each remote row its own. The checkbox next to "Surfaces" shows or hides every surface at once.
 
 The boundary drape's "Flat, top of data" plane rises above the highest point of the shown remote layers, so lines stay visible over them.
 

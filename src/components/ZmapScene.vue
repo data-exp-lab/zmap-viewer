@@ -56,8 +56,11 @@ const panelOpen = ref(true);
 const sceneTransform = shallowRef<SceneTransform | null>(null);
 const datumWarning = ref('');
 const remoteRows = ref<RemoteRow[]>([]);
-/** Shown layers colored by elevation (surfaces and remote layers with data) share one color scale. */
-const sharedColorScale = ref(true);
+/**
+ * Shown remote layers with data always share one color scale; this adds the shown surfaces to it.
+ * Off by default: depths between surfaces span far more than surface relief, which would wash out.
+ */
+const surfacesShareScale = ref(false);
 /** Highest point of the shown remote layers, for the flat drape plane. */
 const remoteTop = ref<number | null>(null);
 const boundaryLayer = shallowRef<BoundaryLayer | null>(null);
@@ -211,13 +214,13 @@ function shownSurfaceRange(): Range | null {
 function colorScalesChanged(): void {
   const remoteLayers = remoteRows.value.map((row) => ({ row, layer: remotes.get(row.id)?.layer }));
   const members: ScaleMember[] = [
-    { own: surfaceRange, contributes: shownSurfaceRange() },
+    { own: surfaceRange, contributes: surfacesShareScale.value ? shownSurfaceRange() : null },
     ...remoteLayers.map(({ row, layer }) => ({
       own: layer?.elevationRange ?? null,
       contributes: row.visible ? (layer?.elevationRange ?? null) : null,
     })),
   ];
-  const [surfaces, ...remoteRanges] = colorRanges(members, sharedColorScale.value);
+  const [surfaces, ...remoteRanges] = colorRanges(members, true);
   if (elevationLut && surfaces) {
     const [lo, hi] = surfaces;
     // A zero-width mapping range cannot be sampled.
@@ -392,7 +395,7 @@ watch(verticalExaggeration, (ve) => {
   viewChanged();
 });
 
-watch(sharedColorScale, () => {
+watch(surfacesShareScale, () => {
   colorScalesChanged();
   render();
 });
@@ -522,8 +525,8 @@ onBeforeUnmount(() => {
           </select>
         </label>
 
-        <label class="shared-scale">
-          <input v-model="sharedColorScale" type="checkbox" /> Same color scale for shown layers
+        <label v-if="colorMode === 'elevation'" class="shared-scale">
+          <input v-model="surfacesShareScale" type="checkbox" /> Share color scale with remote layers
         </label>
 
         <div v-if="colorMode === 'elevation'" class="legend">
