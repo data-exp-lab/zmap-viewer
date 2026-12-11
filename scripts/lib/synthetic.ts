@@ -17,7 +17,7 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
 /** Default grid centre, [lon, lat] in degrees. */
 export const SCENE_CENTER: [number, number] = [-88.3, 39.3];
 /** Default deepest point of the synthetic bowl, [lon, lat] in degrees. */
-export const SCENE_DEPOCENTER: [number, number] = [-88.0, 37.9];
+export const SCENE_DEPOCENTER: [number, number] = [-88.4, 39.15];
 
 /** An invented CRS: WGS84 transverse Mercator in US feet, centred on the grid. */
 export const SYNTHETIC_PRJ =
@@ -28,6 +28,9 @@ export const SYNTHETIC_PRJ =
   `PARAMETER["Central_Meridian",${SCENE_CENTER[0]}],PARAMETER["Scale_Factor",1.0],` +
   `PARAMETER["Latitude_Of_Origin",${SCENE_CENTER[1]}],` +
   'UNIT["Foot_US",0.3048006096012192]]';
+
+/** Small enough that the whole grid, about 72 × 86 km, lies inside Illinois. */
+export const DEFAULT_SPACING_FT = 3000;
 
 const ZMAP_NULL = 1e31;
 const ZMAP_NULL_TEXT = '0.1000000E+31';
@@ -157,7 +160,7 @@ export function formatZmap(grid: ZmapGrid): string {
 export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): SyntheticSummary {
   const nx = opts.nx ?? 80;
   const ny = opts.ny ?? 95;
-  const spacing = opts.spacing ?? 24000;
+  const spacing = opts.spacing ?? DEFAULT_SPACING_FT;
 
   const projection = proj4('EPSG:4326', SYNTHETIC_PRJ);
   const toNative = projection.forward as (lonLat: [number, number]) => number[];

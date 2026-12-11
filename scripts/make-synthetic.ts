@@ -1,14 +1,14 @@
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 import { DEFAULT_DATASET_DIR } from './surfaces.config.ts';
-import { makeSynthetic } from './lib/synthetic.ts';
+import { DEFAULT_SPACING_FT, makeSynthetic } from './lib/synthetic.ts';
 
 const { values: args } = parseArgs({
   options: {
     out: { type: 'string', default: DEFAULT_DATASET_DIR },
     nx: { type: 'string', default: '80' },
     ny: { type: 'string', default: '95' },
-    spacing: { type: 'string', default: '24000' },
+    spacing: { type: 'string', default: String(DEFAULT_SPACING_FT) },
   },
 });
 const outDir = resolve(args.out!);

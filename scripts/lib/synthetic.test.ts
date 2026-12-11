@@ -5,7 +5,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseZmap } from '../../src/data/zmap.ts';
 import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
 import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
-import { SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
+import { createSceneTransform } from '../../src/geo/crs.ts';
+import { DEM_EXTENT } from '../../src/remote/dem/plan.ts';
+import { SYNTHETIC_LAYOUT, SYNTHETIC_PRJ, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
 
 const OPTS = { nx: 48, ny: 36, spacing: 45000 };
 
@@ -77,6 +79,28 @@ describe('synthetic grids', () => {
     makeSynthetic(again, OPTS);
     for (let k = 0; k < SURFACES.length; k++) {
       expect(readFileSync(gridPath(again, k), 'utf8')).toBe(readFileSync(gridPath(src, k), 'utf8'));
+    }
+  });
+});
+
+describe('default synthetic grid', () => {
+  it('lies inside the coverage of the ISGS DEM', async () => {
+    const grid = Object.values(makeSynthetic(join(root, 'default')).grids)[0];
+    const xmax = grid.xmin + (grid.nx - 1) * grid.dx;
+    const ymax = grid.ymin + (grid.ny - 1) * grid.dy;
+    const transform = await createSceneTransform(SYNTHETIC_PRJ);
+    const [west, south, east, north] = DEM_EXTENT;
+    for (const [x, y] of [
+      [grid.xmin, grid.ymin],
+      [xmax, grid.ymin],
+      [xmax, ymax],
+      [grid.xmin, ymax],
+    ]) {
+      const [mx, my] = transform.fromScene(x, y);
+      expect(mx).toBeGreaterThan(west);
+      expect(mx).toBeLessThan(east);
+      expect(my).toBeGreaterThan(south);
+      expect(my).toBeLessThan(north);
     }
   });
 });
