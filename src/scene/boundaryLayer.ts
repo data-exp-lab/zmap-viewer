@@ -3,18 +3,20 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import { drapeLines, type DrapeTarget, type Line2 } from './boundaries/drape';
-import type { SceneLayer, Vec3 } from './layers';
+import { hexToRgb, type SceneLayer, type Vec3 } from './layers';
 
 export type BoundaryKind = 'state' | 'county';
 
-interface KindStyle {
-  color: Vec3;
+export interface LineStyle {
+  /** `#rrggbb` */
+  color: string;
+  /** Pixels. */
   width: number;
 }
 
-const STYLES: Record<BoundaryKind, KindStyle> = {
-  state: { color: [0.05, 0.05, 0.05], width: 3 },
-  county: { color: [0.3, 0.3, 0.3], width: 1 },
+export const DEFAULT_LINE_STYLES: Readonly<Record<BoundaryKind, Readonly<LineStyle>>> = {
+  state: { color: '#0d0d0d', width: 3 },
+  county: { color: '#e6e6e6', width: 1 },
 };
 
 const KINDS: BoundaryKind[] = ['state', 'county'];
@@ -25,6 +27,7 @@ interface KindParts {
   actor: vtkActor;
   lines: Line2[];
   visible: boolean;
+  style: LineStyle;
 }
 
 /** State and county lines draped on one surface. Input lines are in scene x/y. */
@@ -52,15 +55,25 @@ export class BoundaryLayer implements SceneLayer {
       const actor = vtkActor.newInstance();
       actor.setMapper(mapper);
       actor.setPosition(...origin);
-      const property = actor.getProperty();
-      property.setColor(...STYLES[kind].color);
-      property.setLineWidth(STYLES[kind].width);
-      property.setLighting(false);
+      actor.getProperty().setLighting(false);
       actor.setVisibility(false);
-      return { polyData, mapper, actor, lines: [], visible: false };
+      return { polyData, mapper, actor, lines: [], visible: false, style: { ...DEFAULT_LINE_STYLES[kind] } };
     };
     this.parts = { state: make('state'), county: make('county') };
     this.actors = KINDS.map((k) => this.parts[k].actor);
+    for (const kind of KINDS) this.setStyle(kind, this.parts[kind].style);
+  }
+
+  getStyle(kind: BoundaryKind): LineStyle {
+    return { ...this.parts[kind].style };
+  }
+
+  setStyle(kind: BoundaryKind, style: Partial<LineStyle>): void {
+    const part = this.parts[kind];
+    part.style = { ...part.style, ...style };
+    const property = part.actor.getProperty();
+    property.setColor(...hexToRgb(part.style.color));
+    property.setLineWidth(part.style.width);
   }
 
   get drapeTarget(): DrapeTarget | null {

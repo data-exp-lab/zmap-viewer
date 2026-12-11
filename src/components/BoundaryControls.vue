@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import type { Surface } from '../data/dataset';
 import type { SceneTransform } from '../geo/crs';
-import type { BoundaryLayer } from '../scene/boundaryLayer';
+import type { BoundaryKind, BoundaryLayer } from '../scene/boundaryLayer';
 import { flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from '../scene/boundaries/drape';
 
 const props = defineProps<{
@@ -61,6 +61,22 @@ async function applyShown(): Promise<void> {
 }
 
 watch([showState, showCounty], () => void applyShown());
+
+const kinds: { kind: BoundaryKind; label: string }[] = [
+  { kind: 'state', label: 'State lines' },
+  { kind: 'county', label: 'County lines' },
+];
+const shown = { state: showState, county: showCounty };
+const styles = reactive({ state: props.layer.getStyle('state'), county: props.layer.getStyle('county') });
+
+watch(
+  styles,
+  (s) => {
+    for (const { kind } of kinds) props.layer.setStyle(kind, s[kind]);
+    emit('render');
+  },
+  { deep: true },
+);
 watch(targetId, (id) => {
   if (status.value !== 'ready') return;
   props.layer.setDrapeTarget(findTarget(id));
@@ -71,9 +87,17 @@ watch(targetId, (id) => {
 <template>
   <section class="boundaries">
     <h2>Boundaries</h2>
-    <div class="toggles">
-      <label><input v-model="showState" type="checkbox" /> State lines</label>
-      <label><input v-model="showCounty" type="checkbox" /> County lines</label>
+    <div v-for="{ kind, label } in kinds" :key="kind" class="line-row">
+      <label class="toggle"><input v-model="shown[kind].value" type="checkbox" /> {{ label }}</label>
+      <input v-model="styles[kind].color" type="color" :title="`${label} color`" />
+      <input
+        v-model.number="styles[kind].width"
+        type="range"
+        min="1"
+        max="8"
+        step="1"
+        :title="`${label} width ${styles[kind].width} px`"
+      />
     </div>
     <label class="drape">
       <span>Drape on</span>
@@ -101,9 +125,27 @@ h2 {
   font-size: 0.95rem;
 }
 
-.toggles {
-  display: flex;
-  gap: 0.8rem;
+.line-row {
+  display: grid;
+  grid-template-columns: 1fr 1.8rem 4.5rem;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.line-row input[type='color'] {
+  width: 1.8rem;
+  height: 1.2rem;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.line-row input[type='range'] {
+  width: 100%;
+}
+
+.toggle {
+  white-space: nowrap;
 }
 
 .drape {
