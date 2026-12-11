@@ -1,10 +1,82 @@
 <script setup lang="ts">
+import { ref } from 'vue';
 import ZmapScene from './components/ZmapScene.vue';
+import {
+  datasetFilesFromMap,
+  droppedFetch,
+  DROPPED_BASE_URL,
+  filesFromDrop,
+  filesFromInput,
+  type DataSource,
+} from './data/droppedFiles';
+import { resolveDatasetLayout } from './data/resolveDataset';
+
+const source = ref<DataSource | undefined>(undefined);
+const sceneKey = ref(0);
+const message = ref('');
+const dragging = ref(false);
+const picker = ref<HTMLInputElement | null>(null);
+let dragDepth = 0;
+
+async function load(getFiles: () => Promise<Map<string, File>>, rootName: string): Promise<void> {
+  message.value = '';
+  try {
+    const files = await getFiles();
+    const { layout, skipped } = await resolveDatasetLayout(datasetFilesFromMap(files, rootName));
+    source.value = { baseUrl: DROPPED_BASE_URL, fetch: droppedFetch(files, layout), skipped };
+    sceneKey.value++;
+  } catch (err) {
+    console.error(err);
+    message.value = err instanceof Error ? err.message : String(err);
+  }
+}
+
+const hasFiles = (e: DragEvent): boolean => e.dataTransfer?.types.includes('Files') ?? false;
+
+function onDragEnter(e: DragEvent): void {
+  if (!hasFiles(e)) return;
+  dragDepth++;
+  dragging.value = true;
+}
+
+function onDragLeave(): void {
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) dragging.value = false;
+}
+
+function onDrop(e: DragEvent): void {
+  dragDepth = 0;
+  dragging.value = false;
+  if (!e.dataTransfer) return;
+  // Entries must be taken before any await: the DataTransfer is cleared after the handler returns.
+  const items = Array.from(e.dataTransfer.items);
+  void load(() => filesFromDrop(items), 'dropped folder');
+}
+
+function onPick(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  const list = Array.from(input.files ?? []);
+  input.value = '';
+  if (list.length === 0) return;
+  void load(async () => filesFromInput(list), list[0].webkitRelativePath.split('/')[0] || 'folder');
+}
 </script>
 
 <template>
-  <main class="app">
-    <ZmapScene />
+  <main
+    class="app"
+    @dragenter.prevent="onDragEnter"
+    @dragover.prevent
+    @dragleave.prevent="onDragLeave"
+    @drop.prevent="onDrop"
+  >
+    <ZmapScene :key="sceneKey" :source="source" @browse="picker?.click()" />
+    <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
+    <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it</div>
+    <div v-if="message" class="load-message" role="alert">
+      {{ message }}
+      <button type="button" @click="message = ''">Dismiss</button>
+    </div>
   </main>
 </template>
 
@@ -12,5 +84,31 @@ import ZmapScene from './components/ZmapScene.vue';
 .app {
   width: 100vw;
   height: 100vh;
+}
+.drop-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(40, 80, 140, 0.55);
+  border: 3px dashed #cfe0ff;
+  color: #fff;
+  font-size: 1.4rem;
+  pointer-events: none;
+  z-index: 20;
+}
+.load-message {
+  position: fixed;
+  left: 50%;
+  bottom: 1.5rem;
+  transform: translateX(-50%);
+  max-width: 60vw;
+  white-space: pre-wrap;
+  padding: 0.75rem 1rem;
+  border-radius: 6px;
+  background: rgba(120, 30, 30, 0.92);
+  color: #fff;
+  z-index: 21;
 }
 </style>
