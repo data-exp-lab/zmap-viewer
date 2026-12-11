@@ -9,7 +9,8 @@
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "typecheck": "vue-tsc -b --noEmit",
-    "synth": "tsx scripts/make-synthetic.ts"
+    "synth": "tsx scripts/make-synthetic.ts",
+    "3dep-index": "tsx scripts/make-3dep-index.ts"
   },
   "dependencies": {
     "@kitware/vtk.js": "^38.2.17",
