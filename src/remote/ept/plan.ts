@@ -4,7 +4,10 @@ import type { SceneTransform } from '../../geo/crs';
 import type { Footprint, Point2 } from '../../scene/footprint';
 import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
 import { nodeBounds, nodeSpacing, type EptCache, type EptDataset, type EptNode } from './ept';
+import { contains, ringIntersectsPolygon } from './geometry';
 import type { EptProject, Ring } from './index';
+
+export { ringIntersectsPolygon };
 
 export interface EptSettings {
   /** Finest point spacing to ask for, meters on the ground. */
@@ -34,11 +37,13 @@ export interface EptSelection {
   spacingM: number;
   /** Breadth-first. */
   nodes: EptNode[];
+  /** Polygons of newer chosen projects, EPSG:3857: their area is left to them. */
+  exclude: Ring[][];
 }
 
 export interface EptPlan extends RemotePlan {
   selections: EptSelection[];
-  /** The footprint's polygon, EPSG:3857. */
+  /** The footprint's polygon, EPSG:3857. Points outside it are dropped after fetching. */
   quad: Point2[];
   groundOnly: boolean;
 }
@@ -74,40 +79,44 @@ function downloadBytes(
   return { bytes, bytesUpperBound };
 }
 
-function segmentsCross(a: number[], b: number[], c: number[], d: number[]): boolean {
-  const side = (p: number[], q: number[], r: number[]) =>
-    Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
-  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
-}
+/** Samples per side of the view's bounding box when choosing projects. */
+const CHOICE_SAMPLES = 32;
 
-/** Even-odd over all the rings, so a point in a hole is outside. */
-function contains(rings: Ring[], [x, y]: number[]): boolean {
-  let inside = false;
-  for (const ring of rings) {
-    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-      const [ax, ay] = ring[i];
-      const [bx, by] = ring[j];
-      if (ay > y !== by > y && x < ax + ((y - ay) / (by - ay)) * (bx - ax)) inside = !inside;
-    }
-  }
-  return inside;
-}
+const yearOf = (p: EptProject) => p.year ?? -Infinity;
 
-/** Whether a simple ring overlaps a polygon given as an outer ring and its holes. */
-export function ringIntersectsPolygon(ring: Ring, polygon: Ring[]): boolean {
-  if (ring.some((p) => contains(polygon, p)) || polygon[0].some((p) => contains([ring], p))) return true;
-  return ring.some((a, i) => {
-    const b = ring[(i + 1) % ring.length];
-    return polygon.some((other) => other.some((c, j) => segmentsCross(a, b, c, other[(j + 1) % other.length])));
-  });
-}
+const projectContains = (p: EptProject, point: number[]) => p.polygon.some((part) => contains(part, point));
 
-/** All the overlapping projects of the newest overlapping year. Projects with no year count as oldest. */
+/**
+ * The projects that are the newest at some place in the view, found at a grid of sample points.
+ * Projects with no year count as oldest. A view that no sample shows inside a project, such as a
+ * sliver along an edge, gets the overlapping projects of the newest overlapping year.
+ */
 export function chooseProjects(projects: readonly EptProject[], quadLonLat: Ring): EptProject[] {
   const overlapping = projects.filter((p) => p.polygon.some((part) => ringIntersectsPolygon(quadLonLat, part)));
-  const year = (p: EptProject) => p.year ?? -Infinity;
-  const newest = Math.max(...overlapping.map(year));
-  return overlapping.filter((p) => year(p) === newest);
+  if (overlapping.length === 0) return [];
+
+  const xs = quadLonLat.map((p) => p[0]);
+  const ys = quadLonLat.map((p) => p[1]);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const samples: number[][] = [...quadLonLat];
+  for (let i = 0; i < CHOICE_SAMPLES; i++) {
+    for (let j = 0; j < CHOICE_SAMPLES; j++) {
+      const point = [x0 + ((i + 0.5) / CHOICE_SAMPLES) * (x1 - x0), y0 + ((j + 0.5) / CHOICE_SAMPLES) * (y1 - y0)];
+      if (contains([quadLonLat], point)) samples.push(point);
+    }
+  }
+
+  const chosen = new Set<EptProject>();
+  for (const point of samples) {
+    const here = overlapping.filter((p) => projectContains(p, point));
+    const newest = Math.max(...here.map(yearOf));
+    for (const p of here) if (yearOf(p) === newest) chosen.add(p);
+  }
+  if (chosen.size === 0) {
+    const newest = Math.max(...overlapping.map(yearOf));
+    return overlapping.filter((p) => yearOf(p) === newest);
+  }
+  return overlapping.filter((p) => chosen.has(p));
 }
 
 async function selectNodes(
@@ -195,7 +204,10 @@ export async function planEpt(
       const maxDepth = Math.max(0, ...nodes.map((n) => parseInt(n.key, 10)));
       const finestDepth = depthFor(settings.finestSpacingM);
       const finest = { depth: finestDepth, spacingM: spacingAt(finestDepth) };
-      return { project, ept, maxDepth, finest, spacingM: spacingAt(maxDepth), nodes };
+      const exclude = chosen
+        .filter((other) => yearOf(other) > yearOf(project))
+        .flatMap((other) => other.polygon.map((part) => part.map((ring) => ring.map((p) => mercator.forward(p)))));
+      return { project, ept, maxDepth, finest, spacingM: spacingAt(maxDepth), nodes, exclude };
     }),
   );
 

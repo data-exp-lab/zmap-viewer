@@ -27,12 +27,14 @@ interface Session {
   jobs: Map<number, Job>;
 }
 
-function nodeRequests({ selections }: EptPlan): NodeRequest[] {
-  return selections.flatMap(({ ept: { metadata, hierarchy }, nodes }) =>
+function nodeRequests({ selections, quad }: EptPlan): NodeRequest[] {
+  return selections.flatMap(({ ept: { metadata, hierarchy }, nodes, exclude }) =>
     nodes.map(({ key }) => ({
       url: `${hierarchy.baseUrl}ept-data/${key}.laz`,
       scale: metadata.scale,
       offset: metadata.offset,
+      ...(quad?.length && { include: quad }),
+      ...(exclude?.length && { exclude }),
     })),
   );
 }

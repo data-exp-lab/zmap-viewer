@@ -63,6 +63,7 @@ function project(name: string, year: number | null, west: number) {
 const west = project('IL_West_D22', 2022, 0);
 const east = project('IL_East_D22', 2022, SIZE);
 const old = project('IL_Old_2015', 2015, 0);
+const newer = project('IL_East_2024', 2024, SIZE);
 const PROJECTS = [west.entry, east.entry, old.entry];
 
 // 1-0-0-0 is in the south-west quadrant and 1-1-1-0 in the north-east one.
@@ -76,7 +77,7 @@ function fakeCache() {
     const [name, ...path] = new URL(url).pathname.slice(1).split('/');
     if (path[0] === 'ept.json') {
       return Response.json({
-        bounds: [west, east, old].find((p) => p.entry.name === name)!.cube,
+        bounds: [west, east, old, newer].find((p) => p.entry.name === name)!.cube,
         boundsConforming: west.cube,
         span: 128,
         points: 1,
@@ -121,6 +122,24 @@ describe('project choice', () => {
     const projects = [old.entry, undated];
     expect(await names(view(100, 100, 200, 200), projects)).toEqual(['IL_Old_2015']);
     expect(await names(view(1100, 100, 1200, 200), projects)).toEqual(['IL_East_D22']);
+  });
+
+  it('takes the newest project at each place in the view', async () => {
+    const projects = [old.entry, newer.entry];
+    expect(await names(view(900, 100, 1100, 200), projects)).toEqual(['IL_Old_2015', 'IL_East_2024']);
+    expect(await names(view(100, 100, 200, 200), projects)).toEqual(['IL_Old_2015']);
+    // Where a newer project covers the whole view, the older one is left out.
+    expect(await names(view(100, 100, 200, 200), [old.entry, west.entry])).toEqual(['IL_West_D22']);
+  });
+
+  it('leaves the area of newer chosen projects to them', async () => {
+    const result = await plan(view(900, 100, 1100, 200), {}, { projects: [old.entry, newer.entry] });
+    const [older, newest] = result.selections;
+    expect(newest.exclude).toEqual([]);
+    expect(older.exclude).toHaveLength(1);
+    const xs = older.exclude[0][0].map((p) => p[0]);
+    expect(Math.min(...xs)).toBeCloseTo(X + SIZE, 3);
+    expect(Math.max(...xs)).toBeCloseTo(X + 2 * SIZE, 3);
   });
 
   it('plans nothing, without requests, outside every project', async () => {

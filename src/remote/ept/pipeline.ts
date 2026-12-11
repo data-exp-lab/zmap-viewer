@@ -5,15 +5,28 @@ import type { Vec3 } from '../../scene/layers';
 import type { PointCloudData } from '../../scene/pointCloud';
 import type { Progress, RemoteFetch } from '../types';
 import { decodeLaz, type DecodeOptions } from './decode';
+import { contains } from './geometry';
+import type { Ring } from './index';
 
 export const NODE_CONCURRENCY = 6;
 
 const METERS_PER_FOOT = 0.3048;
 
-export interface NodeRequest {
+/** Where to keep points, EPSG:3857: inside `include`, if given, and outside every polygon of `exclude`. */
+export interface PointClip {
+  include?: Ring;
+  exclude?: Ring[][];
+}
+
+export interface NodeRequest extends PointClip {
   url: string;
   scale: Vec3;
   offset: Vec3;
+}
+
+function keeps({ include, exclude = [] }: PointClip, point: number[]): boolean {
+  if (include && !contains([include], point)) return false;
+  return !exclude.some((polygon) => contains(polygon, point));
 }
 
 export interface PipelineContext {
@@ -25,13 +38,19 @@ export interface PipelineContext {
 
 export type NodePoints = Pick<PointCloudData, 'positions' | 'elevations'>;
 
-/** One node's points; those that cannot be transformed are dropped. */
+/** One node's points; those outside `clip` or that cannot be transformed are dropped. */
 export function processNode(
   data: ArrayBuffer,
   options: DecodeOptions,
   { lazPerf, transform, origin }: PipelineContext,
+  clip: PointClip = {},
 ): NodePoints {
   const { x, y, z } = decodeLaz(lazPerf, data, options);
+  if (clip.include || clip.exclude?.length) {
+    for (let i = 0; i < x.length; i++) {
+      if (!keeps(clip, [x[i], y[i]])) x[i] = NaN;
+    }
+  }
   transform.toSceneBatch(x, y);
 
   const positions = new Float32Array(3 * x.length);
@@ -89,14 +108,14 @@ export async function loadNodes(
   const report = () => onProgress({ loaded: done, total: nodes.length, unit: 'tiles', points });
 
   async function load(index: number): Promise<void> {
-    const { url, scale, offset } = nodes[index];
+    const { url, scale, offset, include, exclude } = nodes[index];
     const response = await context.fetch(url, { signal: either });
     if (!response.ok) throw new Error(`Failed to load ${url}: HTTP ${response.status}`);
     const data = await response.arrayBuffer();
     either.throwIfAborted();
     nodeBytes[index] = data.byteLength;
     try {
-      parts[index] = processNode(data, { scale, offset, groundOnly }, context);
+      parts[index] = processNode(data, { scale, offset, groundOnly }, context, { include, exclude });
     } catch (err) {
       // wasm failures are not always Error instances.
       throw new Error(`Failed to decode ${url}: ${err instanceof Error ? err.message : String(err)}`);

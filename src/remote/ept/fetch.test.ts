@@ -130,6 +130,29 @@ describe('fetchEptPoints', () => {
     await expect(result).rejects.toThrow('boom');
   });
 
+  it('keeps only the points inside the view and outside newer projects', async () => {
+    const { fetcher } = fakeWorkers(async () => lazResponse());
+    // The fixture's x runs from 1.23 to 48.73 past -9,815,000 in 20 columns; y from -45.67 to -12.42 past 4,870,000.
+    const [x0, y0] = [-9_815_000, 4_870_000];
+    const left = [
+      [x0, y0 - 50],
+      [x0 + 25, y0 - 50],
+      [x0 + 25, y0],
+      [x0, y0],
+    ];
+    const all = (await fetcher(plan(1), { transform, origin }, signal, () => {})).elevations.length;
+    const inView = await fetcher({ ...plan(1), quad: left } as EptPlan, { transform, origin }, signal, () => {});
+    expect(inView.elevations.length).toBe(all / 2);
+
+    const covered = plan(1);
+    covered.selections[0].exclude = [[left]];
+    const outside = await fetcher(covered, { transform, origin }, signal, () => {});
+    expect(outside.elevations.length).toBe(all / 2);
+    const xs = Array.from({ length: outside.elevations.length }, (_, i) => outside.positions[3 * i]);
+    const [leftEdge] = transform.toScene(x0 + 25, y0 - 30);
+    expect(Math.min(...xs)).toBeGreaterThan(leftEdge);
+  });
+
   it('needs no worker for an empty plan', async () => {
     const { fetcher, workers } = fakeWorkers(async () => lazResponse());
     const data = await fetcher(plan(0), { transform, origin }, signal, () => {});
