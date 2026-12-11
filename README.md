@@ -28,8 +28,7 @@ Every dataset directory has a `layout.json` that says which grid files it has, w
   "surfaces": [
     { "id": "layer_1_top", "label": "Layer 1 top", "file": "layer_1_top", "color": "#4e79a7" }
   ],
-  "prjPath": "projection/synthetic_tm.prj",
-  "crsName": "Synthetic_Transverse_Mercator"
+  "prjPath": "projection/synthetic_tm.prj"
 }
 ```
 
