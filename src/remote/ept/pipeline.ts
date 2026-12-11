@@ -63,6 +63,12 @@ export function concatPoints(parts: readonly NodePoints[], origin: Vec3): PointC
   return { positions, origin: [...origin], elevations };
 }
 
+export interface LoadedNodes {
+  data: PointCloudData;
+  /** Compressed size of each node, in the order of `nodes`. */
+  nodeBytes: number[];
+}
+
 /** Points come out in the order of `nodes`. The first failure aborts the other requests. */
 export async function loadNodes(
   nodes: readonly NodeRequest[],
@@ -71,11 +77,12 @@ export async function loadNodes(
   signal: AbortSignal,
   onProgress: (p: Progress) => void,
   concurrency = NODE_CONCURRENCY,
-): Promise<PointCloudData> {
+): Promise<LoadedNodes> {
   signal.throwIfAborted();
   const failed = new AbortController();
   const either = AbortSignal.any([signal, failed.signal]);
   const parts = new Array<NodePoints>(nodes.length);
+  const nodeBytes = new Array<number>(nodes.length).fill(0);
   let next = 0;
   let done = 0;
   let points = 0;
@@ -87,6 +94,7 @@ export async function loadNodes(
     if (!response.ok) throw new Error(`Failed to load ${url}: HTTP ${response.status}`);
     const data = await response.arrayBuffer();
     either.throwIfAborted();
+    nodeBytes[index] = data.byteLength;
     try {
       parts[index] = processNode(data, { scale, offset, groundOnly }, context);
     } catch (err) {
@@ -112,5 +120,5 @@ export async function loadNodes(
     failed.abort();
     throw err;
   }
-  return concatPoints(parts, context.origin);
+  return { data: concatPoints(parts, context.origin), nodeBytes };
 }

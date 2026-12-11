@@ -69,7 +69,13 @@ describe('parseEptMetadata', () => {
       points: 5000,
       scale: [0.01, 0.01, 0.001],
       offset: [1512, 2512, 0],
+      pointBytes: 14,
     });
+  });
+
+  it('leaves out the point size when a dimension has none', () => {
+    const schema = eptJson.schema.map(({ name, scale, offset }) => ({ name, scale, offset }));
+    expect(parseEptMetadata({ ...eptJson, schema }).pointBytes).toBeUndefined();
   });
 
   it.each([

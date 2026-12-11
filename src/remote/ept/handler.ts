@@ -13,7 +13,7 @@ export type WorkerRequest =
 
 export type WorkerResponse =
   | { type: 'progress'; id: number; progress: Progress }
-  | { type: 'done'; id: number; data: PointCloudData }
+  | { type: 'done'; id: number; data: PointCloudData; nodeBytes: number[] }
   | { type: 'error'; id: number; message: string };
 
 export interface HandlerDependencies {
@@ -38,14 +38,14 @@ export function createHandler(deps: HandlerDependencies, post: Post): (request: 
     jobs.set(id, job);
     try {
       if (!context) throw new Error('The point cloud worker is not initialized');
-      const data = await loadNodes(
+      const { data, nodeBytes } = await loadNodes(
         nodes,
         groundOnly,
         { ...(await context), fetch: deps.fetch },
         job.signal,
         (progress) => post({ type: 'progress', id, progress }),
       );
-      if (!job.signal.aborted) post({ type: 'done', id, data }, [data.positions.buffer, data.elevations.buffer]);
+      if (!job.signal.aborted) post({ type: 'done', id, data, nodeBytes }, [data.positions.buffer, data.elevations.buffer]);
     } catch (err) {
       if (!job.signal.aborted) post({ type: 'error', id, message: err instanceof Error ? err.message : String(err) });
     } finally {

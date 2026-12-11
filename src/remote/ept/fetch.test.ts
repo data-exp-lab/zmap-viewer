@@ -24,7 +24,7 @@ function plan(count: number, groundOnly = false): EptPlan {
   const metadata = { scale: [0.01, 0.01, 0.01], offset: [-9_815_000, 4_870_000, 100] };
   const nodes = Array.from({ length: count }, (_, i) => ({ key: `5-${i}-0-0`, points: 400 }));
   return {
-    selections: [{ ept: { metadata, hierarchy: { baseUrl: BASE } }, nodes }],
+    selections: [{ project: { eptUrl: `${BASE}ept.json` }, ept: { metadata, hierarchy: { baseUrl: BASE } }, nodes }],
     groundOnly,
   } as unknown as EptPlan;
 }
@@ -49,7 +49,8 @@ function fakeWorkers(fetchFn: RemoteFetch) {
     workers.push(worker);
     return worker;
   };
-  return { fetcher: createEptFetcher(create), sent, workers };
+  const record = vi.fn<(eptUrl: string, bytes: number, points: number) => void>();
+  return { fetcher: createEptFetcher(create, record), sent, workers, record };
 }
 
 const signal = new AbortController().signal;
@@ -64,7 +65,7 @@ describe('fetchEptPoints', () => {
       active--;
       return lazResponse();
     });
-    const { fetcher, workers } = fakeWorkers(fetchFn);
+    const { fetcher, workers, record } = fakeWorkers(fetchFn);
     const progress: Progress[] = [];
     const data = await fetcher(plan(10, true), { transform, origin }, signal, (p) => progress.push(p));
 
@@ -75,6 +76,8 @@ describe('fetchEptPoints', () => {
     expect(fetchFn.mock.calls[0][0]).toBe(`${BASE}ept-data/5-0-0-0.laz`);
     expect(progress[0]).toEqual({ loaded: 0, total: 10, unit: 'tiles', points: 0 });
     expect(progress.at(-1)).toEqual({ loaded: 10, total: 10, unit: 'tiles', points: 1600 });
+    // Hierarchy counts, before the ground filter.
+    expect(record).toHaveBeenCalledWith(`${BASE}ept.json`, 10 * laz.byteLength, 4000);
 
     await fetcher(plan(1), { transform, origin }, signal, () => {});
     expect(workers).toHaveLength(1);

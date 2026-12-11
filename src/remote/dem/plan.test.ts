@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeSynthetic, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform } from '../../geo/crs';
+import { POINT_MEMORY_BYTES } from '../types';
 import type { Footprint } from '../../scene/footprint';
 import { DEM_EXTENT, DEM_SERVICE_URL, planDem, type Bbox, type DemSettings } from './plan';
 
@@ -39,7 +40,9 @@ describe('planDem', () => {
   it('converts the ground pixel size to 3857 units at the latitude', () => {
     const plan = planDem(footprint([X, Y, X + 4000, Y + 2000], 5), transformAt(60), settings);
     expect(plan.request).toMatchObject({ bbox: [X, Y, X + 4000, Y + 2000], width: 400, height: 200 });
-    expect(plan.estimate).toEqual({ points: 80_000, bytes: 320_000, requests: 1 });
+    expect(plan.estimate).toEqual({ points: 80_000, bytes: 320_000, memoryBytes: 80_000 * POINT_MEMORY_BYTES, requests: 1 });
+    expect(plan.budget).toBe(settings.budgetPixels);
+    expect(plan.contentText).toBe('400 × 200 DEM pixels at 5 m');
     expect(plan.summary).toBe('400 × 200 DEM pixels, 5 m on the ground');
   });
 

@@ -19,7 +19,7 @@ export interface RemoteRow {
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { statusLine } from '../remote/format';
+import { statusLines } from '../remote/format';
 import { formatFeet } from '../scene/colorMap';
 
 const props = defineProps<{ row: RemoteRow }>();
@@ -37,6 +37,8 @@ const busy = computed(
 );
 
 const confirmFetch = computed(() => props.row.state.status === 'over-budget' && props.row.state.planCurrent);
+
+const lines = computed(() => statusLines(props.row.state, { livePlanning: props.row.livePlanning }));
 
 function settingValue(key: string): unknown {
   return (props.row.state.settings as Record<string, unknown>)[key];
@@ -72,13 +74,12 @@ function changeNumber(key: string, event: Event): void {
         {{ confirmFetch ? 'Fetch anyway' : 'Fetch' }}
       </button>
     </div>
-    <p
-      class="status"
-      :class="{ error: row.state.status === 'error', warning: confirmFetch }"
-      role="status"
-    >
-      {{ statusLine(row.state, { livePlanning: row.livePlanning }) }}
-    </p>
+    <div role="status">
+      <p v-if="lines.current" class="status">{{ lines.current }}</p>
+      <p class="status" :class="{ error: row.state.status === 'error', warning: confirmFetch }">
+        {{ lines.next }}
+      </p>
+    </div>
     <p v-if="row.state.plan?.summary && (row.state.planCurrent || row.livePlanning)" class="note">{{ row.state.plan.summary }}</p>
 
     <details>

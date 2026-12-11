@@ -6,6 +6,7 @@ import type { Progress, RemoteContext } from '../types';
 import type { WorkerRequest, WorkerResponse } from './handler';
 import { concatPoints, type NodeRequest } from './pipeline';
 import type { EptPlan } from './plan';
+import { recordTransfer } from './sizes';
 
 export interface EptWorker {
   postMessage(request: WorkerRequest): void;
@@ -36,11 +37,25 @@ function nodeRequests({ selections }: EptPlan): NodeRequest[] {
   );
 }
 
+/** Reports the compressed bytes and hierarchy point count fetched from each project. */
+function recordSizes({ selections }: EptPlan, nodeBytes: readonly number[], record: typeof recordTransfer): void {
+  let i = 0;
+  for (const { project, nodes } of selections) {
+    let bytes = 0;
+    let points = 0;
+    for (const node of nodes) {
+      bytes += nodeBytes[i++] ?? 0;
+      points += node.points;
+    }
+    record(project.eptUrl, bytes, points);
+  }
+}
+
 /**
  * The returned function keeps one worker for as long as the transform and origin stay the same. It
- * replaces the worker after a failure.
+ * replaces the worker after a failure. Download sizes go to `record`.
  */
-export function createEptFetcher(createWorker: () => EptWorker) {
+export function createEptFetcher(createWorker: () => EptWorker, record: typeof recordTransfer = recordTransfer) {
   let session: Session | null = null;
   let lastId = 0;
 
@@ -95,7 +110,10 @@ export function createEptFetcher(createWorker: () => EptWorker) {
         settle(response) {
           jobs.delete(id);
           signal.removeEventListener('abort', onAbort);
-          if (response.type === 'done') resolve(response.data);
+          if (response.type === 'done') {
+            recordSizes(plan, response.nodeBytes, record);
+            resolve(response.data);
+          }
           else reject(new Error(response.message));
         },
       });

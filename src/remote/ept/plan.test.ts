@@ -4,7 +4,8 @@ import type { Footprint, Point2 } from '../../scene/footprint';
 import type { RemoteFetch } from '../types';
 import { EptCache, type Bounds3 } from './ept';
 import type { EptProject, Ring } from './index';
-import { DEFAULT_EPT_SETTINGS, planEpt, ringIntersectsPolygon, type EptSettings } from './plan';
+import { POINT_MEMORY_BYTES } from '../types';
+import { DEFAULT_EPT_SETTINGS, GROUND_ONLY_MEMORY_NOTE, planEpt, ringIntersectsPolygon, type EptSettings } from './plan';
 
 const X = -9_900_000;
 const Y = 4_800_000;
@@ -80,7 +81,12 @@ function fakeCache() {
         dataType: 'laszip',
         hierarchyType: 'json',
         srs: { horizontal: '3857' },
-        schema: [{ name: 'X' }, { name: 'Y' }, { name: 'Z' }],
+        schema: [
+          { name: 'X', size: 4 },
+          { name: 'Y', size: 4 },
+          { name: 'Z', size: 4 },
+          { name: 'Classification', size: 1 },
+        ],
       });
     }
     return Response.json(HIERARCHY[path[1].replace('.json', '')]);
@@ -165,6 +171,34 @@ describe('selection and estimate', () => {
   it('flags plans over the budget', async () => {
     expect((await plan(footprint, { finestSpacingM: 2.1, budgetPoints: 1110 })).overBudget).toBe(false);
     expect((await plan(footprint, { finestSpacingM: 2.1, budgetPoints: 1109 })).overBudget).toBe(true);
+  });
+
+  it('bounds the download by the uncompressed size until a ratio is measured', async () => {
+    const bound = await plan(footprint, { finestSpacingM: 2.1 });
+    expect(bound.estimate).toMatchObject({ bytes: 1110 * 13, bytesUpperBound: true, memoryBytes: 1110 * POINT_MEMORY_BYTES });
+    expect(bound.budget).toBe(DEFAULT_EPT_SETTINGS.budgetPoints);
+
+    const measured = await planEpt(
+      footprint,
+      { ...DEFAULT_EPT_SETTINGS, finestSpacingM: 2.1 },
+      transformAt(0),
+      { projects: PROJECTS, cache: fakeCache().cache, bytesPerPoint: (url) => (url === west.entry.eptUrl ? 2.5 : undefined) },
+      signal,
+    );
+    expect(measured.estimate.bytes).toBe(1110 * 2.5);
+    expect(measured.estimate.bytesUpperBound).toBe(false);
+  });
+
+  it('notes that ground-only memory is unknown before the fetch', async () => {
+    const { cache } = fakeCache();
+    await plan(footprint, {}, { cache });
+    const result = await plan(footprint, { finestSpacingM: 2.1, groundOnly: true }, { cache });
+    expect(result.estimate.note).toBe(GROUND_ONLY_MEMORY_NOTE);
+    expect(result.estimate.memoryBytes).toBe(1110 * POINT_MEMORY_BYTES);
+  });
+
+  it('describes the projects and spacing for the status line', async () => {
+    expect((await plan(footprint, { finestSpacingM: 2.1 })).contentText).toBe('IL_West_D22 (2022) at 2 m');
   });
 
   it('reports the subtree files it had to fetch', async () => {

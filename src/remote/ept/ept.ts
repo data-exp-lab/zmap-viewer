@@ -14,7 +14,7 @@ export interface EptJson {
   dataType: string;
   hierarchyType: string;
   srs: { horizontal?: string };
-  schema: { name: string; scale?: number; offset?: number }[];
+  schema: { name: string; size?: number; scale?: number; offset?: number }[];
 }
 
 export interface EptMetadata {
@@ -27,6 +27,8 @@ export interface EptMetadata {
   /** A raw X/Y/Z value times `scale` plus `offset` is the coordinate. */
   scale: Vec3;
   offset: Vec3;
+  /** Uncompressed bytes per point: the sum of the schema's dimension sizes, if all are given. */
+  pointBytes?: number;
 }
 
 export interface EptNode {
@@ -75,6 +77,11 @@ export function parseEptMetadata(value: unknown): EptMetadata {
     return { scale, offset };
   });
 
+  const sizes = schema.map((d) => d.size);
+  const pointBytes = sizes.every((v) => typeof v === 'number' && Number.isInteger(v) && v > 0)
+    ? (sizes as number[]).reduce((a, b) => a + b, 0)
+    : undefined;
+
   return {
     cube: bounds,
     boundsConforming,
@@ -82,6 +89,7 @@ export function parseEptMetadata(value: unknown): EptMetadata {
     points,
     scale: [axes[0].scale, axes[1].scale, axes[2].scale],
     offset: [axes[0].offset, axes[1].offset, axes[2].offset],
+    ...(pointBytes !== undefined && { pointBytes }),
   };
 }
 

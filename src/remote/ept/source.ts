@@ -1,7 +1,8 @@
 /** USGS 3DEP lidar point clouds as a remote layer. */
-import { formatCount } from '../format';
+import { formatCount, formatDownload, formatMemory } from '../format';
 import type { RemoteSource } from '../types';
 import { eptCache } from './ept';
+import { measuredBytesPerPoint } from './sizes';
 import { fetchEptPoints } from './fetch';
 import ilIndex from './il-index.json';
 import type { EptProject } from './index';
@@ -26,8 +27,16 @@ function estimateText({ selections, estimate }: EptPlan): string {
   if (selections.length === 0) return `Nothing to load (${estimate.note})`;
   const names = selections.map(({ project }) => `${project.name} (${project.year ?? 'year unknown'})`).join(', ');
   const tiles = estimate.requests!;
-  const line = `${names} · ${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'} · ~${formatCount(estimate.points)} pts`;
-  return estimate.note ? `${line} · ${estimate.note}` : line;
+  return [
+    names,
+    `${formatCount(tiles)} ${tiles === 1 ? 'tile' : 'tiles'}`,
+    `~${formatCount(estimate.points)} pts`,
+    formatDownload(estimate),
+    estimate.memoryBytes !== undefined && formatMemory(estimate.memoryBytes),
+    estimate.note,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function createEptSource(
@@ -89,6 +98,6 @@ export function createEptSource(
 }
 
 export const eptSource = createEptSource(
-  { projects: ilIndex as unknown as EptProject[], cache: eptCache },
+  { projects: ilIndex as unknown as EptProject[], cache: eptCache, bytesPerPoint: measuredBytesPerPoint },
   fetchEptPoints,
 );

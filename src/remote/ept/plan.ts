@@ -2,7 +2,7 @@
 import proj4 from 'proj4';
 import type { SceneTransform } from '../../geo/crs';
 import type { Footprint, Point2 } from '../../scene/footprint';
-import type { RemotePlan } from '../types';
+import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
 import { nodeBounds, nodeSpacing, type EptCache, type EptDataset, type EptNode } from './ept';
 import type { EptProject, Ring } from './index';
 
@@ -46,6 +46,32 @@ export interface EptPlan extends RemotePlan {
 export interface EptPlanSources {
   projects: readonly EptProject[];
   cache: Pick<EptCache, 'open'>;
+  /** Compressed bytes per point measured in earlier fetches, by `ept.json` URL. */
+  bytesPerPoint?: (eptUrl: string) => number | undefined;
+}
+
+export const GROUND_ONLY_MEMORY_NOTE = 'memory lower after filtering; amount unknown until fetched';
+
+/**
+ * Download size: measured compressed bytes per point where known, otherwise the uncompressed size,
+ * which makes the total an upper bound. Undefined when neither is known for some project.
+ */
+function downloadBytes(
+  selections: readonly EptSelection[],
+  bytesPerPoint: EptPlanSources['bytesPerPoint'],
+): { bytes: number; bytesUpperBound: boolean } | undefined {
+  let bytes = 0;
+  let bytesUpperBound = false;
+  for (const { project, ept, nodes } of selections) {
+    const points = nodes.reduce((sum, n) => sum + n.points, 0);
+    const measured = bytesPerPoint?.(project.eptUrl);
+    if (measured !== undefined) bytes += points * measured;
+    else if (ept.metadata.pointBytes !== undefined) {
+      bytes += points * ept.metadata.pointBytes;
+      bytesUpperBound = true;
+    } else return undefined;
+  }
+  return { bytes, bytesUpperBound };
 }
 
 function segmentsCross(a: number[], b: number[], c: number[], d: number[]): boolean {
@@ -135,7 +161,7 @@ export async function planEpt(
   footprint: Footprint,
   settings: EptSettings,
   transform: Pick<SceneTransform, 'fromScene' | 'sceneToLonLat'>,
-  { projects, cache }: EptPlanSources,
+  { projects, cache, bytesPerPoint }: EptPlanSources,
   signal: AbortSignal,
 ): Promise<EptPlan> {
   if (footprint.tooFar) return emptyPlan([], settings, 'zoom in');
@@ -175,14 +201,24 @@ export async function planEpt(
   const points = nodes.reduce((sum, n) => sum + n.points, 0);
   const names = chosen.map((p) => `${p.name} (${p.year ?? 'year unknown'})`).join(', ');
 
+  const notes = [
+    ...(subtreeRequests > 0 ? [`${subtreeRequests} hierarchy subtree file(s) fetched while planning`] : []),
+    ...(settings.groundOnly && points > 0 ? [GROUND_ONLY_MEMORY_NOTE] : []),
+  ];
+  const spacings = selections.map((s) => `${s.project.name} (${s.project.year ?? 'year unknown'}) at ${Number(s.spacingM.toPrecision(2))} m`);
+
   return {
     estimate: {
       points,
+      ...downloadBytes(selections, bytesPerPoint),
+      memoryBytes: points * POINT_MEMORY_BYTES,
       requests: nodes.length,
-      ...(subtreeRequests > 0 && { note: `${subtreeRequests} hierarchy subtree file(s) fetched while planning` }),
+      ...(notes.length > 0 && { note: notes.join(' · ') }),
     },
     overBudget: points > settings.budgetPoints,
+    budget: settings.budgetPoints,
     summary: `${points.toLocaleString('en-US')} points from ${names}`,
+    contentText: spacings.join(', '),
     selections,
     quad,
     groundOnly: settings.groundOnly,

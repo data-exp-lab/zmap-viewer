@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Footprint } from '../scene/footprint';
 import type { PointCloudData } from '../scene/pointCloud';
 import { coerceSetting, RemoteLayerController, type RemoteView } from './controller';
-import type { Progress, RemotePlan, RemoteSource, SettingField } from './types';
+import { POINT_MEMORY_BYTES, type Progress, type RemotePlan, type RemoteSource, type SettingField } from './types';
 
 interface Settings {
   spacing: number;
@@ -46,7 +46,12 @@ class FakeSource implements RemoteSource<Settings> {
   readonly fetches: (Deferred<PointCloudData> & { onProgress: (p: Progress) => void })[] = [];
 
   planResult(): RemotePlan {
-    return { estimate: { points: 5 }, overBudget: this.overBudget, summary: `plan ${this.planSettings.length}` };
+    return {
+      estimate: { points: 5 },
+      overBudget: this.overBudget,
+      summary: `plan ${this.planSettings.length}`,
+      contentText: 'fake at 1 m',
+    };
   }
 
   plan(_fp: Footprint, settings: Settings, _ctx: unknown, signal: AbortSignal): Promise<RemotePlan> {
@@ -177,7 +182,7 @@ describe('fetch', () => {
     const { source, setData, controller, status, start, load } = setup();
     await load(3);
     expect(status()).toBe('loaded');
-    expect(controller.state.pointCount).toBe(3);
+    expect(controller.state.loaded).toEqual({ points: 3, memoryBytes: 3 * POINT_MEMORY_BYTES, description: 'fake at 1 m' });
 
     const { done } = await start();
     source.fetches[1].onProgress({ loaded: 1, total: 2 });
@@ -186,7 +191,7 @@ describe('fetch', () => {
     source.fetches[1].resolve(cloud(7));
     await done;
     expect(setData.mock.calls.map(([d]) => d.elevations.length)).toEqual([3, 7]);
-    expect(controller.state.pointCount).toBe(7);
+    expect(controller.state.loaded?.points).toBe(7);
     expect(controller.state.progress).toBeNull();
   });
 
@@ -204,7 +209,7 @@ describe('fetch', () => {
     source.fetches[1].resolve(cloud(2));
     await second.done;
     expect(setData).toHaveBeenCalledTimes(1);
-    expect(controller.state.pointCount).toBe(2);
+    expect(controller.state.loaded?.points).toBe(2);
   });
 
   it('does not set an error when cancelled', async () => {
@@ -269,7 +274,7 @@ describe('fetch', () => {
     await done;
     expect(status()).toBe('error');
     expect(controller.state.error).toBe('HTTP 500');
-    expect(controller.state.pointCount).toBe(3);
+    expect(controller.state.loaded?.points).toBe(3);
     expect(setData).toHaveBeenCalledTimes(1);
   });
 
@@ -290,7 +295,7 @@ describe('fetch', () => {
     await debounce();
     expect(source.plans).toHaveLength(3);
     expect(status()).toBe('ready');
-    expect(controller.state.pointCount).toBe(4);
+    expect(controller.state.loaded?.points).toBe(4);
   });
 
   it('reports a view that is not ready', async () => {

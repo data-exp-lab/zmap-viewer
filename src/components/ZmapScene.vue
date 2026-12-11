@@ -119,7 +119,7 @@ function createRemoteLayers(): void {
       plan: null,
       planCurrent: false,
       progress: null,
-      pointCount: null,
+      loaded: null,
       error: null,
     },
   }));

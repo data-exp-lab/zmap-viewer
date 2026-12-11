@@ -1,10 +1,26 @@
 import type { Footprint } from '../scene/footprint';
 import type { PointCloudData } from '../scene/pointCloud';
-import type { Progress, RemoteContext, RemotePlan, RemoteSource, SettingField, SettingValue } from './types';
+import {
+  POINT_MEMORY_BYTES,
+  type Progress,
+  type RemoteContext,
+  type RemotePlan,
+  type RemoteSource,
+  type SettingField,
+  type SettingValue,
+} from './types';
 
 export const REPLAN_DEBOUNCE_MS = 300;
 
 export type RemoteStatus = 'idle' | 'planning' | 'ready' | 'over-budget' | 'loading' | 'loaded' | 'error';
+
+/** What the layer shows, from the last successful fetch. */
+export interface LoadedSummary {
+  points: number;
+  memoryBytes: number;
+  /** The plan's `contentText`. */
+  description?: string;
+}
 
 export interface RemoteState<S> {
   status: RemoteStatus;
@@ -14,8 +30,8 @@ export interface RemoteState<S> {
   /** Whether `plan` was made for the current view and settings. */
   planCurrent: boolean;
   progress: Progress | null;
-  /** Points held by the layer, or null before the first successful fetch. */
-  pointCount: number | null;
+  /** Null before the first successful fetch. */
+  loaded: LoadedSummary | null;
   error: string | null;
 }
 
@@ -75,7 +91,7 @@ export class RemoteLayerController<S extends object> {
       plan: null,
       planCurrent: false,
       progress: null,
-      pointCount: null,
+      loaded: null,
       error: null,
     };
   }
@@ -153,7 +169,13 @@ export class RemoteLayerController<S extends object> {
       });
       if (job.signal.aborted) return;
       this.options.layer.setData(data);
-      this.update({ status: 'loaded', pointCount: data.elevations.length, progress: null });
+      const points = data.elevations.length;
+      const loaded: LoadedSummary = {
+        points,
+        memoryBytes: points * POINT_MEMORY_BYTES,
+        ...(plan.contentText && { description: plan.contentText }),
+      };
+      this.update({ status: 'loaded', loaded, progress: null });
     } catch (err) {
       if (!job.signal.aborted) this.update({ status: 'error', error: message(err), progress: null });
     } finally {
@@ -245,7 +267,7 @@ export class RemoteLayerController<S extends object> {
 
   private settledStatus(): RemoteStatus {
     if (this.planned) return this.planned.plan.overBudget ? 'over-budget' : 'ready';
-    return this.current.pointCount === null ? 'idle' : 'loaded';
+    return this.current.loaded === null ? 'idle' : 'loaded';
   }
 
   private update(patch: Partial<RemoteState<S>>): void {

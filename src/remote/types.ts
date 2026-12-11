@@ -44,13 +44,36 @@ export interface Progress {
   points?: number;
 }
 
+/**
+ * Memory one displayed point takes. `PointCloudLayer` keeps 12 B of positions, 4 B of elevations
+ * and 8 B of vertex cells; the vtk.js mapper adds 4 B of mapped RGBA colors on the CPU, and the
+ * GPU holds positions and colors again (16 B).
+ */
+export const POINT_MEMORY_BYTES = 44;
+
+export interface RemoteEstimate {
+  points: number;
+  /** Download size. */
+  bytes?: number;
+  /** `bytes` is an upper bound (uncompressed size) rather than an estimate. */
+  bytesUpperBound?: boolean;
+  /** Memory the points take once shown. */
+  memoryBytes?: number;
+  requests?: number;
+  note?: string;
+}
+
 export interface RemotePlan {
-  estimate: { points: number; bytes?: number; requests?: number; note?: string };
+  estimate: RemoteEstimate;
   /** Over the suggested budget: fetching then needs a confirmation. */
   overBudget: boolean;
+  /** The suggested budget, in points. */
+  budget?: number;
   summary: string;
   /** Replaces the status line's formatting of `estimate`. */
   estimateText?: string;
+  /** What the fetched data is, such as the project and spacing, for the status line once it is shown. */
+  contentText?: string;
   /** What a setting resolves to in this plan, by setting key. */
   settingNotes?: Record<string, string>;
 }

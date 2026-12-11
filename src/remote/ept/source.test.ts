@@ -38,7 +38,11 @@ const cache = new EptCache(async (url) =>
         dataType: 'laszip',
         hierarchyType: 'json',
         srs: { horizontal: '3857' },
-        schema: [{ name: 'X' }, { name: 'Y' }, { name: 'Z' }],
+        schema: [
+          { name: 'X', size: 4 },
+          { name: 'Y', size: 4 },
+          { name: 'Z', size: 4 },
+        ],
       })
     : Response.json({ '0-0-0-0': 1_800_000, '1-0-0-0': 1000 }),
 );
@@ -80,7 +84,8 @@ describe('eptSource', () => {
 
   it('describes the plan and what the finest spacing resolves to', async () => {
     const plan = await source.plan(view(0), DEFAULT_EPT_SETTINGS, ctx, signal);
-    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts');
+    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ≤21.6 MB download · ~79.2 MB in memory');
+    expect(plan.contentText).toBe('IL_Test_2021 (2021) at 4 m');
     // Spacing 8, 4, 2 m: the hierarchy ends at depth 1.
     expect(plan.settingNotes).toEqual({ finestSpacingM: 'depth 2 (2 m), this view depth 1 (4 m)' });
     expect(plan.summary).toBe('');
@@ -88,6 +93,12 @@ describe('eptSource', () => {
     const coarse = await source.plan(view(0), { ...DEFAULT_EPT_SETTINGS, finestSpacingM: 20 }, ctx, signal);
     expect(coarse.settingNotes).toEqual({ finestSpacingM: 'depth 0 (8 m)' });
     expect(coarse.estimateText).toContain('1 tile ·');
+  });
+
+  it('estimates the download from a measured ratio', async () => {
+    const measured = createEptSource({ projects: [project], cache, bytesPerPoint: () => 1.5 }, fetchPoints);
+    const plan = await measured.plan(view(0), DEFAULT_EPT_SETTINGS, ctx, signal);
+    expect(plan.estimateText).toBe('IL_Test_2021 (2021) · 2 tiles · ~1.8M pts · ~2.7 MB download · ~79.2 MB in memory');
   });
 
   it('says when the view is outside coverage', async () => {

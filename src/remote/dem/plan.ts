@@ -1,7 +1,7 @@
 /** Plans an `exportImage` request against the ISGS statewide lidar DEM for a view footprint. */
 import type { SceneTransform } from '../../geo/crs';
 import type { Footprint } from '../../scene/footprint';
-import type { RemotePlan } from '../types';
+import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
 
 export const DEM_SERVICE_URL =
   'https://data.isgs.illinois.edu/arcgis/rest/services/Elevation/IL_Statewide_Lidar_DEM_WGS/ImageServer';
@@ -108,10 +108,13 @@ export function planDem(
   const points = width * height;
   const groundPixel = pixel / mercatorPerGround;
 
+  const groundText = `${Number(groundPixel.toPrecision(3))} m`;
   return {
-    estimate: { points, bytes: BYTES_PER_PIXEL * points, requests: 1 },
+    estimate: { points, bytes: BYTES_PER_PIXEL * points, memoryBytes: points * POINT_MEMORY_BYTES, requests: 1 },
     overBudget: points > settings.budgetPixels,
-    summary: `${width} × ${height} DEM pixels, ${Number(groundPixel.toPrecision(3))} m on the ground`,
+    budget: settings.budgetPixels,
+    summary: `${width} × ${height} DEM pixels, ${groundText} on the ground`,
+    contentText: `${width} × ${height} DEM pixels at ${groundText}`,
     request: { url: exportImageUrl(bbox, width, height), bbox, width, height },
   };
 }
