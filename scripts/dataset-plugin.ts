@@ -25,12 +25,12 @@ export function datasetPlugin(): Plugin {
       base = config.base;
       outDir = resolve(config.root, config.build.outDir);
     },
-    configureServer(server) {
+    async configureServer(server) {
       const logger = server.config.logger;
       logger.info(`  dataset: ${dir}`);
       let layoutJson: string | undefined;
       if (existsSync(dir)) {
-        const { layout, skipped } = readLayout(dir);
+        const { layout, skipped } = await readLayout(dir);
         if (skipped.length) logger.warn(skippedWarning(dir, skipped));
         layoutJson = JSON.stringify(layout, null, 2) + '\n';
       } else {
@@ -54,12 +54,12 @@ export function datasetPlugin(): Plugin {
         createReadStream(file).pipe(res);
       });
     },
-    closeBundle() {
+    async closeBundle() {
       if (!existsSync(dir)) {
         this.warn(`no dataset at ${dir}; the build has no data (run \`npm run synth\`)`);
         return;
       }
-      const { layout, skipped } = readLayout(dir);
+      const { layout, skipped } = await readLayout(dir);
       if (skipped.length) this.warn(skippedWarning(dir, skipped));
       const dest = join(outDir, DATA_URL_DIR);
       mkdirSync(dest, { recursive: true });

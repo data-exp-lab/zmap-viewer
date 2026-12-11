@@ -30,11 +30,11 @@ function gridPath(dir: string, k: number): string {
 }
 
 describe('dataset layouts', () => {
-  it('synthetic: generic layer names, recorded in layout.json', () => {
+  it('synthetic: generic layer names, recorded in layout.json', async () => {
     expect(SURFACES.map((s) => s.file)).toEqual(SURFACES.map((_, k) => `layer_${k + 1}_top`));
     expect(SURFACES.map((s) => s.label)).toEqual(SURFACES.map((_, k) => `Layer ${k + 1} top`));
     expect(JSON.parse(readFileSync(join(src, LAYOUT_FILE), 'utf8'))).toEqual(SYNTHETIC_LAYOUT);
-    expect(readLayout(src)).toEqual({ layout: SYNTHETIC_LAYOUT, skipped: [] });
+    expect(await readLayout(src)).toEqual({ layout: SYNTHETIC_LAYOUT, skipped: [] });
   });
 });
 
@@ -46,51 +46,51 @@ describe('readLayout modes', () => {
   };
   const ids = SURFACES.map((s) => s.id);
 
-  it('with surfaces listed, loads exactly those', () => {
+  it('with surfaces listed, loads exactly those', async () => {
     const dir = copyDataset('subset');
     const listed = [SURFACES[5], SURFACES[1]];
     writeFileSync(join(dir, LAYOUT_FILE), JSON.stringify({ ...SYNTHETIC_LAYOUT, surfaces: listed }));
     writeFileSync(join(dir, 'grids', 'junk.txt'), 'not a grid');
-    const { layout, skipped } = readLayout(dir);
+    const { layout, skipped } = await readLayout(dir);
     expect(layout.surfaces).toEqual(listed);
     expect(skipped).toEqual([]);
   });
 
-  it('without surfaces, scans gridDir and reports files that do not parse', () => {
+  it('without surfaces, scans gridDir and reports files that do not parse', async () => {
     const dir = copyDataset('scan');
     writeFileSync(join(dir, LAYOUT_FILE), JSON.stringify({ gridDir: 'grids', prjPath: SYNTHETIC_LAYOUT.prjPath }));
     writeFileSync(join(dir, 'grids', 'junk.txt'), 'not a grid');
     writeFileSync(join(dir, 'grids', '.hidden'), 'x');
     mkdirSync(join(dir, 'grids', 'sub'));
-    const { layout, skipped } = readLayout(dir);
+    const { layout, skipped } = await readLayout(dir);
     expect(layout.surfaces.map((s) => s.id)).toEqual(ids);
     expect(layout.prjPath).toBe(SYNTHETIC_LAYOUT.prjPath);
     expect(skipped.map((s) => s.name)).toEqual(['junk.txt']);
   });
 
-  it('without layout.json, uses the single .prj and scans the directory itself', () => {
+  it('without layout.json, uses the single .prj and scans the directory itself', async () => {
     const dir = join(root, 'flat');
     mkdirSync(dir);
     for (const s of SURFACES) copyFileSync(join(src, 'grids', s.file), join(dir, s.file));
     copyFileSync(join(src, SYNTHETIC_LAYOUT.prjPath), join(dir, 'p.prj'));
-    const { layout, skipped } = readLayout(dir);
+    const { layout, skipped } = await readLayout(dir);
     expect([layout.gridDir, layout.prjPath]).toEqual(['.', 'p.prj']);
     expect(layout.surfaces.map((s) => s.file)).toEqual(SURFACES.map((s) => s.file));
     expect(skipped).toEqual([]);
   });
 
-  it('without layout.json, fails when there are no .prj files', () => {
+  it('without layout.json, fails when there are no .prj files', async () => {
     const dir = join(root, 'noprj');
     mkdirSync(dir);
-    expect(() => readLayout(dir)).toThrow(/no \.prj file.*layout\.json/);
+    await expect(readLayout(dir)).rejects.toThrow(/no \.prj file.*layout\.json/);
   });
 
-  it('without layout.json, fails naming the .prj files when there are several', () => {
+  it('without layout.json, fails naming the .prj files when there are several', async () => {
     const dir = join(root, 'twoprj');
     mkdirSync(dir);
     writeFileSync(join(dir, 'a.prj'), 'x');
     writeFileSync(join(dir, 'b.PRJ'), 'x');
-    expect(() => readLayout(dir)).toThrow(/a\.prj, b\.PRJ.*layout\.json/);
+    await expect(readLayout(dir)).rejects.toThrow(/a\.prj, b\.PRJ.*layout\.json/);
   });
 });
 
@@ -190,16 +190,16 @@ describe('z-order', () => {
     }
   });
 
-  it('names layout.json when it is not valid JSON', () => {
+  it('names layout.json when it is not valid JSON', async () => {
     const bad = mkdtempSync(join(root, 'badjson-'));
     writeFileSync(join(bad, LAYOUT_FILE), '{ "gridDir": "grids",\n}\n');
-    expect(() => readLayout(bad)).toThrow(/layout\.json is not valid JSON.*trailing comma/);
+    await expect(readLayout(bad)).rejects.toThrow(/layout\.json is not valid JSON.*trailing comma/);
   });
 
-  it('rejects a z-order that is not a number', () => {
+  it('rejects a z-order that is not a number', async () => {
     const surfaces = SURFACES.map((s, k) => (k === 0 ? { ...s, 'z-order': 'top' } : s));
     const bad = mkdtempSync(join(root, 'bad-'));
     writeFileSync(join(bad, LAYOUT_FILE), JSON.stringify({ ...SYNTHETIC_LAYOUT, surfaces }));
-    expect(() => readLayout(bad)).toThrow(/z-order must be a number/);
+    await expect(readLayout(bad)).rejects.toThrow(/z-order must be a number/);
   });
 });
