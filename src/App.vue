@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { defineAsyncComponent, ref } from 'vue';
 import ZmapScene from './components/ZmapScene.vue';
+import { parseJoinHash } from './share/transport';
 import {
   datasetFilesFromMap,
   droppedFetch,
@@ -10,6 +11,10 @@ import {
   type DataSource,
 } from './data/droppedFiles';
 import { resolveDatasetLayout } from './data/resolveDataset';
+
+/** A follower link opens the follower view, which loads no dataset. */
+const joinKey = parseJoinHash(location.hash);
+const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
@@ -63,7 +68,9 @@ function onPick(e: Event): void {
 </script>
 
 <template>
+  <FollowerView v-if="joinKey" :room-key="joinKey" />
   <main
+    v-else
     class="app"
     @dragenter.prevent="onDragEnter"
     @dragover.prevent
