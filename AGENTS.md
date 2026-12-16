@@ -8,7 +8,8 @@ A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vit
 
 - `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), the format-neutral grid (`grid.ts`), grid readers by format (`readers.ts`; ZMAP parsing in `zmap.ts`), fetching (`dataset.ts`).
 - `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), camera maths in the domain frame (`camera.ts`), and saved views and view links (`viewFile.ts`).
-- `src/analysis/`: operations on data: selections applied as masks over grid nodes and points (`select.ts`). See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
+- `src/analysis/`: operations on data: selections applied as masks over grid nodes and points (`select.ts`), contour lines (`contours.ts`).
+- `src/geo/`: coordinate systems (`crs.ts`), geo-registered rasters (`raster.ts`), GeoJSON in and out (`geojson.ts`). See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
 - `src/scene/`: vtk.js scene layers (`layers.ts`) and `engine.ts`, which draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`.
 - `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
 - `src/components/`: Vue UI only. `ZmapScene.vue` hosts the engine; `ViewerPanel.vue` and the controls read the document and the engine status and change the document only through the store. `FollowerView.vue` and `ShareControls.vue` are the sharing UI.

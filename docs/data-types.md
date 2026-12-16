@@ -1,7 +1,7 @@
 # More data types, selection and analysis: groundwork
 
 This note covers what is in place for adding geo-registered rasters (GeoTIFFs as height fields or as
-images), selection, and analysis, and how each is meant to be finished. Nothing here is visible yet.
+images), GeoJSON, selection, and analysis, and how each is meant to be finished. Nothing here is visible yet.
 
 ## What is in place
 
@@ -12,6 +12,8 @@ images), selection, and analysis, and how each is meant to be finished. Nothing 
 | Geo-registered raster | `src/geo/raster.ts` (`GeoRaster`, GDAL-style `GeoTransform`, `rasterToGrid`) | Types and maths only; nothing reads files into it |
 | Selection | `src/model/selection.ts` (`Selection`, `validateSelection`) | Not in the document, schema or UI |
 | Selection applied to data | `src/analysis/select.ts` (`gridMask`, `pointsMask`, `maskedStats`) | Not called yet |
+| Contours | `src/analysis/contours.ts` (`contourGrid`, `contourLevels`): vtk.js's marching squares, with cells that touch an empty node dropped and segments joined into lines | Not called yet |
+| GeoJSON in and out | `src/geo/geojson.ts`: `readGeoJson`/`parseGeoJson` (untrusted input, geometry only), `linesFeature`, `drapedPolylines`, `contoursToGeoJson`, `selectionToGeoJson`, `selectionFromGeoJson` | Not called by the UI |
 | Picking | `SceneEngine.pick(px, py)`: vtk.js's hardware selector finds the drawn surface triangle or point, then `lineTriangle` (`src/scene/pick.ts`) places the hit exactly | Not called by the UI |
 
 ## GeoTIFF as a height field
@@ -57,6 +59,24 @@ are now.
   over the scene and its vertices picked, or projected onto the flat plane at the top of the data
   when they miss every surface.
 - Showing it: an outline draped like the boundary lines (`drapeLines` takes the ring).
+
+## GeoJSON
+
+GeoJSON is WGS84 lon/lat, so the scene transform is its only CRS step.
+
+- Import: `parseGeoJson` keeps only geometry (properties are dropped, a third coordinate is
+  ignored) and rejects anything malformed, out of range, nested too deep, or over the vertex cap.
+  `projectLines` then `drapeLines` put its lines on a surface or the flat plane, exactly as the
+  state and county lines are, so they follow the surface as drawn. `selectionFromGeoJson` turns a
+  polygon (outer ring) or a point into a `Selection`. To expose it: a file picker, and a document
+  entry for each imported set's settings (visible, colour, width, drape target). The file's
+  contents are data and stay out of the document, so a saved view remembers the settings but not
+  the shapes. Add the input to `data-sources.yaml` then.
+- Export: draped lines (`drapedPolylines` → `linesFeature`), contours (`contourGrid` →
+  `contoursToGeoJson`, one feature per level with `elevation_ft` and `elevation_m`) and selections
+  (`selectionToGeoJson`; a box's edges are sampled, since they curve in lon/lat). A third
+  coordinate is metres from the dataset's vertical datum, not the WGS84 ellipsoid RFC 7946
+  assumes; each such feature says so in `z_unit` and `z_reference`.
 
 ## Analysis
 
