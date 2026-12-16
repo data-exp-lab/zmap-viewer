@@ -9,6 +9,7 @@ A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vit
 - `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), ZMAP parsing (`zmap.ts`), fetching (`dataset.ts`).
 - `src/scene/`: vtk.js scene layers (`layers.ts`).
 - `src/components/ZmapScene.vue`: the scene and its control panel.
+- `src/share/`: shared viewpoints: the synced state and camera maths (`viewState.ts`), primary and follower sessions over a `Transport` (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`), the Trystero transport, and camera motion. `FollowerView.vue` and `ShareControls.vue` are its UI.
 - `scripts/`: Node-side tooling run with `tsx`: the Vite dataset plugin, the synthetic dataset generator (`make-synthetic.ts`, `lib/synthetic.ts`) and `agent-queue.sh`.
 - `data-sources.yaml`: every data input and output. Update it when you add a data source.
 

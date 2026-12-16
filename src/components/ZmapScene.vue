@@ -28,6 +28,18 @@ import { FetchOutlineLayer, outlineToScene } from '../scene/fetchOutline';
 import { flatDrapeTarget } from '../scene/boundaries/drape';
 import BoundaryControls from './BoundaryControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
+import ShareControls from './ShareControls.vue';
+import { CameraMotion } from '../share/motion';
+import { ShareHost, type PeerView, type ViewSource } from '../share/session';
+import { joinHash, newRoomKey } from '../share/transport';
+import {
+  domainBox,
+  domainFrame,
+  fromDomainFrame,
+  toDomainFrame,
+  type CameraState,
+  type SceneParams,
+} from '../share/viewState';
 
 const props = defineProps<{ source?: DataSource }>();
 const emit = defineEmits<{ browse: [] }>();
@@ -83,11 +95,115 @@ let disposed = false;
 const remotes = new Map<string, { layer: PointCloudLayer; controller: RemoteLayerController<object> }>();
 const outlines = new Map<string, FetchOutlineLayer>();
 let remoteOrigin: Vec3 = [0, 0, 0];
-let interactionSubscription: { unsubscribe(): void } | null = null;
+let interactionSubscriptions: { unsubscribe(): void }[] = [];
+
+const shareLink = ref<string | null>(null);
+const sharePeers = ref<PeerView[]>([]);
+const shareActive = ref<ViewSource>('self');
+let shareHost: ShareHost | null = null;
+/** Bumped by each start or stop, so a start that finishes after a stop is dropped. */
+let shareGeneration = 0;
+const VIEW_CHANGED_INTERVAL_MS = 500;
+let lastViewChanged = 0;
 
 function render(): void {
   grw?.getRenderWindow().render();
 }
+
+function getWorldCamera(): CameraState {
+  const camera = grw!.getRenderer().getActiveCamera();
+  return {
+    position: camera.getPosition(),
+    focalPoint: camera.getFocalPoint(),
+    viewUp: camera.getViewUp(),
+    viewAngle: camera.getViewAngle(),
+    parallel: camera.getParallelProjection(),
+    parallelScale: camera.getParallelScale(),
+  };
+}
+
+function setWorldCamera(c: CameraState): void {
+  if (!grw) return;
+  const renderer = grw.getRenderer();
+  const camera = renderer.getActiveCamera();
+  camera.setPosition(...c.position);
+  camera.setFocalPoint(...c.focalPoint);
+  camera.setViewUp(...c.viewUp);
+  camera.setViewAngle(c.viewAngle);
+  camera.setParallelProjection(c.parallel);
+  camera.setParallelScale(c.parallelScale);
+  renderer.resetCameraClippingRange();
+  render();
+  // Remote-layer planning follows the view, but need not run on every frame of a move.
+  const now = performance.now();
+  if (now - lastViewChanged > VIEW_CHANGED_INTERVAL_MS) {
+    lastViewChanged = now;
+    viewChanged();
+  }
+}
+
+const motion = new CameraMotion({
+  get: getWorldCamera,
+  set: setWorldCamera,
+  onSettle: viewChanged,
+});
+
+const currentFrame = () => domainFrame(sceneBounds(1), verticalExaggeration.value);
+
+const sceneParams = computed<SceneParams | null>(() => {
+  if (status.value !== 'ready') return null;
+  return {
+    v: 1,
+    verticalExaggeration: verticalExaggeration.value,
+    colorMode: colorMode.value,
+    colormap: surfaceColormap.value,
+    zRange: [zRange.value[0], zRange.value[1]],
+    domainBox: domainBox(sceneBounds(1), verticalExaggeration.value),
+    surfaces: layerControls.map(({ id, label, color, visible, opacity }) => ({ id, label, color, visible, opacity })),
+  };
+});
+
+async function startSharing(): Promise<void> {
+  if (shareHost || !grw) return;
+  const generation = ++shareGeneration;
+  // Loaded on demand, so a viewer that never shares never contacts the signalling relays.
+  const { trysteroTransport } = await import('../share/trysteroTransport');
+  if (generation !== shareGeneration || disposed) return;
+  const key = newRoomKey();
+  shareHost = new ShareHost(trysteroTransport(key), {
+    camera: {
+      get: () => toDomainFrame(getWorldCamera(), currentFrame()),
+      jumpTo: (c) => motion.jumpTo(fromDomainFrame(c, currentFrame())),
+      track: (c) => motion.track(fromDomainFrame(c, currentFrame())),
+      stop: () => motion.stop(),
+    },
+    onPeers: (peers) => {
+      sharePeers.value = peers;
+    },
+    onActive: (active) => {
+      shareActive.value = active;
+    },
+  });
+  if (sceneParams.value) shareHost.setParams(sceneParams.value);
+  shareLink.value = `${location.origin}${location.pathname}${joinHash(key)}`;
+}
+
+function selectView(source: ViewSource): void {
+  shareHost?.select(source);
+}
+
+function stopSharing(): void {
+  shareGeneration++;
+  shareHost?.close();
+  shareHost = null;
+  shareLink.value = null;
+  sharePeers.value = [];
+  shareActive.value = 'self';
+}
+
+watch(sceneParams, (p) => {
+  if (p) shareHost?.setParams(p);
+});
 
 function sceneBounds(zScale: number): Bounds {
   const b: Bounds = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
@@ -448,6 +564,12 @@ watch(surfaceColormap, (name) => {
   render();
 });
 
+function onResetCamera(): void {
+  motion.stop();
+  shareHost?.userInteracted();
+  resetCamera(verticalExaggeration.value);
+}
+
 const allSurfacesVisible = computed(() => layerControls.length > 0 && layerControls.every((c) => c.visible));
 const someSurfacesVisible = computed(() => layerControls.some((c) => c.visible));
 
@@ -477,7 +599,13 @@ onMounted(() => {
   resizeObserver.observe(container.value);
   // The style, not the interactor, emits this after drag, wheel and pinch interactions.
   const style = grw.getInteractor().getInteractorStyle() as vtkInteractorStyle;
-  interactionSubscription = style.onEndInteractionEvent(viewChanged);
+  interactionSubscriptions = [
+    style.onEndInteractionEvent(viewChanged),
+    style.onStartInteractionEvent(() => {
+      motion.stop();
+      shareHost?.userInteracted();
+    }),
+  ];
 
   loadScene().catch((err: unknown) => {
     console.error(err);
@@ -490,8 +618,10 @@ onBeforeUnmount(() => {
   disposed = true;
   resizeObserver?.disconnect();
   resizeObserver = null;
-  interactionSubscription?.unsubscribe();
-  interactionSubscription = null;
+  for (const s of interactionSubscriptions) s.unsubscribe();
+  interactionSubscriptions = [];
+  stopSharing();
+  motion.stop();
   for (const { layer, controller } of remotes.values()) {
     controller.dispose();
     layer.dispose();
@@ -588,7 +718,7 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <button type="button" class="reset" @click="resetCamera(verticalExaggeration)">Reset camera</button>
+        <button type="button" class="reset" @click="onResetCamera">Reset camera</button>
 
         <BoundaryControls
           v-if="boundaryLayer && sceneTransform"
@@ -620,6 +750,15 @@ onBeforeUnmount(() => {
         </section>
       </template>
     </aside>
+    <ShareControls
+      v-if="status === 'ready'"
+      :link="shareLink"
+      :peers="sharePeers"
+      :active="shareActive"
+      @start="startSharing"
+      @stop="stopSharing"
+      @select="selectView"
+    />
     <div v-if="status === 'loading'" class="overlay">Loading surfaces…</div>
     <div v-else-if="status === 'missing'" class="overlay">
       Drop a dataset folder here, or

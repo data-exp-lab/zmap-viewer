@@ -55,8 +55,24 @@ inputs:
       downloaded by npm run boundaries (scripts/make-boundaries.ts); county and state lines for IL, IN, KY,
       MO, IA and WI are committed in src/scene/boundaries/il-boundaries.json
     status: public domain
+  - name: Nostr relays (Trystero signalling), for shared viewpoints
+    location: Trystero's default public Nostr relay list (wss://, see trystero's defaultRelayUrls)
+    owner: third-party relay operators
+    changes: list fixed by the installed trystero version
+    mode: >-
+      contacted from the browser only after the primary presses Share, or when a follower link is opened;
+      used to set up WebRTC connections, encrypted with the room secret from the link
+    status: public
 
 outputs:
+  - name: Shared viewpoint session
+    location: WebRTC data channels between the primary viewer and the people who open its share link
+    note: >-
+      sends the camera (relative to the domain center, never projected coordinates) and scene settings:
+      vertical exaggeration, coloring, colormap, the surface color range in feet, and each surface's label,
+      color, visibility and opacity. No grid data. With the restricted dataset, labels and the elevation range
+      reach whoever has the link. This holds for any dataset in the viewer, including one dropped into the
+      public GitHub Pages site: its grids stay in the browser, but sharing sends these settings to followers.
   - name: Production build
     location: dist/ (gitignored); dist/data/ holds a copy of the dataset's layout.json, projection and grids
     note: carries the input's restrictions when built with DATASET pointing at the restricted dataset

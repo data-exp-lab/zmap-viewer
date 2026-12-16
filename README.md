@@ -76,6 +76,20 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 Drag a dataset folder onto the viewer, or use "Browse…" / "Load folder…", to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the panel. Settings reset on each load.
 
+## Shared viewpoints
+
+Press **Share** (bottom right) to show a QR code and link. People who open it on a phone or another computer see a follower view: red, green and blue axes (east, north, up) at the domain center, a box for the domain's extent, and a panel listing the scene settings (vertical exaggeration, coloring and legend, each surface's color, visibility and opacity). They load no data. Each follower turns and zooms their own camera.
+
+Once followers have joined, a row of dots appears next to the Share button: **You** and one per follower (dimmed until they have moved). Click a dot to swing the camera to that follower's view and keep following it as they move. Moving the view yourself, or pressing Reset camera, stops following and keeps the current view as yours. Click **You** to go back to the view you had before. A new follower starts from the primary's view.
+
+Sync uses [Trystero](https://github.com/dmotz/trystero): peers find each other through public Nostr relays and then talk directly over WebRTC. The room id and an encryption secret are in the link's `#join=` fragment, which is not sent to the web server. Nothing is contacted until Share is pressed. Followers need a secure context (HTTPS). The GitHub Pages site is served over HTTPS, so share links from it work as they are. Locally:
+
+```bash
+npm run dev:share   # vite --host over HTTPS with a self-signed certificate; open the network URL on the primary
+```
+
+Peers that cannot reach each other directly (some guest or conference networks) will not connect: there is no TURN server. With the restricted dataset, `dev:share` also exposes `/data/` on the network. Sharing sends surface labels and the elevation range to whoever has the link, for any dataset in the viewer, including one dropped into the Pages site (see `data-sources.yaml`).
+
 ## Remote layers
 
 Remote layers are point clouds fetched from public services for the area in view, listed under "Remote layers" in the panel. Rows start hidden and need the dataset's `.prj`. The data is downloaded only when you press Fetch, which replaces the row's points. A fetch over the row's suggested budget needs a click on "Fetch anyway". While the DEM row is shown it estimates the size of a fetch for the current view as the camera moves; that estimate is arithmetic and makes no requests. The 3DEP row's estimate reads metadata from S3, so it is made only when you press "Check points in view" (or Fetch); after the view changes the row says the view has not been checked. Rows plan for the ground in view, cut to the area of the dataset's surfaces, at a resolution set by the size of a screen pixel on the ground: zoomed out, a fetch covers the whole dataset area coarsely. A view whose center does not see the ground, or that shows no part of the dataset area, plans nothing. Each row's status has two lines: "Showing:" describes the points loaded by the last fetch (count, memory, and what they are), and the second line says what Fetch would load (points, download size, memory) or why there is nothing to load. A 3DEP download size starts as an upper bound (≤, the uncompressed size) and becomes an estimate (~) once a fetch from that project has measured the compressed size; the measurement is kept in memory for the session.
