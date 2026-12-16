@@ -76,13 +76,13 @@ Press **Share** (bottom right) to show a QR code and link. People who open it on
 
 Once followers have joined, a row of dots appears next to the Share button: **You** and one per follower (dimmed until they have moved). Click a dot to swing the camera to that follower's view and keep following it as they move. Moving the view yourself, or pressing Reset camera, stops following and keeps the current view as yours. Click **You** to go back to the view you had before. A new follower starts from the primary's view.
 
-Sync uses [Trystero](https://github.com/dmotz/trystero): peers find each other through public Nostr relays and then talk directly over WebRTC. The room id and an encryption secret are in the link's `#join=` fragment, which is not sent to the web server. Nothing is contacted until Share is pressed. Followers need a secure context (HTTPS):
+Sync uses [Trystero](https://github.com/dmotz/trystero): peers find each other through public Nostr relays and then talk directly over WebRTC. The room id and an encryption secret are in the link's `#join=` fragment, which is not sent to the web server. Nothing is contacted until Share is pressed. Followers need a secure context (HTTPS). The GitHub Pages site is served over HTTPS, so share links from it work as they are. Locally:
 
 ```bash
 npm run dev:share   # vite --host over HTTPS with a self-signed certificate; open the network URL on the primary
 ```
 
-Peers that cannot reach each other directly (some guest or conference networks) will not connect: there is no TURN server. With the restricted dataset, `dev:share` also exposes `/data/` on the network, and surface labels reach whoever has the link (see `data-sources.yaml`).
+Peers that cannot reach each other directly (some guest or conference networks) will not connect: there is no TURN server. With the restricted dataset, `dev:share` also exposes `/data/` on the network. Sharing sends surface labels and the elevation range to whoever has the link, for any dataset in the viewer, including one dropped into the Pages site (see `data-sources.yaml`).
 
 ## Remote layers
 

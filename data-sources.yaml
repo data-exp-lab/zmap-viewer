@@ -71,7 +71,8 @@ outputs:
       sends the camera (relative to the domain center, never projected coordinates) and scene settings:
       vertical exaggeration, coloring, colormap, the surface color range in feet, and each surface's label,
       color, visibility and opacity. No grid data. With the restricted dataset, labels and the elevation range
-      reach whoever has the link.
+      reach whoever has the link. This holds for any dataset in the viewer, including one dropped into the
+      public GitHub Pages site: its grids stay in the browser, but sharing sends these settings to followers.
   - name: Production build
     location: dist/ (gitignored); dist/data/ holds a copy of the dataset's layout.json, projection and grids
     note: carries the input's restrictions when built with DATASET pointing at the restricted dataset
