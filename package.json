@@ -14,7 +14,8 @@
     "typecheck": "vue-tsc -b --noEmit",
     "synth": "tsx scripts/make-synthetic.ts",
     "3dep-index": "tsx scripts/make-3dep-index.ts",
-    "boundaries": "tsx scripts/make-boundaries.ts"
+    "boundaries": "tsx scripts/make-boundaries.ts",
+    "check-synthetic-build": "tsx scripts/check-synthetic-build.ts"
   },
   "dependencies": {
     "@kitware/vtk.js": "^38.2.17",

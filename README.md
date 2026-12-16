@@ -4,6 +4,8 @@
 
 CI runs typecheck, tests and a build (on synthetic data) for every push to `main` and every pull request.
 
+Every push to `main` also publishes the viewer to GitHub Pages (`.github/workflows/pages.yml`) at https://data-exp-lab.github.io/zmap-viewer/, with the synthetic dataset. The site is public. Anyone can load their own dataset into it by dropping a folder ([Loading a folder](#loading-a-folder)); the files stay in their browser.
+
 A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates.
 
 ## Setup
@@ -65,6 +67,10 @@ npm test                # vitest, synthetic data only
 
 DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
 ```
+
+### Publishing
+
+The Pages workflow is the only way the site is published. It builds with `--base` set to the site's path, then runs `npm run check-synthetic-build -- dist`, which fails unless `dist/data/` holds exactly the default synthetic dataset (it regenerates that dataset and compares the files). Never publish a `dist/` built on your own machine: it may contain the dataset `DATASET` pointed at. In the repository settings, Pages must use "GitHub Actions" as its source.
 
 ### Loading a folder
 

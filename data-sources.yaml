@@ -60,3 +60,8 @@ outputs:
   - name: Production build
     location: dist/ (gitignored); dist/data/ holds a copy of the dataset's layout.json, projection and grids
     note: carries the input's restrictions when built with DATASET pointing at the restricted dataset
+  - name: GitHub Pages site
+    location: https://data-exp-lab.github.io/zmap-viewer/, published by .github/workflows/pages.yml
+    note: >-
+      public; built in CI from the default synthetic dataset only, and checked with npm run check-synthetic-build
+      before upload. Datasets dropped into the page are read in the browser and not uploaded.
