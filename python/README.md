@@ -6,8 +6,11 @@ The [zmap-viewer](../README.md) scene as a Jupyter widget ([anywidget](https://a
 
 ```bash
 npm install && npm run build:widget     # builds src/zmap_viewer/static/ (not committed)
-uv pip install -e python                # or: pip install -e python
+cd python && uv sync                    # the package, JupyterLab and the test tools
+uv run jupyter lab
 ```
+
+JupyterLab must run from the same environment as anywidget: its front-end extension comes with the anywidget package. A JupyterLab from somewhere else (another uv tool, conda, the system) opens the notebook but fails to show the widget with "Exception opening new comm". To use your own JupyterLab instead, install this package into its environment (`pip install -e python`) and restart it.
 
 The widget bundle is built output, like `dist/`: it is never committed, and building a wheel fails without it.
 

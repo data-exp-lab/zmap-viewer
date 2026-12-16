@@ -8,6 +8,13 @@ dependencies = ["anywidget>=0.9", "jsonschema>=4", "numpy>=1.24"]
 
 [dependency-groups]
 dev = ["pytest>=8"]
+# JupyterLab in the project's environment, so `uv run jupyter lab` serves anywidget's front end.
+# Without it, uv falls back to a jupyter on PATH that usually lacks that extension, and opening the
+# widget fails with "Exception opening new comm".
+notebook = ["jupyterlab>=4"]
+
+[tool.uv]
+default-groups = ["dev", "notebook"]
 
 [build-system]
 requires = ["hatchling"]
