@@ -413,9 +413,6 @@ export class SceneEngine {
       layer.setVisible(s.visible);
       layer.setOpacity(s.opacity);
     }
-    if (d.colorMode) {
-      for (const layer of this.layers) layer.setElevationColoring(doc.scene.colorMode === 'elevation' ? this.elevationLut : null);
-    }
     if (d.colormap && this.elevationLut) applyColormap(this.elevationLut, doc.scene.colormap);
     for (const [id, r] of Object.entries(d.remote)) this.applyRemote(id, r, doc);
     if (d.colorMode || d.colormap || d.surfacesShareScale || d.surfaces.length || Object.keys(d.remote).length) {
@@ -599,6 +596,8 @@ export class SceneEngine {
       applyElevationRange(this.elevationLut, lo, hi > lo ? hi : lo + 1);
       this.update({ legend: { range: [lo, hi], gradient: cssGradient(this.elevationLut, lo, hi) } });
     }
+    const lut = doc.scene.colorMode === 'elevation' ? this.elevationLut : null;
+    for (const layer of this.layers) layer.setElevationColoring(lut);
     for (const [i, { id, layer }] of remoteLayers.entries()) {
       if (!layer) continue;
       const range = remoteRanges[i];
