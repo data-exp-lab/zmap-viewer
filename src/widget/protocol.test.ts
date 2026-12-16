@@ -1,26 +1,31 @@
 import { describe, expect, it, vi } from 'vitest';
 import { documentFor } from '../model/document';
 import { DocumentStore } from '../model/store';
-import { bindStore, KERNEL, PROTOCOL_VERSION, type ToKernel, type WidgetModel } from './protocol';
+import { bindStore, KERNEL, PROTOCOL_VERSION, type LayerAccess, type ToKernel, type WidgetModel } from './protocol';
+import { PART_BYTES, type LayerData } from './layers';
 
 function fakeModel() {
   const sent: ToKernel[] = [];
+  const sentBuffers: (ArrayBuffer[] | undefined)[] = [];
   let handler: ((msg: unknown, buffers: DataView[]) => void) | null = null;
   const model: WidgetModel = {
-    send: (m) => sent.push(m),
+    send: (m, _callbacks, buffers) => {
+      sent.push(m);
+      sentBuffers.push(buffers);
+    },
     on: (_e, h) => (handler = h),
     off: () => (handler = null),
   };
-  return { model, sent, receive: (msg: unknown, buffers: DataView[] = []) => handler?.(msg, buffers), attached: () => handler !== null };
+  return { model, sent, sentBuffers, receive: (msg: unknown, buffers: DataView[] = []) => handler?.(msg, buffers), attached: () => handler !== null };
 }
 
 const target = { surfaceIds: ['a', 'b'], remote: [{ id: 'dem', defaultSettings: { resolution: 1 } }] };
 
-function setup() {
+function setup(layers?: LayerAccess) {
   const store = new DocumentStore();
   const m = fakeModel();
   const onFiles = vi.fn();
-  const unbind = bindStore(store, m.model, { remote: target.remote, onFiles });
+  const unbind = bindStore(store, m.model, { remote: target.remote, onFiles, layers });
   const load = () => store.replace(documentFor(target).doc, 'load');
   return { store, ...m, onFiles, unbind, load };
 }
@@ -90,5 +95,69 @@ describe('bindStore', () => {
     expect(s.attached()).toBe(false);
     s.store.replace(documentFor(target).doc, KERNEL);
     expect(s.sent).toHaveLength(1);
+  });
+});
+
+describe('layers', () => {
+  const surface: LayerData = {
+    kind: 'surface',
+    id: 'a',
+    label: 'A',
+    color: '#112233',
+    grid: { nx: 2, ny: 2, xmin: 0, ymin: 0, dx: 1, dy: 1 },
+    values: Float32Array.of(1, 2, 3, NaN),
+  };
+  const access = (data: LayerData | null) => ({
+    get: (id: string) => (data && id === data.id ? data : null),
+    put: vi.fn<LayerAccess['put']>(),
+    remove: vi.fn<LayerAccess['remove']>(),
+  });
+
+  it('answers a request with the layer, tagged with the request and the view', () => {
+    const s = setup(access(surface));
+    s.receive({ type: 'get', request: 7, id: 'a' });
+    const reply = s.sent.at(-1) as Record<string, unknown>;
+    expect(reply).toMatchObject({ type: 'layer', request: 7, part: 0, parts: 1, kind: 'surface', id: 'a', grid: surface.grid });
+    expect(typeof reply.view).toBe('string');
+    expect(reply).not.toHaveProperty('values');
+    expect(Array.from(new Float32Array(s.sentBuffers.at(-1)![0]))).toEqual([1, 2, 3, NaN]);
+  });
+
+  it('says why when there is no such layer', () => {
+    const s = setup(access(null));
+    s.receive({ type: 'get', request: 3, id: 'dem' });
+    expect(s.sent.at(-1)).toMatchObject({ type: 'layer', request: 3, error: expect.stringContaining('dem') });
+  });
+
+  it('splits large layers into parts Python can join', () => {
+    const n = Math.ceil((2.5 * PART_BYTES) / 4);
+    const big: LayerData = { ...surface, grid: { ...surface.grid, nx: n, ny: 1 }, values: Float32Array.from({ length: n }, (_, i) => i) };
+    const s = setup(access(big));
+    s.receive({ type: 'get', request: 1, id: 'a' });
+    const parts = s.sent.slice(-3) as Record<string, unknown>[];
+    expect(parts.map((p) => [p.part, p.parts])).toEqual([[0, 3], [1, 3], [2, 3]]);
+    const joined = new Uint8Array(s.sentBuffers.slice(-3).flatMap((b) => [...new Uint8Array(b![0])]));
+    expect(new Float32Array(joined.buffer)).toEqual(big.values);
+  });
+
+  it('puts and removes surfaces, refusing bad ones', () => {
+    const a = access(null);
+    const s = setup(a);
+    s.load();
+    const values = Float32Array.of(1, 2, 3, NaN);
+    const grid = { nx: 2, ny: 2, xmin: 10, ymin: 20, dx: 5, dy: 5 };
+    s.receive({ type: 'putSurface', surface: { id: 'new', label: 'New', color: '#abcdef' }, grid }, [new DataView(values.buffer)]);
+    expect(a.put).toHaveBeenCalledTimes(1);
+    const put = a.put.mock.calls[0][0];
+    expect(put).toMatchObject({ id: 'new', zmin: 1, zmax: 3, nullCount: 1, grid: { nx: 2, ny: 2, xmax: 15, ymax: 25 } });
+
+    s.receive({ type: 'putSurface', surface: { id: '../x', label: 'X', color: '#abcdef' }, grid }, [new DataView(values.buffer)]);
+    s.receive({ type: 'putSurface', surface: { id: 'x', label: 'X', color: '#abcdef' }, grid }, [new DataView(new ArrayBuffer(8))]);
+    s.receive({ type: 'putSurface', surface: { id: 'x', label: 'X', color: '#abcdef' }, grid: { ...grid, nx: 1e5, ny: 1e5 } }, []);
+    expect(a.put).toHaveBeenCalledTimes(1);
+    expect(s.sent.filter((m) => m.type === 'error')).toHaveLength(3);
+
+    s.receive({ type: 'removeSurface', id: 'a' });
+    expect(a.remove).toHaveBeenCalledWith('a');
   });
 });

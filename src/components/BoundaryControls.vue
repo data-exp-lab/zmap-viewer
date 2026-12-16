@@ -67,7 +67,7 @@ const targetId = () => props.settings.drapeTarget ?? props.runtime.targets[0]?.i
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid var(--zv-rule);
   padding-top: 0.5rem;
 }
 
@@ -117,7 +117,7 @@ h2 {
 }
 
 .note.error {
-  color: #f88;
+  color: var(--zv-error);
   opacity: 1;
 }
 </style>

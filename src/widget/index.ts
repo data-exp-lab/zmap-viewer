@@ -6,8 +6,11 @@ import { DocumentStore } from '../model/store';
 import type { ViewerDocument } from '../model/document';
 import { demSource } from '../remote/dem/source';
 import type { RemoteSource } from '../remote/types';
-import type { EngineStatus } from '../scene/engine';
-import { bindStore, type WidgetModel } from './protocol';
+import type { Surface } from '../data/dataset';
+import type { EngineStatus, SceneEngine } from '../scene/engine';
+import { pointsData, surfaceData } from './layers';
+import { isThemeChoice, type ThemeChoice } from '../theme';
+import { bindStore, type LayerAccess, type WidgetModel } from './protocol';
 
 /**
  * The 3DEP layer decodes in a web worker loaded from a URL next to the module, which a notebook
@@ -16,7 +19,7 @@ import { bindStore, type WidgetModel } from './protocol';
 const SOURCES = [demSource] as RemoteSource<object>[];
 
 interface RenderContext {
-  model: WidgetModel & { get(name: 'height' | 'panel'): unknown };
+  model: WidgetModel & { get(name: 'height' | 'panel' | 'theme'): unknown };
   el: HTMLElement;
 }
 
@@ -33,6 +36,46 @@ function render({ model, el }: RenderContext): () => void {
   const loadError = shallowRef('');
   /** Each set of files (a reload, as after `add_grid`) mounts a new scene. */
   const generation = shallowRef(0);
+  const readTheme = (): ThemeChoice => {
+    const t = model.get('theme');
+    return isThemeChoice(t) ? t : 'auto';
+  };
+  const themeChoice = shallowRef(readTheme());
+  const onTheme = () => (themeChoice.value = readTheme());
+  // anywidget's model also emits trait changes, which WidgetModel leaves out.
+  const traits = model as unknown as { on(e: string, h: () => void): void; off(e: string, h: () => void): void };
+  traits.on('change:theme', onTheme);
+  let engine: SceneEngine | null = null;
+  /** Surfaces Python put or removed since the files came; each new scene gets them too. */
+  const overlay = new Map<string, Surface | null>();
+  const applyOverlay = (e: SceneEngine, id: string, s: Surface | null) => (s ? e.putSurface(s) : e.removeSurface(id));
+  const layers: LayerAccess = {
+    get(id) {
+      const found = engine?.layerData(id);
+      if (!found) return null;
+      return 'surface' in found
+        ? surfaceData(found.surface)
+        : pointsData(id, found.label, found.attribution, found.points);
+    },
+    put(s) {
+      overlay.set(s.id, s);
+      if (engine) applyOverlay(engine, s.id, s);
+    },
+    remove(id) {
+      overlay.set(id, null);
+      if (engine) applyOverlay(engine, id, null);
+    },
+  };
+  const onEngine = (e: SceneEngine) => {
+    engine = e;
+    for (const [id, s] of overlay) {
+      try {
+        applyOverlay(e, id, s);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+  };
   let lastStatus = '';
 
   const onStatus = (s: EngineStatus) => {
@@ -45,7 +88,9 @@ function render({ model, el }: RenderContext): () => void {
 
   const unbind = bindStore(store, model, {
     remote: SOURCES.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })),
+    layers,
     onFiles(files, view) {
+      overlay.clear();
       resolveDatasetLayout(datasetFilesFromMap(files, 'dataset'))
         .then(({ layout, skipped }) => {
           initialView.value = view;
@@ -73,8 +118,10 @@ function render({ model, el }: RenderContext): () => void {
           panel: model.get('panel') !== false,
           share: false,
           embedded: true,
+          themeChoice: themeChoice.value,
           sources: SOURCES,
           onStatus,
+          onEngine,
         });
       };
     },
@@ -82,6 +129,7 @@ function render({ model, el }: RenderContext): () => void {
   app.mount(root);
 
   return () => {
+    traits.off('change:theme', onTheme);
     unbind();
     app.unmount();
     root.remove();

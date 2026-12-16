@@ -227,11 +227,11 @@ p {
 }
 
 .status.error {
-  color: #f88;
+  color: var(--zv-error);
 }
 
 .status.warning {
-  color: #fc6;
+  color: var(--zv-warn);
 }
 
 .note {
@@ -263,7 +263,7 @@ summary {
 .legend-bar {
   width: 0.9rem;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--zv-rule);
 }
 
 .legend-labels {
@@ -277,8 +277,8 @@ summary {
   width: 0.7rem;
   height: 0.7rem;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #9cf;
+  border: 2px solid var(--zv-rule);
+  border-top-color: var(--zv-link);
   animation: spin 0.8s linear infinite;
 }
 

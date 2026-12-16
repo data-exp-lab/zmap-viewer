@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, shallowRef } from 'vue';
+import { defineAsyncComponent, ref, shallowRef, watch, watchEffect } from 'vue';
+import { useTheme } from './components/useTheme';
+import { isThemeChoice, type ThemeChoice } from './theme';
+import './theme.css';
 import ZmapScene from './components/ZmapScene.vue';
 import { hasViewHash, parseViewHash } from './model/viewFile';
 import type { ViewerDocument } from './model/document';
@@ -17,6 +20,13 @@ import { remoteSources } from './remote/sources';
 
 /** A follower link opens the follower view, which loads no dataset. */
 const joinKey = parseJoinHash(location.hash);
+
+const THEME_KEY = 'zmap-viewer:theme';
+const storedTheme = localStorage.getItem(THEME_KEY);
+const themeChoice = ref<ThemeChoice>(isThemeChoice(storedTheme) ? storedTheme : 'auto');
+watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
+const theme = useTheme(() => themeChoice.value);
+watchEffect(() => (document.documentElement.dataset.theme = theme.value));
 const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
 
 const source = ref<DataSource | undefined>(undefined);
@@ -89,7 +99,7 @@ function onPick(e: Event): void {
 </script>
 
 <template>
-  <FollowerView v-if="joinKey" :room-key="joinKey" />
+  <FollowerView v-if="joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
   <main
     v-else
     class="app"
@@ -104,6 +114,8 @@ function onPick(e: Event): void {
       :source="source"
       :initial-view="initialView"
       :sources="remoteSources"
+      v-model:theme-choice="themeChoice"
+      theme-control
       @browse="picker?.click()"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />

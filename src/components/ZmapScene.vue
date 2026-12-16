@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
 import type { RemoteSource } from '../remote/types';
 import { SceneEngine, type EngineStatus } from '../scene/engine';
+import type { ThemeChoice } from '../theme';
+import '../theme.css';
+import { useTheme } from './useTheme';
 import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
 import ShareControls from './ShareControls.vue';
@@ -25,10 +28,20 @@ const props = withDefaults(
     embedded?: boolean;
     /** Remote layers offered; each needs the dataset's coordinate system. */
     sources: RemoteSource<object>[];
+    /** Light or dark; "auto" follows the host page (a notebook's theme) and then the system. */
+    themeChoice?: ThemeChoice;
+    /** Offer the choice in the panel. */
+    themeControl?: boolean;
   }>(),
-  { panel: true, share: true, embedded: false },
+  { panel: true, share: true, embedded: false, themeChoice: 'auto', themeControl: false },
 );
-const emit = defineEmits<{ browse: []; status: [status: EngineStatus] }>();
+const emit = defineEmits<{
+  browse: [];
+  status: [status: EngineStatus];
+  engine: [engine: SceneEngine];
+  'update:themeChoice': [choice: ThemeChoice];
+}>();
+const theme = useTheme(() => props.themeChoice);
 
 /** Changes made from this panel. */
 const UI = 'ui';
@@ -156,6 +169,7 @@ onMounted(() => {
     fetch: props.source?.fetch,
     initialView: props.initialView,
     sources: props.sources,
+    theme: theme.value,
   });
   status.value = engine.status;
   engine.onStatus((s) => {
@@ -164,8 +178,11 @@ onMounted(() => {
     emit('status', s);
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
+  emit('engine', engine);
   void engine.load();
 });
+
+watch(theme, (t) => engine?.setTheme(t));
 
 onBeforeUnmount(() => {
   stopSharing();
@@ -176,7 +193,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="zmap-scene">
+  <div class="zmap-scene" :data-theme="theme">
     <div ref="container" class="viewport"></div>
     <ViewerPanel
       v-if="panel && phase === 'ready' && status"
@@ -187,6 +204,8 @@ onBeforeUnmount(() => {
       :view-message="viewMessage"
       :actions="actions"
       :embedded="embedded"
+      :theme-choice="themeControl ? themeChoice : null"
+      @update:theme-choice="emit('update:themeChoice', $event)"
     />
     <ShareControls
       v-if="share && phase === 'ready'"
@@ -225,11 +244,11 @@ onBeforeUnmount(() => {
   transform: translate(-50%, -50%);
   padding: 0.75rem 1.25rem;
   border-radius: 6px;
-  background: rgba(0, 0, 0, 0.6);
+  background: var(--zv-overlay-bg);
   pointer-events: none;
 }
 
 .overlay.error {
-  color: #f88;
+  color: var(--zv-error);
 }
 </style>

@@ -32,7 +32,7 @@ export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-function gridStats(grid: ZmapGrid): Pick<Surface, 'zmin' | 'zmax' | 'nullCount'> {
+export function gridStats(grid: ZmapGrid): Pick<Surface, 'zmin' | 'zmax' | 'nullCount'> {
   let zmin = Infinity;
   let zmax = -Infinity;
   let nullCount = 0;

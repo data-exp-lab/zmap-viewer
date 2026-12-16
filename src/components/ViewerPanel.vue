@@ -8,6 +8,7 @@ import { COLORMAPS, formatFeet } from '../scene/colorMap';
 import type { EngineStatus } from '../scene/engine';
 import BoundaryControls from './BoundaryControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
+import type { ThemeChoice } from '../theme';
 
 /** What the panel can ask for besides document changes. */
 export interface PanelActions {
@@ -32,7 +33,10 @@ const props = defineProps<{
   actions: PanelActions;
   /** Inside another app, such as a notebook: no folder loading and no view links to this page. */
   embedded?: boolean;
+  /** The theme choice to offer, or null for none. */
+  themeChoice?: ThemeChoice | null;
 }>();
+const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
 
 const panelOpen = ref(true);
 const viewPicker = ref<HTMLInputElement | null>(null);
@@ -214,6 +218,15 @@ async function copyLink(): Promise<void> {
 
       <button type="button" class="reset" @click="actions.resetCamera()">Reset camera</button>
 
+      <label v-if="themeChoice" class="field theme">
+        Theme
+        <select :value="themeChoice" @change="emit('update:themeChoice', ($event.target as HTMLSelectElement).value as ThemeChoice)">
+          <option value="auto">Same as system</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
+
       <div class="view-file">
         <button type="button" title="Download this view as a JSON file" @click="actions.saveView()">Save view</button>
         <button type="button" title="Open a saved view (JSON, up to 1 MB)" @click="viewPicker?.click()">Open view…</button>
@@ -264,7 +277,7 @@ async function copyLink(): Promise<void> {
   overflow-y: auto;
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
-  background: rgba(20, 20, 24, 0.85);
+  background: var(--zv-panel-bg);
   font-size: 0.85rem;
   display: flex;
   flex-direction: column;
@@ -286,7 +299,7 @@ async function copyLink(): Promise<void> {
 button.link {
   background: none;
   border: none;
-  color: #9cf;
+  color: var(--zv-link);
   cursor: pointer;
   padding: 0;
   font: inherit;
@@ -294,7 +307,7 @@ button.link {
 
 .datum-warning {
   margin: 0;
-  color: #fc6;
+  color: var(--zv-warn);
 }
 
 .layers {
@@ -336,14 +349,14 @@ button.link {
   width: 0.8rem;
   height: 0.8rem;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--zv-swatch-border);
 }
 
 .remote {
   display: flex;
   flex-direction: column;
   gap: 0.4rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid var(--zv-rule);
   padding-top: 0.5rem;
 }
 
@@ -376,7 +389,7 @@ button.link {
 }
 
 .coloring {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--zv-rule);
   border-radius: 4px;
   padding: 0.3rem 0.5rem;
   flex-direction: row;
@@ -396,7 +409,7 @@ button.link {
 .legend-bar {
   width: 0.9rem;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--zv-rule);
 }
 
 .legend-labels {
@@ -419,7 +432,7 @@ button.reset {
 .view-message {
   margin: 0;
   font-size: 0.8rem;
-  color: #fc6;
+  color: var(--zv-warn);
 }
 
 code {

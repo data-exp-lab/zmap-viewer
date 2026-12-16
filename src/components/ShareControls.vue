@@ -106,7 +106,7 @@ const initials = (name: string): string =>
   gap: 0.3rem;
   padding: 0.2rem;
   border-radius: 999px;
-  background: rgba(20, 20, 24, 0.7);
+  background: var(--zv-panel-bg);
 }
 .view {
   min-width: 1.7rem;
@@ -137,7 +137,7 @@ const initials = (name: string): string =>
   padding: 0.3rem 0.7rem;
   border-radius: 999px;
   border: none;
-  background: rgba(20, 20, 24, 0.7);
+  background: var(--zv-panel-bg);
   color: #ccc;
   font: inherit;
   cursor: pointer;
@@ -158,7 +158,7 @@ const initials = (name: string): string =>
   width: 15rem;
   padding: 0.7rem;
   border-radius: 6px;
-  background: rgba(20, 20, 24, 0.95);
+  background: var(--zv-panel-bg);
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -178,7 +178,7 @@ const initials = (name: string): string =>
   margin: 0;
 }
 .warn {
-  color: #fc6;
+  color: var(--zv-warn);
 }
 .actions {
   display: flex;

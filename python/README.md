@@ -37,8 +37,31 @@ Surfaces from arrays: values are elevations in feet (positive up; `positive="dow
 g = Grid("top", z, xmin=x0, ymin=y0, dx=dx, dy=dy, label="Top")      # z[row, col], row 0 at ymin
 g = Grid.from_coords("top", z, x=xs, y=ys)                           # evenly spaced 1-D coordinates
 v = ZmapViewer(grids=[g], crs=wkt)
-v.add_grid(Grid("base", z2, xmin=x0, ymin=y0, dx=dx, dy=dy))         # reloads, keeps the view
 ```
+
+### Layers out of the view and back in
+
+```python
+req = v.request_layer("layer_2_top")     # a surface -> Grid; a remote layer such as the DEM -> Points
+# next cell: the browser answers once the asking cell has finished
+g = req.result()
+
+from scipy.ndimage import uniform_filter
+v.put_grid(g.with_values(uniform_filter(g.values, 5)))                # replaces it in place, keeps its settings and the camera
+v.put_grid(g.with_values(g.values - 200, id="base", label="Base"))   # a new surface
+v.remove_surface("layer_8_top")
+
+dem = v.request_layer("isgs-statewide-dem")   # after fetching it in the panel
+# next cell
+pts = dem.result()                            # x, y in the scene CRS, z in feet, plus pts.attribution
+v.put_grid(pts.to_grid("dem_on_top", like=g)) # binned (mean per node) onto a surface's nodes
+```
+
+The kernel reads widget messages only between cells, so `result()` in the cell that asked raises; read it in the next cell, or pass `callback=`. Surfaces put from Python come back when the widget is shown again. Remote layers come back as the points the viewer last fetched: the DEM is reprojected from its own raster, so it is points, not a grid; `Points.to_grid` bins them.
+
+### Theme
+
+`ZmapViewer(..., theme="auto")` (the default) follows JupyterLab's or VS Code's light or dark theme, then the system's; `"light"` and `"dark"` fix it. `v.theme = "light"` changes it live.
 
 The widget leaves out the 3DEP lidar layer for now: it decodes in a web worker, which a widget loaded from a `blob:` URL cannot start. Sharing viewpoints is turned off in the widget.
 

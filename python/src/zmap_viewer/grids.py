@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import re
 from dataclasses import dataclass, field
 from typing import Literal
@@ -80,6 +81,25 @@ class Grid:
             y, values = y[::-1], values[::-1, :]
         return cls(id, values, xmin=x[0], ymin=y[0], dx=x[1] - x[0], dy=y[1] - y[0], origin="lower", **kwargs)
 
+    @property
+    def x(self) -> np.ndarray:
+        """Node x coordinates, along columns."""
+        return self.xmin + self.dx * np.arange(self.values.shape[1])
+
+    @property
+    def y(self) -> np.ndarray:
+        """Node y coordinates, along rows from row 0 (ymin with ``origin="lower"``)."""
+        y = self.ymin + self.dy * np.arange(self.values.shape[0])
+        return y if self.origin == "lower" else y[::-1]
+
+    def with_values(self, values: np.ndarray, **changes) -> "Grid":
+        """A copy on the same nodes with new values (same orientation and sign), and any field changed,
+        e.g. ``g.with_values(smoothed)`` to replace a surface, or ``g.with_values(z, id="smoothed")`` to add one."""
+        values = np.asarray(values, dtype=np.float64)
+        if values.shape != self.values.shape:
+            raise ValueError(f"grid {self.id!r}: new values have shape {values.shape}, the grid has {self.values.shape}")
+        return dataclasses.replace(self, values=values, **changes)
+
     def elevations(self) -> np.ndarray:
         """Elevations with row 0 at ymin."""
         z = self.values if self.origin == "lower" else self.values[::-1, :]
@@ -134,3 +154,62 @@ def grids_dataset(grids: list[Grid], crs: str) -> list[tuple[str, bytes]]:
     files = [("layout.json", json.dumps(layout, indent=2).encode()), ("projection.prj", wkt.encode())]
     files += [(f"grids/{g.id}.zmap", g.to_zmap().encode()) for g in grids]
     return files
+
+
+@dataclass
+class Points:
+    """A remote layer's points as the viewer last fetched them, in the scene's projected CRS.
+
+    ``x`` and ``y`` are in the CRS's linear unit and ``z`` is elevation in feet. ``attribution``
+    names the data's source, to cite with anything made from it.
+    """
+
+    id: str
+    label: str
+    attribution: str
+    x: np.ndarray
+    y: np.ndarray
+    z: np.ndarray
+
+    def __len__(self) -> int:
+        return len(self.z)
+
+    def to_grid(
+        self,
+        id: str,
+        *,
+        like: Grid | None = None,
+        dx: float | None = None,
+        dy: float | None = None,
+        **kwargs,
+    ) -> Grid:
+        """Bins the points onto a regular grid, each node the mean of the points nearest it; NaN where none fall.
+
+        Give ``like`` to use another grid's nodes (to compare with or replace a surface), or ``dx``
+        (and ``dy``, by default ``dx``) for a grid over the points' extent. Nodes finer than the
+        points' spacing are left empty, not interpolated.
+        """
+        if like is not None:
+            xmin, ymin, gdx, gdy = like.xmin, like.ymin, like.dx, like.dy
+            ny, nx = like.values.shape
+        else:
+            if dx is None:
+                raise ValueError("give like= or dx=")
+            gdx, gdy = float(dx), float(dy if dy is not None else dx)
+            if not (gdx > 0 and gdy > 0):
+                raise ValueError("dx and dy must be positive")
+            xmin, ymin = float(np.min(self.x)), float(np.min(self.y))
+            nx = int(np.floor((np.max(self.x) - xmin) / gdx)) + 1
+            ny = int(np.floor((np.max(self.y) - ymin) / gdy)) + 1
+            if nx * ny > 25_000_000:
+                raise ValueError(f"{nx} x {ny} nodes is too many: use a larger dx")
+        i = np.rint((self.x - xmin) / gdx).astype(np.int64)
+        j = np.rint((self.y - ymin) / gdy).astype(np.int64)
+        keep = (i >= 0) & (i < nx) & (j >= 0) & (j < ny) & np.isfinite(self.z)
+        flat = j[keep] * nx + i[keep]
+        total = np.bincount(flat, weights=self.z[keep], minlength=nx * ny)
+        count = np.bincount(flat, minlength=nx * ny)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            values = np.where(count > 0, total / count, np.nan).reshape(ny, nx)
+        kwargs.setdefault("label", f"{self.label} (gridded)")
+        return Grid(id, values, xmin=xmin, ymin=ymin, dx=gdx, dy=gdy, **kwargs)

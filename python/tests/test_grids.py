@@ -92,3 +92,13 @@ def test_dataset_files(crs_wkt):
         grids_dataset([a, a], crs_wkt)
     with pytest.raises(ValueError, match="WKT"):
         grids_dataset([a], "EPSG:3435")
+
+
+def test_coordinates_and_with_values():
+    g = Grid("g", sample()[::-1], xmin=10, ymin=20, dx=1, dy=2, origin="upper")
+    np.testing.assert_array_equal(g.x, [10, 11, 12, 13])
+    np.testing.assert_array_equal(g.y, [24, 22, 20])
+    h = g.with_values(g.values + 1, id="h")
+    assert (h.id, h.origin, h.xmin) == ("h", "upper", 10) and g.id == "g"
+    with pytest.raises(ValueError, match="shape"):
+        g.with_values(np.zeros((2, 2)))

@@ -13,7 +13,7 @@ import {
   type DomainFrame,
 } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
-import { DocumentError, documentFor, type ViewerDocument } from '../model/document';
+import { defaultSurfaceSettings, DocumentError, documentFor, type Change, type ViewerDocument } from '../model/document';
 import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
@@ -25,7 +25,8 @@ import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { CameraMotion } from './motion';
-import { PointCloudLayer } from './pointCloud';
+import { PointCloudLayer, type PointCloudData } from './pointCloud';
+import { BACKGROUNDS, type Theme } from '../theme';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
 export const ENGINE: Origin = 'engine';
@@ -75,10 +76,10 @@ export interface EngineOptions {
   initialView?: ViewerDocument;
   /** Remote layers offered; each needs the dataset's coordinate system. */
   sources: RemoteSource<object>[];
+  theme?: Theme;
 }
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
-const BACKGROUND: Vec3 = [0.12, 0.12, 0.14];
 const KINDS: BoundaryKind[] = ['state', 'county'];
 
 /**
@@ -98,6 +99,10 @@ export class SceneEngine {
   private subscriptions: { unsubscribe(): void }[] = [];
   private unsubscribeStore: () => void;
   private interactionListeners = new Set<() => void>();
+  /** Each remote layer's latest points, for {@link layerData}. */
+  private remoteData = new Map<string, PointCloudData>();
+  /** Surface changes asked for before the dataset loaded; null removes. */
+  private pendingSurfaces = new Map<string, Surface | null>();
   private statusListeners = new Set<(s: EngineStatus) => void>();
   private current: EngineStatus = {
     phase: 'loading',
@@ -136,7 +141,7 @@ export class SceneEngine {
     this.initialView = opts.initialView;
     this.sources = opts.sources;
 
-    this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUND, listenWindowResize: false });
+    this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUNDS[opts.theme ?? 'dark'], listenWindowResize: false });
     this.grw.setContainer(container);
     this.grw.resize();
     this.resizeObserver = new ResizeObserver(() => {
@@ -205,6 +210,11 @@ export class SceneEngine {
     this.store.replace(doc, origin);
   }
 
+  setTheme(theme: Theme): void {
+    this.grw.getRenderer().setBackground(...BACKGROUNDS[theme]);
+    this.render();
+  }
+
   /** The document with the camera as it is now. */
   snapshot(): ViewerDocument {
     this.recordCamera();
@@ -240,6 +250,93 @@ export class SceneEngine {
 
   cancelRemote(id: string): void {
     this.remotes.get(id)?.controller.cancel();
+  }
+
+  // Layers by id, for programs driving the viewer (the notebook widget)
+
+  /** A surface's grid, or a remote layer's latest points; null for an unknown id or a remote layer not fetched yet. */
+  layerData(id: string): { surface: Surface } | { points: PointCloudData; label: string; attribution: string } | null {
+    const surface = this.surfaceEntries.find((s) => s.id === id);
+    if (surface) return { surface };
+    const source = this.sources.find((s) => s.id === id);
+    const points = this.remoteData.get(id);
+    return source && points ? { points, label: source.label, attribution: source.attribution } : null;
+  }
+
+  /**
+   * Replaces the surface with the same id, or adds it on top. Its settings in the document are kept;
+   * a new one is shown. The camera stays where it is in the scene.
+   */
+  putSurface(entry: Surface): void {
+    if (this.sources.some((s) => s.id === entry.id)) throw new Error(`${entry.id} is a remote layer's id`);
+    if (!this.ready) {
+      this.pendingSurfaces.set(entry.id, entry);
+      return;
+    }
+    const layer = new SurfaceLayer(entry);
+    const at = this.surfaceEntries.findIndex((s) => s.id === entry.id);
+    if (at >= 0) {
+      this.removeActors(this.layers[at]);
+      this.layers[at].dispose();
+      this.layers[at] = layer;
+      this.surfaceEntries[at] = entry;
+    } else {
+      this.layers.push(layer);
+      this.surfaceEntries.push(entry);
+    }
+    for (const actor of layer.actors) this.grw.getRenderer().addActor(actor);
+    const doc = this.store.doc;
+    const settings = doc.surfaces[entry.id] ?? this.initialView?.surfaces[entry.id] ?? defaultSurfaceSettings();
+    layer.setZScale(doc.scene.verticalExaggeration);
+    layer.setVisible(settings.visible);
+    layer.setOpacity(settings.opacity);
+    layer.setElevationColoring(doc.scene.colorMode === 'elevation' ? this.elevationLut : null);
+    this.surfacesChanged();
+    if (!doc.surfaces[entry.id]) this.store.set(['surfaces', entry.id], settings, ENGINE);
+  }
+
+  /** Removes a surface; the last one cannot be removed. */
+  removeSurface(id: string): void {
+    if (!this.ready) {
+      this.pendingSurfaces.set(id, null);
+      return;
+    }
+    const at = this.surfaceEntries.findIndex((s) => s.id === id);
+    if (at < 0) return;
+    if (this.layers.length === 1) throw new Error('the last surface cannot be removed');
+    this.removeActors(this.layers[at]);
+    this.layers[at].dispose();
+    this.layers.splice(at, 1);
+    this.surfaceEntries.splice(at, 1);
+    this.surfacesChanged();
+    const doc = this.store.doc;
+    const { [id]: _removed, ...surfaces } = doc.surfaces;
+    const changes: Change[] = [{ path: ['surfaces'], value: surfaces }];
+    if (doc.boundaries.drapeTarget === id) changes.push({ path: ['boundaries', 'drapeTarget'], value: null });
+    this.store.apply(changes, ENGINE);
+  }
+
+  private removeActors(layer: SurfaceLayer): void {
+    for (const actor of layer.actors) this.grw.getRenderer().removeActor(actor);
+  }
+
+  /** After the set of surfaces or their data changed: ranges, legends, drape targets, extent. */
+  private surfacesChanged(): void {
+    const entries = this.surfaceEntries;
+    this.surfaceRange = [Math.min(...entries.map((e) => e.zmin)), Math.max(...entries.map((e) => e.zmax))];
+    this.update({
+      surfaces: entries.map(({ id, label, color }) => ({ id, label, color })),
+      extent: domainExtent(this.sceneBounds(1)),
+    });
+    this.colorScalesChanged();
+    if (this.current.boundaries) {
+      this.updateBoundaries({ targets: this.drapeTargets().map(({ id, label }) => ({ id, label })) });
+      if (this.current.boundaries.status === 'ready') this.boundaryLayer?.setDrapeTarget(this.drapeTarget(this.store.doc));
+    }
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
+    // The domain frame follows the surfaces' extent: record the unmoved camera in the new frame.
+    this.recordCamera();
   }
 
   /**
@@ -295,6 +392,7 @@ export class SceneEngine {
     this.grw.delete();
     this.statusListeners.clear();
     this.interactionListeners.clear();
+    this.remoteData.clear();
   }
 
   // Loading
@@ -331,6 +429,19 @@ export class SceneEngine {
       extent: domainExtent(this.sceneBounds(1)),
     });
     this.applyDiff(everything(this.store.doc), this.store.doc, LOAD);
+    for (const [id, entry] of this.pendingSurfaces) {
+      try {
+        if (entry) this.putSurface(entry);
+        else this.removeSurface(id);
+      } catch (err) {
+        console.error(err);
+      }
+    }
+    if (this.pendingSurfaces.size > 0) {
+      // Surfaces added since the view was saved are not missing from it.
+      this.update({ ignoredIds: this.current.ignoredIds.filter((id) => !this.surfaceEntries.some((s) => s.id === id)) });
+    }
+    this.pendingSurfaces.clear();
 
     await this.loadCrs(dataset);
     if (this.disposed) return;
@@ -374,6 +485,7 @@ export class SceneEngine {
         layer: {
           setData: (data) => {
             layer.setData(data);
+            this.remoteData.set(source.id, data);
             this.colorScalesChanged();
             this.remoteTopChanged();
             renderer.resetCameraClippingRange();
