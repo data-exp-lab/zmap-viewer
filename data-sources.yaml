@@ -79,6 +79,11 @@ outputs:
       the viewer document (schemas/viewer-document.schema.json), at most 1 MB: settings, the camera relative to
       the domain center, and surface ids. With the restricted dataset, the ids name its surfaces, so its views
       are restricted too.
+  - name: Pyodide (Python panel)
+    location: https://cdn.jsdelivr.net/pyodide/ (the version of the pyodide npm package)
+    note: >-
+      code, not data: the Python interpreter and packages (NumPy, and any a script imports such as SciPy), fetched
+      when the Python panel first opens. Scripts work on layers already in the page; nothing is sent anywhere.
   - name: Jupyter widget session
     location: the notebook kernel and the browser showing the widget's cell (python/)
     note: >-

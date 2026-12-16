@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
@@ -32,8 +32,15 @@ const props = withDefaults(
     themeChoice?: ThemeChoice;
     /** Offer the choice in the panel. */
     themeControl?: boolean;
+    /**
+     * The Python panel (PythonPanel.vue) to offer, passed in by the host so that hosts without it
+     * (the notebook widget) do not bundle it.
+     */
+    python?: Component | null;
+    /** The dataset's name, for a downloaded Python script. */
+    datasetName?: string;
   }>(),
-  { panel: true, share: true, embedded: false, themeChoice: 'auto', themeControl: false },
+  { panel: true, share: true, embedded: false, themeChoice: 'auto', themeControl: false, python: null, datasetName: 'dataset' },
 );
 const emit = defineEmits<{
   browse: [];
@@ -42,6 +49,9 @@ const emit = defineEmits<{
   'update:themeChoice': [choice: ThemeChoice];
 }>();
 const theme = useTheme(() => props.themeChoice);
+const pythonOpen = ref(false);
+/** Python acts on whichever engine is current, and stays loaded when the dataset changes. */
+const currentEngine = () => engine;
 
 /** Changes made from this panel. */
 const UI = 'ui';
@@ -205,7 +215,17 @@ onBeforeUnmount(() => {
       :actions="actions"
       :embedded="embedded"
       :theme-choice="themeControl ? themeChoice : null"
+      :python-open="python ? pythonOpen : null"
       @update:theme-choice="emit('update:themeChoice', $event)"
+      @update:python-open="pythonOpen = $event"
+    />
+    <component
+      :is="python"
+      v-if="python && pythonOpen && phase === 'ready'"
+      :engine="currentEngine"
+      :theme="theme"
+      :dataset="datasetName"
+      @close="pythonOpen = false"
     />
     <ShareControls
       v-if="share && phase === 'ready'"

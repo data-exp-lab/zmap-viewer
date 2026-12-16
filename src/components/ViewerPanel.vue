@@ -35,8 +35,10 @@ const props = defineProps<{
   embedded?: boolean;
   /** The theme choice to offer, or null for none. */
   themeChoice?: ThemeChoice | null;
+  /** Whether the Python panel is open, or null when it is not offered. */
+  pythonOpen?: boolean | null;
 }>();
-const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
+const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice]; 'update:pythonOpen': [open: boolean] }>();
 
 const panelOpen = ref(true);
 const viewPicker = ref<HTMLInputElement | null>(null);
@@ -216,7 +218,18 @@ async function copyLink(): Promise<void> {
         </div>
       </template>
 
-      <button type="button" class="reset" @click="actions.resetCamera()">Reset camera</button>
+      <div class="view-file">
+        <button type="button" class="reset" @click="actions.resetCamera()">Reset camera</button>
+        <button
+          v-if="pythonOpen !== null && pythonOpen !== undefined"
+          type="button"
+          :aria-pressed="pythonOpen"
+          title="Work on the layers in Python (Pyodide)"
+          @click="emit('update:pythonOpen', !pythonOpen)"
+        >
+          Python…
+        </button>
+      </div>
 
       <label v-if="themeChoice" class="field theme">
         Theme

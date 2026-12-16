@@ -28,9 +28,12 @@ watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
 const theme = useTheme(() => themeChoice.value);
 watchEffect(() => (document.documentElement.dataset.theme = theme.value));
 const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
+// Its own chunk: CodeMirror and the Pyodide loader are fetched when the Python panel first opens.
+const PythonPanel = defineAsyncComponent(() => import('./components/PythonPanel.vue'));
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
+const datasetName = ref('the default dataset');
 const message = ref('');
 const dragging = ref(false);
 const picker = ref<HTMLInputElement | null>(null);
@@ -54,6 +57,7 @@ if (viewPending.value) {
 }
 
 async function load(getFiles: () => Promise<Map<string, File>>, rootName: string): Promise<void> {
+  datasetName.value = rootName;
   message.value = '';
   try {
     const files = await getFiles();
@@ -116,6 +120,8 @@ function onPick(e: Event): void {
       :sources="remoteSources"
       v-model:theme-choice="themeChoice"
       theme-control
+      :python="PythonPanel"
+      :dataset-name="datasetName"
       @browse="picker?.click()"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
