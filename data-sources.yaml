@@ -68,11 +68,17 @@ outputs:
   - name: Shared viewpoint session
     location: WebRTC data channels between the primary viewer and the people who open its share link
     note: >-
-      sends the camera (relative to the domain center, never projected coordinates) and scene settings:
-      vertical exaggeration, coloring, colormap, the surface color range in feet, and each surface's label,
-      color, visibility and opacity. No grid data. With the restricted dataset, labels and the elevation range
+      sends the viewer document (schemas/viewer-document.schema.json) without the camera, cameras relative to
+      the domain center (never projected coordinates), and dataset info: each surface's id, label and color, the
+      surface color range in feet, and the domain's proportions. No grid data. With the restricted dataset, labels and the elevation range
       reach whoever has the link. This holds for any dataset in the viewer, including one dropped into the
       public GitHub Pages site: its grids stay in the browser, but sharing sends these settings to followers.
+  - name: Saved views and view links
+    location: view.json files from "Save view", and "#view=" links from "Copy view link"
+    note: >-
+      the viewer document (schemas/viewer-document.schema.json), at most 1 MB: settings, the camera relative to
+      the domain center, and surface ids. With the restricted dataset, the ids name its surfaces, so its views
+      are restricted too.
   - name: Production build
     location: dist/ (gitignored); dist/data/ holds a copy of the dataset's layout.json, projection and grids
     note: carries the input's restrictions when built with DATASET pointing at the restricted dataset

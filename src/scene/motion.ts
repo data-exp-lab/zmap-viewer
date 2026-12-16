@@ -1,4 +1,4 @@
-import { blendCamera, cameraDistance, easeOutCubic, type CameraState } from './viewState';
+import { blendCamera, cameraDistance, easeOutCubic, type CameraState } from '../model/camera';
 
 export interface MotionOptions {
   get(): CameraState;

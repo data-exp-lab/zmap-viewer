@@ -8,17 +8,38 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkCubeSource from '@kitware/vtk.js/Filters/Sources/CubeSource';
 import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
 import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
-import { ShareGuest } from '../share/session';
-import type { RoomKey } from '../share/transport';
-import { trysteroTransport } from '../share/trysteroTransport';
-import type { CameraState, SceneParams } from '../share/viewState';
+import type { CameraState } from '../model/camera';
+import type { ViewerDocument } from '../model/document';
+import { ShareGuest, type DatasetInfo } from '../sync/session';
+import type { RoomKey } from '../sync/transport';
+import { trysteroTransport } from '../sync/trysteroTransport';
 
 const props = defineProps<{ roomKey: RoomKey }>();
 
 const NAME_KEY = 'zmap-share-name';
 
 const container = ref<HTMLDivElement | null>(null);
-const params = shallowRef<SceneParams | null>(null);
+const doc = shallowRef<ViewerDocument | null>(null);
+const info = shallowRef<DatasetInfo | null>(null);
+
+/** What the panel shows: the primary's settings joined with the dataset's names and colors. */
+const params = computed(() => {
+  const d = doc.value;
+  const i = info.value;
+  if (!d || !i) return null;
+  const ve = d.scene.verticalExaggeration;
+  return {
+    verticalExaggeration: ve,
+    colorMode: d.scene.colorMode,
+    colormap: d.scene.colormap,
+    zRange: i.legend,
+    domainBox: [i.extent[0], i.extent[1], i.extent[2] * ve] as const,
+    surfaces: i.surfaces.flatMap((s) => {
+      const settings = d.surfaces[s.id];
+      return settings ? [{ ...s, ...settings }] : [];
+    }),
+  };
+});
 const connected = ref(false);
 const sheetOpen = ref(false);
 const name = ref(localStorage.getItem(NAME_KEY) ?? `Viewer ${Math.floor(100 + Math.random() * 900)}`);
@@ -126,8 +147,11 @@ onMounted(() => {
 
   guest = new ShareGuest(trysteroTransport(props.roomKey), {
     name: name.value,
-    onParams: (p) => {
-      params.value = p;
+    onDocument: (d) => {
+      doc.value = d;
+    },
+    onInfo: (i) => {
+      info.value = i;
     },
     onPrimaryCamera: (c) => {
       if (moved) return;

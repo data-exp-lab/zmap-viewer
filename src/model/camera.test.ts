@@ -3,16 +3,13 @@ import type { Bounds, Vec3 } from '../scene/layers';
 import {
   blendCamera,
   cameraDistance,
-  domainBox,
+  domainExtent,
   domainFrame,
   fromDomainFrame,
   isCameraState,
-  isHello,
-  isSceneParams,
   toDomainFrame,
   type CameraState,
-  type SceneParams,
-} from './viewState';
+} from './camera';
 
 const bounds: Bounds = [1000, 7000, 2000, 10000, -3000, -1000];
 
@@ -32,7 +29,7 @@ describe('domain frame', () => {
     const f = domainFrame(bounds, 10);
     expect(f.center).toEqual([4000, 6000, -20000]);
     expect(f.scale).toBe(5000);
-    close(domainBox(bounds, 10), [0.6, 0.8, 2]);
+    close(domainExtent(bounds), [0.6, 0.8, 0.2]);
   });
 
   it('round-trips a camera', () => {
@@ -84,30 +81,14 @@ describe('blendCamera', () => {
   });
 });
 
-describe('validation', () => {
-  const params: SceneParams = {
-    v: 1,
-    verticalExaggeration: 25,
-    colorMode: 'elevation',
-    colormap: 'Viridis (matplotlib)',
-    zRange: [-3000, -500],
-    domainBox: [0.6, 0.8, 0.2],
-    surfaces: [{ id: 's1', label: 'Surface 1', color: '#fff', visible: true, opacity: 1 }],
-  };
-
-  it('accepts well-formed messages', () => {
+describe('isCameraState', () => {
+  it('accepts a camera', () => {
     expect(isCameraState(cam([1, 2, 3]))).toBe(true);
-    expect(isHello({ role: 'follower', name: 'x' })).toBe(true);
-    expect(isSceneParams(params)).toBe(true);
   });
 
-  it('rejects malformed messages', () => {
+  it('rejects malformed cameras', () => {
     expect(isCameraState({ ...cam([1, 2, 3]), viewUp: [0, 0, 0] })).toBe(false);
     expect(isCameraState(cam([0, 0, 0]))).toBe(false);
     expect(isCameraState({ ...cam([1, 2, 3]), viewAngle: 'x' })).toBe(false);
-    expect(isHello({ role: 'admin', name: 'x' })).toBe(false);
-    expect(isSceneParams({ ...params, v: 2 })).toBe(false);
-    expect(isSceneParams({ ...params, colormap: 'nope' })).toBe(false);
-    expect(isSceneParams({ ...params, surfaces: [{ id: 1 }] })).toBe(false);
   });
 });

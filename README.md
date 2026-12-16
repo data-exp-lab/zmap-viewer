@@ -76,9 +76,17 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 Drag a dataset folder onto the viewer, or use "Browse…" / "Load folder…", to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the panel. Settings reset on each load.
 
+## Saved views
+
+Everything you set in the viewer (which surfaces show and how, vertical exaggeration, coloring, boundaries, remote layer settings, and the camera) is one JSON document, described by [`schemas/viewer-document.schema.json`](schemas/viewer-document.schema.json). It holds no data. "Save view" downloads it as `view.json`, "Open view…" applies one, and "Copy view link" copies a link with the view compressed into its `#view=` fragment. Opening a view moves the camera to it. Ids the current dataset does not have are listed and ignored. Views are limited to 1 MB, as files, links and shared-session messages. A link carries the view only: whoever opens it sees it applied to the dataset their viewer loads. The camera is stored relative to the center of the surfaces' extent, so a view only makes sense for the dataset it was made for.
+
+### How the viewer is put together
+
+The document lives in a store (`src/model/`) that is the only thing the UI changes. The vtk.js scene engine (`src/scene/engine.ts`) draws whatever the store holds and reports what it derives from the data (legends, load and fetch progress) separately. The sharing session (`src/sync/`) replicates the store over a `Transport`. Each part can be driven without the others, so a server or a notebook could hold or change the document through another transport later.
+
 ## Shared viewpoints
 
-Press **Share** (bottom right) to show a QR code and link. People who open it on a phone or another computer see a follower view: red, green and blue axes (east, north, up) at the domain center, a box for the domain's extent, and a panel listing the scene settings (vertical exaggeration, coloring and legend, each surface's color, visibility and opacity). They load no data. Each follower turns and zooms their own camera.
+Press **Share** (bottom right) to show a QR code and link. People who open it on a phone or another computer see a follower view: red, green and blue axes (east, north, up) at the domain center, a box for the domain's extent, and a panel listing the scene settings (vertical exaggeration, coloring and legend, each surface's color, visibility and opacity). They receive a read-only copy of the primary's document (without its camera), updated as the primary changes it; only the primary can change scene settings. They load no data. Each follower turns and zooms their own camera.
 
 Once followers have joined, a row of dots appears next to the Share button: **You** and one per follower (dimmed until they have moved). Click a dot to swing the camera to that follower's view and keep following it as they move. Moving the view yourself, or pressing Reset camera, stops following and keeps the current view as yours. Click **You** to go back to the view you had before. A new follower starts from the primary's view.
 

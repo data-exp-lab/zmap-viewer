@@ -1,8 +1,75 @@
 import { PALETTE } from '../data/palette';
+import { isCameraState, isNum, isObject, isVec3, type CameraState } from '../model/camera';
+import { DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
+import { DocumentStore } from '../model/store';
+import type { Vec3 } from '../scene/layers';
 import type { Transport } from './transport';
-import { isCameraState, isHello, isSceneParams, type CameraState, type Hello, type SceneParams } from './viewState';
 
-export const CHANNELS = { hello: 'hello', params: 'params', camera: 'camera' } as const;
+export const CHANNELS = {
+  hello: 'hello',
+  /** The whole document, without the camera. */
+  snapshot: 'doc',
+  /** Changes to it, in order. */
+  patch: 'patch',
+  /** A follower asks for a snapshot after missing a patch. */
+  resync: 'resync',
+  info: 'info',
+  camera: 'camera',
+} as const;
+
+export type PeerRole = 'primary' | 'follower';
+
+export interface Hello {
+  role: PeerRole;
+  name: string;
+}
+
+/** What followers need to describe the scene that the document does not hold: it comes from the data. */
+export interface DatasetInfo {
+  /** In display order. */
+  surfaces: { id: string; label: string; color: string }[];
+  /** The range the surfaces' elevation colors span, in feet. */
+  legend: [number, number];
+  /** Half extents of the domain in the domain frame, before vertical exaggeration. */
+  extent: Vec3;
+}
+
+interface Snapshot {
+  seq: number;
+  doc: ViewerDocument;
+}
+
+interface Patch {
+  seq: number;
+  changes: Change[];
+}
+
+export function isHello(x: unknown): x is Hello {
+  return isObject(x) && (x.role === 'primary' || x.role === 'follower') && typeof x.name === 'string';
+}
+
+export function isDatasetInfo(x: unknown): x is DatasetInfo {
+  return (
+    isObject(x) &&
+    Array.isArray(x.surfaces) &&
+    x.surfaces.every((s) => isObject(s) && typeof s.id === 'string' && typeof s.label === 'string' && typeof s.color === 'string') &&
+    Array.isArray(x.legend) &&
+    x.legend.length === 2 &&
+    x.legend.every(isNum) &&
+    isVec3(x.extent)
+  );
+}
+
+const isPatch = (x: unknown): x is Patch =>
+  isObject(x) &&
+  Number.isInteger(x.seq) &&
+  Array.isArray(x.changes) &&
+  x.changes.every((c) => isObject(c) && Array.isArray(c.path) && c.path.every((k) => typeof k === 'string'));
+
+/** Each viewer keeps its own camera; cameras travel on their own channel. */
+const isShared = (c: Change): boolean => c.path[0] !== 'camera';
+
+const withoutCamera = (doc: ViewerDocument): ViewerDocument => ({ ...doc, camera: null });
 
 /** Whose viewpoint the primary shows: its own, or a follower's peer id. */
 export type ViewSource = 'self' | string;
@@ -23,6 +90,8 @@ export interface HostCamera {
 }
 
 export interface HostOptions {
+  /** The primary's document. It is the only writer: followers' copies are read-only. */
+  store: DocumentStore;
   camera: HostCamera;
   onPeers(peers: PeerView[]): void;
   onActive(active: ViewSource): void;
@@ -33,12 +102,13 @@ interface HostPeer extends PeerView {
 }
 
 /**
- * The primary's side: broadcasts scene parameters, collects followers' cameras and moves its own
- * camera to the selected follower's view, following it until the user moves the view themselves.
+ * The primary's side: publishes its document to followers, collects their cameras, and moves its
+ * own camera to the selected follower's view, following it until the user moves the view themselves.
  */
 export class ShareHost {
   private peers = new Map<string, HostPeer>();
-  private params: SceneParams | null = null;
+  private info: DatasetInfo | null = null;
+  private seq = 0;
   private active: ViewSource = 'self';
   /** The primary's own camera, kept while it shows someone else's. */
   private ownCamera: CameraState | null = null;
@@ -46,15 +116,32 @@ export class ShareHost {
   private awaitingJump = false;
   private readonly transport: Transport;
   private readonly opts: HostOptions;
+  private readonly unsubscribe: () => void;
 
   constructor(transport: Transport, opts: HostOptions) {
     this.transport = transport;
     this.opts = opts;
+    this.unsubscribe = opts.store.subscribe((doc, _prev, changes) => {
+      const replaced = changes.some((c) => c.path.length === 0);
+      if (replaced) {
+        this.seq++;
+        this.transport.send(CHANNELS.snapshot, this.snapshot(doc));
+        return;
+      }
+      const shared = changes.filter(isShared);
+      if (shared.length === 0) return;
+      this.seq++;
+      this.transport.send(CHANNELS.patch, { seq: this.seq, changes: shared } satisfies Patch);
+    });
     transport.onPeerJoin((id) => {
       transport.send(CHANNELS.hello, { role: 'primary', name: 'Primary' } satisfies Hello, id);
-      if (this.params) transport.send(CHANNELS.params, this.params, id);
+      transport.send(CHANNELS.snapshot, this.snapshot(opts.store.doc), id);
+      if (this.info) transport.send(CHANNELS.info, this.info, id);
     });
     transport.onPeerLeave((id) => this.peerLeft(id));
+    transport.onMessage(CHANNELS.resync, (_data, id) => {
+      transport.send(CHANNELS.snapshot, this.snapshot(opts.store.doc), id);
+    });
     transport.onMessage(CHANNELS.hello, (data, id) => {
       if (!isHello(data) || data.role !== 'follower') return;
       const known = this.peers.get(id);
@@ -87,9 +174,10 @@ export class ShareHost {
     return this.active;
   }
 
-  setParams(params: SceneParams): void {
-    this.params = params;
-    this.transport.send(CHANNELS.params, params);
+  setInfo(info: DatasetInfo): void {
+    if (JSON.stringify(info) === JSON.stringify(this.info)) return;
+    this.info = info;
+    this.transport.send(CHANNELS.info, info);
   }
 
   select(source: ViewSource): void {
@@ -116,11 +204,16 @@ export class ShareHost {
   }
 
   close(): void {
+    this.unsubscribe();
     this.opts.camera.stop();
     this.transport.leave();
     this.peers.clear();
     this.emitPeers();
     if (this.active !== 'self') this.setActive('self');
+  }
+
+  private snapshot(doc: ViewerDocument): Snapshot {
+    return { seq: this.seq, doc: withoutCamera(doc) };
   }
 
   private returnToOwn(): void {
@@ -154,7 +247,9 @@ export class ShareHost {
 
 export interface GuestOptions {
   name: string;
-  onParams(params: SceneParams): void;
+  /** The primary's document, kept up to date; null until the first snapshot. */
+  onDocument(doc: ViewerDocument): void;
+  onInfo(info: DatasetInfo): void;
   /** The primary's view, sent once when this follower joins. */
   onPrimaryCamera(camera: CameraState): void;
   onConnected(connected: boolean): void;
@@ -162,13 +257,19 @@ export interface GuestOptions {
   intervalMs?: number;
 }
 
-/** A follower's side: announces itself, receives scene parameters, and sends its camera. */
+/**
+ * A follower's side: keeps a read-only copy of the primary's document, receives the dataset info,
+ * and sends its own camera.
+ */
 export class ShareGuest {
   private primaries = new Set<string>();
   private name: string;
   private latest: CameraState | null = null;
   private lastSent = -Infinity;
   private timer: ReturnType<typeof setTimeout> | null = null;
+  private replica: DocumentStore | null = null;
+  /** Sequence number of the last snapshot or patch applied. */
+  private seq = -1;
   private readonly interval: number;
   private readonly transport: Transport;
   private readonly opts: GuestOptions;
@@ -185,14 +286,20 @@ export class ShareGuest {
     transport.onMessage(CHANNELS.hello, (data, id) => {
       if (isHello(data) && data.role === 'primary') this.addPrimary(id);
     });
-    transport.onMessage(CHANNELS.params, (data, id) => {
-      if (!isSceneParams(data)) return;
+    transport.onMessage(CHANNELS.snapshot, (data, id) => this.receiveSnapshot(data, id));
+    transport.onMessage(CHANNELS.patch, (data, id) => this.receivePatch(data, id));
+    transport.onMessage(CHANNELS.info, (data, id) => {
+      if (!isDatasetInfo(data)) return;
       this.addPrimary(id);
-      opts.onParams(data);
+      opts.onInfo(data);
     });
     transport.onMessage(CHANNELS.camera, (data, id) => {
       if (this.primaries.has(id) && isCameraState(data)) opts.onPrimaryCamera(data);
     });
+  }
+
+  get document(): ViewerDocument | null {
+    return this.replica?.doc ?? null;
   }
 
   setName(name: string): void {
@@ -213,6 +320,43 @@ export class ShareGuest {
     if (this.timer !== null) clearTimeout(this.timer);
     this.timer = null;
     this.transport.leave();
+  }
+
+  private receiveSnapshot(data: unknown, id: string): void {
+    // Only the primary sends these; channels are not ordered with each other, so this may come before its hello.
+    if (!isObject(data) || !Number.isInteger(data.seq)) return;
+    this.addPrimary(id);
+    let doc: ViewerDocument;
+    try {
+      doc = validateDocument(data.doc);
+    } catch (err) {
+      console.warn('share: ignored an invalid document', err);
+      return;
+    }
+    this.seq = data.seq as number;
+    if (this.replica) this.replica.replace(doc, id);
+    else this.replica = new DocumentStore(doc);
+    this.opts.onDocument(this.replica.doc);
+  }
+
+  /** Patches apply in order; after a gap or a patch that does not apply, the follower asks for a snapshot. */
+  private receivePatch(data: unknown, id: string): void {
+    if (!isPatch(data)) return;
+    this.addPrimary(id);
+    if (this.replica && data.seq <= this.seq) return;
+    if (!this.replica || data.seq !== this.seq + 1) {
+      this.transport.send(CHANNELS.resync, null, id);
+      return;
+    }
+    try {
+      this.replica.apply(data.changes.filter(isShared), id);
+    } catch (err) {
+      if (!(err instanceof DocumentError)) throw err;
+      this.transport.send(CHANNELS.resync, null, id);
+      return;
+    }
+    this.seq = data.seq;
+    this.opts.onDocument(this.replica.doc);
   }
 
   private flush(): void {
