@@ -4,21 +4,37 @@ import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
-import { remoteSources } from '../remote/sources';
+import type { RemoteSource } from '../remote/types';
 import { SceneEngine, type EngineStatus } from '../scene/engine';
 import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
 import ShareControls from './ShareControls.vue';
 import ViewerPanel, { type PanelActions } from './ViewerPanel.vue';
 
-const props = defineProps<{ source?: DataSource; initialView?: ViewerDocument }>();
-const emit = defineEmits<{ browse: [] }>();
+const props = withDefaults(
+  defineProps<{
+    source?: DataSource;
+    initialView?: ViewerDocument;
+    /** A store owned elsewhere, such as by a notebook widget; by default the scene makes its own. */
+    store?: DocumentStore;
+    /** Show the control panel. */
+    panel?: boolean;
+    /** Offer sharing viewpoints. */
+    share?: boolean;
+    /** Inside another app, such as a notebook (see ViewerPanel). */
+    embedded?: boolean;
+    /** Remote layers offered; each needs the dataset's coordinate system. */
+    sources: RemoteSource<object>[];
+  }>(),
+  { panel: true, share: true, embedded: false },
+);
+const emit = defineEmits<{ browse: []; status: [status: EngineStatus] }>();
 
 /** Changes made from this panel. */
 const UI = 'ui';
 
 const container = ref<HTMLDivElement | null>(null);
-const store = new DocumentStore();
+const store = props.store ?? new DocumentStore();
 const doc = shallowRef(store.doc);
 const unsubscribeDoc = store.subscribe((d) => {
   doc.value = d;
@@ -139,12 +155,13 @@ onMounted(() => {
     baseUrl: props.source?.baseUrl,
     fetch: props.source?.fetch,
     initialView: props.initialView,
-    sources: remoteSources,
+    sources: props.sources,
   });
   status.value = engine.status;
   engine.onStatus((s) => {
     status.value = s;
     publishInfo(s);
+    emit('status', s);
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
   void engine.load();
@@ -162,16 +179,17 @@ onBeforeUnmount(() => {
   <div class="zmap-scene">
     <div ref="container" class="viewport"></div>
     <ViewerPanel
-      v-if="phase === 'ready' && status"
+      v-if="panel && phase === 'ready' && status"
       :doc="doc"
       :status="status"
-      :sources="remoteSources"
+      :sources="sources"
       :skipped-files="source?.skipped ?? []"
       :view-message="viewMessage"
       :actions="actions"
+      :embedded="embedded"
     />
     <ShareControls
-      v-if="phase === 'ready'"
+      v-if="share && phase === 'ready'"
       :link="shareLink"
       :peers="sharePeers"
       :active="shareActive"

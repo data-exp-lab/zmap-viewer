@@ -10,6 +10,8 @@ A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vit
 - `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), camera maths in the domain frame (`camera.ts`), and saved views and view links (`viewFile.ts`).
 - `src/scene/`: vtk.js scene layers (`layers.ts`) and `engine.ts`, which draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`.
 - `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
+- `src/widget/`: the Jupyter widget's entry (`index.ts`) and its message protocol with Python (`protocol.ts`). `vite.widget.config.ts` builds it into `python/src/zmap_viewer/static/` (never committed).
+- `python/`: the `zmap_viewer` package (anywidget): `widget.py` mirrors the document and validates every message from the browser against the schema; `dataset.py` picks a folder's files by the layout rules; `grids.py` writes NumPy arrays as ZMAP. Tests: `cd python && uv run --group dev pytest`.
 - `src/components/`: Vue UI only. `ZmapScene.vue` hosts the engine; `ViewerPanel.vue` and the controls read the document and the engine status and change the document only through the store. `FollowerView.vue` and `ShareControls.vue` are the sharing UI.
 
 Changes to what a person can set go in the document (and its schema), not in component state. Anything derived from data stays out of it.
@@ -34,7 +36,8 @@ Before you finish, run the tests you touched and `npm run typecheck`.
 - Tests sit next to the code as `*.test.ts`. Unit tests never touch the network: inject `fetch` (as `loadDataset` does) and use fixtures written in the test or committed under `__fixtures__/`.
 - Comment only logic that is not obvious from the code. No comments that narrate the change.
 - Dependencies: add them with `npm install <pkg>` (or `--save-dev`), commit `package.json` and `package-lock.json` together, and give the reason in your handoff.
-- Python is used only for small one-off fixture scripts, run with `uv run --with <pkg> ...`. Commit the script next to its output.
+- Python is used for the `python/` package and for small one-off fixture scripts, run with `uv run --with <pkg> ...` (or `uv run --project python ...` when they use the package). Commit the script next to its output. Python tests follow the same data rules: fixtures written in the test or committed, never a real dataset.
+- Messages between the widget and Python are untrusted in both directions: validate against the schema, and never let a message name a file.
 
 ## Data rules (required)
 

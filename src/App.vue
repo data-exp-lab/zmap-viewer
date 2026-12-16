@@ -13,6 +13,7 @@ import {
   type DataSource,
 } from './data/droppedFiles';
 import { resolveDatasetLayout } from './data/resolveDataset';
+import { remoteSources } from './remote/sources';
 
 /** A follower link opens the follower view, which loads no dataset. */
 const joinKey = parseJoinHash(location.hash);
@@ -102,6 +103,7 @@ function onPick(e: Event): void {
       :key="sceneKey"
       :source="source"
       :initial-view="initialView"
+      :sources="remoteSources"
       @browse="picker?.click()"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />

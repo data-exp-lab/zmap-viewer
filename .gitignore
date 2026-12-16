@@ -10,3 +10,10 @@ dist-ssr/
 .DS_Store
 *.sw?
 .synthetic/
+
+# Notebook widget: build output of `npm run build:widget`, and Python tooling
+python/src/zmap_viewer/static/
+python/.venv/
+python/dist/
+__pycache__/
+.pytest_cache/

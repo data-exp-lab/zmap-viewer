@@ -13,10 +13,9 @@ import {
   type DomainFrame,
 } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
-import { documentFor, type ViewerDocument } from '../model/document';
+import { DocumentError, documentFor, type ViewerDocument } from '../model/document';
 import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
-import { remoteSources } from '../remote/sources';
 import type { RemoteSource } from '../remote/types';
 import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from './boundaries/drape';
 import { BoundaryLayer, type BoundaryKind } from './boundaryLayer';
@@ -74,7 +73,8 @@ export interface EngineOptions {
   fetch?: Fetch;
   /** Applied when the dataset loads, for the surfaces and sources it has. */
   initialView?: ViewerDocument;
-  sources?: RemoteSource<object>[];
+  /** Remote layers offered; each needs the dataset's coordinate system. */
+  sources: RemoteSource<object>[];
 }
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
@@ -134,7 +134,7 @@ export class SceneEngine {
     this.baseUrl = opts.baseUrl ?? DATA_BASE_URL;
     this.fetchFn = opts.fetch ?? ((url) => fetch(url));
     this.initialView = opts.initialView;
-    this.sources = opts.sources ?? remoteSources;
+    this.sources = opts.sources;
 
     this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUND, listenWindowResize: false });
     this.grw.setContainer(container);
@@ -708,7 +708,12 @@ export class SceneEngine {
   private recordCamera(): void {
     // Mid-move cameras are not recorded; the move records its end when it settles.
     if (!this.ready || this.disposed || this.layers.length === 0 || this.motion.moving) return;
-    this.store.set(['camera'], toDomainFrame(this.worldCamera(), this.frame()), ENGINE);
+    try {
+      this.store.set(['camera'], toDomainFrame(this.worldCamera(), this.frame()), ENGINE);
+    } catch (err) {
+      // A camera beyond the document's bounds (zoomed far out) is kept in the scene only.
+      if (!(err instanceof DocumentError)) throw err;
+    }
   }
 
   private viewChanged(): void {

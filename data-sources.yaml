@@ -79,6 +79,12 @@ outputs:
       the viewer document (schemas/viewer-document.schema.json), at most 1 MB: settings, the camera relative to
       the domain center, and surface ids. With the restricted dataset, the ids name its surfaces, so its views
       are restricted too.
+  - name: Jupyter widget session
+    location: the notebook kernel and the browser showing the widget's cell (python/)
+    note: >-
+      the kernel sends the dataset's files (layout.json, the .prj and the grids it names, or grids written from
+      arrays) to the browser showing the cell, and the two exchange the viewer document. Nothing goes to other
+      hosts: sharing is off in the widget. The widget bundle carries no data.
   - name: Production build
     location: dist/ (gitignored); dist/data/ holds a copy of the dataset's layout.json, projection and grids
     note: carries the input's restrictions when built with DATASET pointing at the restricted dataset

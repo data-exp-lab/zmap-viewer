@@ -30,6 +30,8 @@ const props = defineProps<{
   /** A problem with the last saved view opened or written. */
   viewMessage: string;
   actions: PanelActions;
+  /** Inside another app, such as a notebook: no folder loading and no view links to this page. */
+  embedded?: boolean;
 }>();
 
 const panelOpen = ref(true);
@@ -124,7 +126,7 @@ async function copyLink(): Promise<void> {
     <p v-if="status.ignoredIds.length" class="datum-warning">
       The view names {{ status.ignoredIds.length }} layer(s) this dataset does not have: {{ status.ignoredIds.join(', ') }}
     </p>
-    <button type="button" class="reset" @click="actions.browse()">Load folder…</button>
+    <button v-if="!embedded" type="button" class="reset" @click="actions.browse()">Load folder…</button>
     <template v-if="panelOpen">
       <ul class="layers">
         <li v-for="s in surfaces" :key="s.id" class="layer-row">
@@ -215,7 +217,7 @@ async function copyLink(): Promise<void> {
       <div class="view-file">
         <button type="button" title="Download this view as a JSON file" @click="actions.saveView()">Save view</button>
         <button type="button" title="Open a saved view (JSON, up to 1 MB)" @click="viewPicker?.click()">Open view…</button>
-        <button type="button" title="Copy a link that opens this view" @click="copyLink">
+        <button v-if="!embedded" type="button" title="Copy a link that opens this view" @click="copyLink">
           {{ linkCopied ? 'Copied' : 'Copy view link' }}
         </button>
         <input ref="viewPicker" type="file" accept=".json,application/json" hidden @change="pickView" />
