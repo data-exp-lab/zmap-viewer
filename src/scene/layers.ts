@@ -151,6 +151,18 @@ export class SurfaceLayer implements SceneLayer {
     }
   }
 
+  /** The corners of drawn triangle `cell` (a cell id, as vtk.js's selector reports it), in scene coordinates. */
+  cellTriangle(cell: number): [Vec3, Vec3, Vec3] | null {
+    const polys = this.polyData.getPolys().getData();
+    const points = this.polyData.getPoints().getData();
+    // Every cell is a triangle: [3, a, b, c].
+    const at = 4 * cell;
+    if (!Number.isInteger(cell) || cell < 0 || at + 3 >= polys.length) return null;
+    const [ox, oy, oz] = this.origin;
+    const corner = (k: number): Vec3 => [points[3 * k] + ox, points[3 * k + 1] + oy, points[3 * k + 2] + oz];
+    return [corner(polys[at + 1]), corner(polys[at + 2]), corner(polys[at + 3])];
+  }
+
   dispose(): void {
     this.actor.delete();
     this.mapper.delete();

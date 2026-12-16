@@ -12,7 +12,7 @@ images), selection, and analysis, and how each is meant to be finished. Nothing 
 | Geo-registered raster | `src/geo/raster.ts` (`GeoRaster`, GDAL-style `GeoTransform`, `rasterToGrid`) | Types and maths only; nothing reads files into it |
 | Selection | `src/model/selection.ts` (`Selection`, `validateSelection`) | Not in the document, schema or UI |
 | Selection applied to data | `src/analysis/select.ts` (`gridMask`, `pointsMask`, `maskedStats`) | Not called yet |
-| Picking | `src/scene/pick.ts` (`viewRay`, `intersectGrid`); `SceneEngine.pick(px, py)` | Not called by the UI |
+| Picking | `SceneEngine.pick(px, py)`: vtk.js's hardware selector finds the drawn surface triangle or point, then `lineTriangle` (`src/scene/pick.ts`) places the hit exactly | Not called by the UI |
 
 ## GeoTIFF as a height field
 
@@ -53,7 +53,7 @@ are now.
 - The current selection is something a person sets, so it goes in the viewer document (as
   `selection: Selection | null`, in the same schema bump) and is checked by `validateSelection`.
   Followers then see it too.
-- Making one: a click on the scene calls `SceneEngine.pick` for a point. A box or polygon is drawn
+- Making one: a click on the scene calls `SceneEngine.pick` (surfaces and remote points alike) for a point. A box or polygon is drawn
   over the scene and its vertices picked, or projected onto the flat plane at the top of the data
   when they miss every surface.
 - Showing it: an outline draped like the boundary lines (`drapeLines` takes the ring).
