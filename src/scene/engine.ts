@@ -26,6 +26,7 @@ import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { CameraMotion } from './motion';
+import { intersectGrid, viewRay, type GridHit } from './pick';
 import { PointCloudLayer } from './pointCloud';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
@@ -39,6 +40,18 @@ export interface RemoteRuntime {
   state: RemoteState<object>;
   /** The layer's own color scale, once it has data. */
   legend: Legend | null;
+}
+
+/** What {@link SceneEngine.pick} found. */
+export interface PickResult {
+  layer: string;
+  /** Scene CRS coordinates of the hit, and its elevation in feet. */
+  x: number;
+  y: number;
+  z: number;
+  /** The grid node nearest the hit, and its value (NaN when empty). */
+  node: { i: number; j: number };
+  value: number;
 }
 
 export interface BoundaryRuntime {
@@ -129,7 +142,10 @@ export class SceneEngine {
   private lastViewChanged = 0;
   readonly motion: CameraMotion;
 
+  private readonly container: HTMLElement;
+
   constructor(container: HTMLElement, opts: EngineOptions) {
+    this.container = container;
     this.store = opts.store;
     this.baseUrl = opts.baseUrl ?? DATA_BASE_URL;
     this.fetchFn = opts.fetch ?? ((url) => fetch(url));
@@ -270,6 +286,28 @@ export class SceneEngine {
       linearUnitMeters: transform.linearUnitMeters,
       domain,
     });
+  }
+
+  /**
+   * The shown surface under pixel (px, py) of the viewport, in CSS pixels from its top-left: where,
+   * in scene coordinates and feet, and the grid node nearest. For selection and analysis; the UI
+   * does not use it yet.
+   */
+  pick(px: number, py: number): PickResult | null {
+    if (!this.ready || this.disposed) return null;
+    const { width, height } = this.container.getBoundingClientRect();
+    if (!width || !height) return null;
+    const doc = this.store.doc;
+    const ray = viewRay(this.worldCamera(), width, height, px, py, doc.scene.verticalExaggeration);
+    let best: { entry: Surface; hit: GridHit } | null = null;
+    for (const entry of this.surfaceEntries) {
+      if (!doc.surfaces[entry.id]?.visible) continue;
+      const hit = intersectGrid(entry.grid, ray);
+      if (hit && (!best || hit.t < best.hit.t)) best = { entry, hit };
+    }
+    if (!best) return null;
+    const { entry, hit } = best;
+    return { layer: entry.id, x: hit.x, y: hit.y, z: hit.z, node: { i: hit.i, j: hit.j }, value: entry.grid.values[hit.j * entry.grid.nx + hit.i] };
   }
 
   dispose(): void {

@@ -1,5 +1,5 @@
 import type { SceneTransform } from '../../geo/crs';
-import type { ZmapGrid } from '../../data/zmap';
+import { cellZ, type RegularGrid } from '../../data/grid';
 import type { Vec3 } from '../layers';
 
 export type Point2 = [number, number];
@@ -13,7 +13,7 @@ export interface BoundaryData {
   county: Line2[];
 }
 
-export type DrapeGrid = Pick<ZmapGrid, 'nx' | 'ny' | 'xmin' | 'ymin' | 'dx' | 'dy' | 'values'>;
+export type DrapeGrid = RegularGrid;
 
 /** A surface to drape lines on: a ZMAP surface, or the flat plane from {@link flatDrapeTarget}. */
 export interface DrapeTarget {
@@ -187,16 +187,8 @@ export function drapeLines(lines: readonly Line2[], grid: DrapeGrid, options: Dr
   };
 
   /** z at grid coordinates (u, v), on the triangle of cell (i, j) chosen by `upper`. */
-  const zAt = (u: number, v: number, i: number, j: number, upper: boolean): number => {
-    const a = j * nx + i;
-    const za = values[a];
-    const zb = values[a + 1];
-    const zc = values[a + nx + 1];
-    const zd = values[a + nx];
-    const fu = u - i;
-    const fv = v - j;
-    return upper ? za + (zc - zd) * fu + (zd - za) * fv : za + (zb - za) * fu + (zc - zb) * fv;
-  };
+  const zAt = (u: number, v: number, i: number, j: number, upper: boolean): number =>
+    cellZ(values, nx, i, j, u - i, v - j, upper);
 
   const ts: number[] = [];
   for (const line of lines) {
