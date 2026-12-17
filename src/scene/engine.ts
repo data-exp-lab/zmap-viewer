@@ -18,7 +18,7 @@ import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
 import { cameraDistance, domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { BACKGROUNDS, type Theme } from '../theme';
-import { leveled, look, orientation, orbit, type Orientation, type Ray } from '../model/navigation';
+import { leveled, look, orientation, orbit, pace, type Orientation, type Ray } from '../model/navigation';
 import { attachNavigation, NavigationController, type NavigationHost } from './navigator';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
@@ -407,15 +407,10 @@ export class SceneEngine {
     return [p[0], p[1], p[2]];
   }
 
-  /** About the eye's distance from the data (at least a little), so flying slows near it. */
   private speedScale(): number {
-    const b = this.sceneBounds(this.store.doc.scene.verticalExaggeration);
-    if (!(b[0] <= b[1])) return 1;
-    const [x, y, z] = this.worldCamera().position;
-    const outside = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0);
-    const diagonal = Math.hypot(b[1] - b[0], b[3] - b[2]);
-    return Math.max(Math.hypot(outside(x, b[0], b[1]), outside(y, b[2], b[3]), outside(z, b[4], b[5])), diagonal * 0.01);
+    return pace(this.worldCamera().position, this.sceneBounds(this.store.doc.scene.verticalExaggeration));
   }
+
 
   /** Called when the user starts moving the view. */
   onUserInteraction(listener: () => void): () => void {

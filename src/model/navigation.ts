@@ -164,3 +164,19 @@ export function fly(c: CameraState, forward: number, right: number, up: number):
 export function range(c: CameraState): number {
   return len(sub(c.focalPoint, c.position));
 }
+
+/** Share of the data's horizontal size added to the pace, so moving near or inside the data stays brisk. */
+export const MIN_PACE = 0.05;
+
+/**
+ * A distance per second for continuous moves at full rate: the eye's distance from the data's
+ * box (xmin, xmax, ymin, ymax, zmin, zmax in drawn coordinates) plus a share of its size, so
+ * flying slows as the data comes near but not to a crawl.
+ */
+export function pace(eye: Vec3, bounds: readonly number[]): number {
+  const [x0, x1, y0, y1, z0, z1] = bounds;
+  if (!(x0 <= x1)) return 1;
+  const outside = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0);
+  const d = Math.hypot(outside(eye[0], x0, x1), outside(eye[1], y0, y1), outside(eye[2], z0, z1));
+  return d + MIN_PACE * Math.hypot(x1 - x0, y1 - y0);
+}

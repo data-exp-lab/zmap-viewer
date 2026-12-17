@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { CameraState } from './camera';
-import { aimed, dragGround, fly, leveled, look, MAX_PITCH, orbit, orientation, range, rayAtHeight, zoomToward } from './navigation';
+import { aimed, dragGround, fly, leveled, look, MAX_PITCH, orbit, orientation, pace, range, rayAtHeight, zoomToward } from './navigation';
 import type { Vec3 } from '../scene/layers';
 
 const base: CameraState = { position: [0, 0, 0], focalPoint: [0, 1, 0], viewUp: [0, 0, 1], viewAngle: 30, parallel: false, parallelScale: 1 };
@@ -129,5 +129,15 @@ describe('fly', () => {
     const f = fly(c, 5, 1, 2);
     close(f.position, [5, -1, 12]);
     expect(orientation(f).pitch).toBeCloseTo(60, 6);
+  });
+});
+
+describe('pace', () => {
+  const box = [0, 300, 0, 400, -10, 10];
+  it('is the distance from the data plus a twentieth of its width', () => {
+    expect(pace([150, 200, 0], box)).toBeCloseTo(25, 6);
+    expect(pace([150, 200, 110], box)).toBeCloseTo(125, 6);
+    expect(pace([-300, -400, 10], box)).toBeCloseTo(525, 6);
+    expect(pace([0, 0, 0], [Infinity, -Infinity, 0, 0, 0, 0])).toBe(1);
   });
 });
