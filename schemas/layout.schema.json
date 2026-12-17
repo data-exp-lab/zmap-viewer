@@ -42,7 +42,11 @@
           "file": {
             "type": "string",
             "minLength": 1,
-            "description": "ZMAP file name inside gridDir."
+            "description": "Grid file name inside gridDir."
+          },
+          "format": {
+            "enum": ["zmap"],
+            "description": "The grid file's format. Only ZMAP so far, which is also the default; more formats (such as GeoTIFF height fields) will be added here."
           },
           "color": {
             "type": "string",

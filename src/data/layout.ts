@@ -1,3 +1,5 @@
+import { GRID_READERS } from './readers.ts';
+
 /** Every dataset directory describes itself with this file. */
 export const LAYOUT_FILE = 'layout.json';
 
@@ -6,8 +8,10 @@ export interface SurfaceLayout {
   id: string;
   /** Name shown in the viewer. */
   label: string;
-  /** ZMAP file name inside the layout's `gridDir`. */
+  /** Grid file name inside the layout's `gridDir`. */
   file: string;
+  /** The file's format, a key of GRID_READERS; ZMAP when left out. */
+  format?: string;
   /** CSS hex color, e.g. `#4e79a7`. */
   color: string;
   /** Optional display position; see `displayOrder`. */
@@ -28,7 +32,7 @@ export interface DatasetLayout {
 export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
 
 const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath']);
-const SURFACE_KEYS = new Set(['id', 'label', 'file', 'color', 'z-order']);
+const SURFACE_KEYS = new Set(['id', 'label', 'file', 'format', 'color', 'z-order']);
 
 /** Parses and checks the text of a `layout.json`; `where` names it in error messages. */
 export function parseLayout(text: string, where: string): DatasetLayout {
@@ -71,6 +75,9 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     if (ids.has(s.id)) throw new Error(`${where}: duplicate surface id ${s.id}`);
     if (!/^#[0-9a-fA-F]{6}$/.test(s.color)) throw new Error(`${where}: surface ${s.id}: color must be #rrggbb`);
     if (!s.label || !s.file) throw new Error(`${where}: surface ${s.id}: label and file are required`);
+    if (s.format !== undefined && !(s.format in GRID_READERS)) {
+      throw new Error(`${where}: surface ${s.id}: unknown format ${JSON.stringify(s.format)} (known: ${Object.keys(GRID_READERS).join(', ')})`);
+    }
     if (s['z-order'] !== undefined && !Number.isFinite(s['z-order'])) {
       throw new Error(`${where}: surface ${s.id}: z-order must be a number`);
     }

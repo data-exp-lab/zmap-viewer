@@ -26,6 +26,11 @@ import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { CameraMotion } from './motion';
+import { lineTriangle } from './pick';
+import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
+import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Constants';
+import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
+import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { PointCloudLayer } from './pointCloud';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
@@ -40,6 +45,13 @@ export interface RemoteRuntime {
   /** The layer's own color scale, once it has data. */
   legend: Legend | null;
 }
+
+/** What {@link SceneEngine.pick} found: scene CRS coordinates of the hit, and its elevation in feet. */
+export type PickResult =
+  /** On a surface's triangle, with the grid node nearest the hit and its value (NaN when empty). */
+  | { kind: 'surface'; layer: string; x: number; y: number; z: number; node: { i: number; j: number }; value: number }
+  /** A remote layer's point, by its index in the layer's latest data. */
+  | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number };
 
 export interface BoundaryRuntime {
   status: 'idle' | 'loading' | 'ready' | 'error';
@@ -129,7 +141,11 @@ export class SceneEngine {
   private lastViewChanged = 0;
   readonly motion: CameraMotion;
 
+  private readonly container: HTMLElement;
+  private selector: vtkOpenGLHardwareSelector | null = null;
+
   constructor(container: HTMLElement, opts: EngineOptions) {
+    this.container = container;
     this.store = opts.store;
     this.baseUrl = opts.baseUrl ?? DATA_BASE_URL;
     this.fetchFn = opts.fetch ?? ((url) => fetch(url));
@@ -272,8 +288,60 @@ export class SceneEngine {
     });
   }
 
+  /**
+   * The data under pixel (px, py) of the viewport, in CSS pixels from its top-left: the nearest drawn
+   * surface or point, as vtk.js's hardware selector sees it. For selection and analysis; the UI does
+   * not use it yet.
+   */
+  async pick(px: number, py: number): Promise<PickResult | null> {
+    if (!this.ready || this.disposed) return null;
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    const rect = this.container.getBoundingClientRect();
+    const [width, height] = view.getSize();
+    if (!rect.width || !rect.height) return null;
+    // Display coordinates: device pixels from the bottom-left.
+    const x = Math.round((px / rect.width) * width);
+    const y = Math.round((1 - py / rect.height) * height);
+    if (!this.selector) {
+      // The scene renders with WebGL (GenericRenderWindow's default).
+      this.selector = vtkOpenGLHardwareSelector.newInstance();
+      this.selector.attach(view as vtkOpenGLRenderWindow, renderer);
+      this.selector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_CELLS);
+    }
+    const [node] = await this.selector.selectAsync(renderer, x, y, x, y);
+    const { prop, attributeID: cell } = node?.getProperties() ?? {};
+    if (!prop || cell === undefined || this.disposed) return null;
+
+    const at = this.layers.findIndex((l) => l.actors.includes(prop as vtkActor));
+    if (at >= 0) {
+      const corners = this.layers[at].cellTriangle(cell);
+      if (!corners) return null;
+      // The ray through the selected pixel's center, near to far plane, in scene coordinates
+      // (exaggeration undone). The selector reports what is drawn at the center.
+      const ve = this.store.doc.scene.verticalExaggeration;
+      const scene = (p: number[]): Vec3 => [p[0], p[1], p[2] / ve];
+      const [cx, cy] = [x + 0.5, y + 0.5];
+      const hit = lineTriangle(scene(view.displayToWorld(cx, cy, 0, renderer)), scene(view.displayToWorld(cx, cy, 1, renderer)), ...corners);
+      if (!hit) return null;
+      const { grid, id } = this.surfaceEntries[at];
+      const i = Math.min(grid.nx - 1, Math.max(0, Math.round((hit.point[0] - grid.xmin) / grid.dx)));
+      const j = Math.min(grid.ny - 1, Math.max(0, Math.round((hit.point[1] - grid.ymin) / grid.dy)));
+      const [hx, hy, hz] = hit.point;
+      return { kind: 'surface', layer: id, x: hx, y: hy, z: hz, node: { i, j }, value: grid.values[j * grid.nx + i] };
+    }
+    for (const [id, { layer }] of this.remotes) {
+      if (!layer.actors.includes(prop as vtkActor)) continue;
+      const p = layer.pointAt(cell);
+      return p && { kind: 'point', layer: id, x: p[0], y: p[1], z: p[2], index: cell };
+    }
+    return null;
+  }
+
   dispose(): void {
     this.disposed = true;
+    this.selector?.delete();
+    this.selector = null;
     this.motion.stop();
     this.unsubscribeStore();
     this.resizeObserver.disconnect();

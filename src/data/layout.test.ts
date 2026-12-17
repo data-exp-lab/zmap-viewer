@@ -59,3 +59,15 @@ describe('layout schema and validateLayout', () => {
     expect(() => validateLayout(layout, 'x')).not.toThrow();
   });
 });
+
+describe('surface formats', () => {
+  const layout = (format: unknown) => ({ gridDir: 'g', prjPath: 'p.prj', surfaces: [{ id: 'a', label: 'A', file: 'a', color: '#123456', format }] });
+  it('accepts known formats in the schema and validateLayout alike', () => {
+    expect(validateSchema(layout('zmap'))).toBe(true);
+    expect(validateLayout(layout('zmap'), 'test').surfaces[0].format).toBe('zmap');
+  });
+  it('refuses formats with no reader yet', () => {
+    expect(validateSchema(layout('geotiff'))).toBe(false);
+    expect(() => validateLayout(layout('geotiff'), 'test')).toThrow(/unknown format "geotiff".*zmap/);
+  });
+});
