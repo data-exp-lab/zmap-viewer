@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { sampleGrid, type RegularGrid } from '../data/grid';
 import type { GeoRaster } from '../geo/raster';
-import { drapeImage, rasterTexture } from './imageDrape';
+import { drapeImage, rasterTexture, rasterValueRange, rasterValues, sampleValues } from './imageDrape';
 
 const identity = (): void => {};
 
@@ -115,5 +115,58 @@ describe('drapeImage on a coarse target', () => {
     let xmax = 0;
     for (let q = 0; q < m.points.length / 3; q++) xmax = Math.max(xmax, m.points[3 * q]);
     expect(xmax).toBeLessThan(10);
+  });
+});
+
+describe('drapeImage on one large cell', () => {
+  // The flat plane: one cell, 0–100 000 both ways. A 20 × 10 pixel image of 100-unit pixels near its middle.
+  const plane: RegularGrid = { nx: 2, ny: 2, xmin: 0, ymin: 0, dx: 100_000, dy: 100_000, values: new Float32Array(4) };
+  const small = { width: 20, height: 10, transform: { x0: 50_000, a: 100, b: 0, y0: 51_000, d: 0, e: -100 } };
+
+  it('builds nodes only around the image', () => {
+    const mesh = drapeImage(plane, small, identity);
+    for (let q = 0; q < mesh.points.length; q += 3) {
+      expect(mesh.points[q]).toBeGreaterThan(45_000);
+      expect(mesh.points[q]).toBeLessThan(57_000);
+    }
+  });
+
+  it('fits about a node per pixel, within the node budget', () => {
+    const fit = drapeImage(plane, small, identity, { fitPixels: true });
+    expect(fit.points.length / 3).toBeGreaterThanOrEqual(21 * 11);
+    // 2000 × 1000 pixels of 10 units: 20 000 across, many first-pass steps, so little of the budget goes on the margin.
+    const capped = drapeImage(plane, { width: 2000, height: 1000, transform: { x0: 40_000, a: 10, b: 0, y0: 60_000, d: 0, e: -10 } }, identity, { fitPixels: true, maxNodes: 10_000 });
+    expect(capped.points.length / 3).toBeLessThanOrEqual(10_000);
+    expect(capped.points.length / 3).toBeGreaterThan(5_000);
+  });
+});
+
+describe('image values', () => {
+  const r = (bands: Float32Array[], nodata: number | null = null) => ({
+    width: 2,
+    height: 2,
+    bands,
+    nodata,
+    transform: { x0: 0, a: 1, b: 0, y0: 2, d: 0, e: -1 },
+    crs: {},
+  });
+
+  it('takes the first band, empty where nodata, NaN or alpha 0', () => {
+    expect([...rasterValues(r([Float32Array.of(1, -9, 3, 4)], -9))]).toEqual([1, NaN, 3, 4]);
+    expect([...rasterValues(r([Float32Array.of(1, 2, 3, 4), Float32Array.of(255, 255, 0, 255)]))]).toEqual([1, 2, NaN, 4]);
+    expect(rasterValueRange(r([Float32Array.of(5, NaN, -2, 4)]))).toEqual([-2, 5]);
+    expect(rasterValueRange(r([Float32Array.of(NaN, NaN, NaN, NaN)]))).toBeNull();
+  });
+
+  it('samples bilinearly between pixel centres, and the nearest pixel next to an empty one', () => {
+    // A 2 × 2 image in a 4 × 4 bordered texture: (u, v) for pixel position (col, row) from the top-left.
+    const tc = (col: number, row: number) => [(col + 1) / 4, 1 - (row + 1) / 4];
+    const values = Float32Array.of(0, 10, 20, 30);
+    const out = sampleValues(Float32Array.from([...tc(0.5, 0.5), ...tc(1, 0.5), ...tc(1, 1), ...tc(1.5, 1.5), ...tc(3, 1)]), 2, 2, values);
+    expect([...out.slice(0, 4)]).toEqual([0, 5, 15, 30]);
+    expect(out[4]).toBeNaN();
+    const gappy = Float32Array.of(0, NaN, 20, 30);
+    expect(sampleValues(Float32Array.from([...tc(1.4, 1.4), ...tc(0.6, 0.6)]), 2, 2, gappy)[0]).toBe(30);
+    expect(sampleValues(Float32Array.from(tc(1.2, 0.8)), 2, 2, gappy)[0]).toBeNaN();
   });
 });

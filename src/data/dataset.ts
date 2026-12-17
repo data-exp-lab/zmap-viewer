@@ -27,7 +27,8 @@ export class DatasetMissingError extends Error {
   }
 }
 
-export type Fetch =(url: string) => Promise<Response>;
+/** What the viewer reads files with: `fetch`, or a stand-in for files given another way. */
+export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 
 export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');

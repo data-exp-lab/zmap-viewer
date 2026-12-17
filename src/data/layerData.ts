@@ -1,6 +1,7 @@
 import type { LayerKind } from '../model/document';
 import type { PointCloudData } from '../scene/pointCloud';
 import type { Line2 } from '../scene/boundaries/drape';
+import type { TileSource } from '../geo/geotiff';
 import type { GeoRaster } from '../geo/raster';
 import type { RegularGrid } from './grid';
 
@@ -31,8 +32,8 @@ export interface LayerInfo {
 }
 
 /**
- * A layer's data, by kind. Data stays out of the document. A tiled kind (an image pyramid loaded
- * by view, say) would add a variant holding a tile source rather than arrays; see docs/data-types.md.
+ * A layer's data, by kind. Data stays out of the document. A tiled image holds a tile source
+ * rather than pixels; see docs/data-types.md.
  */
 export type LayerData =
   | { kind: 'surface'; grid: RegularGrid }
@@ -40,7 +41,9 @@ export type LayerData =
   /** Polylines in WGS84 lon/lat (projected with the scene's CRS) or already in scene x/y. */
   | { kind: 'lines'; lines: Line2[]; coordinates: 'lonlat' | 'scene' }
   /** A whole image in its own CRS: 1 band (gray), 2 (gray, alpha), 3 (RGB) or 4 (RGBA). */
-  | { kind: 'image'; raster: GeoRaster };
+  | { kind: 'image'; raster: GeoRaster }
+  /** A tiled image with overviews, loaded a tile at a time for the view. */
+  | { kind: 'image'; tiles: TileSource };
 
 /** Grid nodes, points or line vertices: what a layer's data holds, for progress and budgets. */
 export function layerDataSize(data: LayerData): number {
@@ -52,6 +55,7 @@ export function layerDataSize(data: LayerData): number {
     case 'lines':
       return data.lines.reduce((n, l) => n + l.length, 0);
     case 'image':
+      if ('tiles' in data) return (data.tiles.levels[0]?.width ?? 0) * (data.tiles.levels[0]?.height ?? 0);
       return data.raster.width * data.raster.height;
   }
 }

@@ -38,6 +38,11 @@ const cases: [string, unknown, boolean][] = [
   ['unknown layer kind', mutate((d) => (d.layers.a.kind = 'volume')), false],
   ['image draped on a surface', mutate((d) => (d.layers.photo.drapeTarget = 'b')), true],
   ['image with a line key', mutate((d) => (d.layers.photo.color = '#ffffff')), false],
+  ['image flat below datum', mutate((d) => (d.layers.photo.elevation = -2500)), true],
+  ['elevation not a number', mutate((d) => (d.layers[STATE_LINES].elevation = '100')), false],
+  ['image with a colormap range', mutate((d) => Object.assign(d.layers.photo, { colormap: 'Viridis (matplotlib)', range: [-35, 22.5] })), true],
+  ['image colormap unknown', mutate((d) => (d.layers.photo.colormap = 'jet')), false],
+  ['image range of one number', mutate((d) => (d.layers.photo.range = [3])), false],
   ['image opacity over 1', mutate((d) => (d.layers.photo.opacity = 2)), false],
   ['surface with a points key', mutate((d) => (d.layers.a.pointSize = 2)), false],
   ['unknown key', mutate((d) => (d.extra = 1)), false],
@@ -68,6 +73,8 @@ describe('document schema and validateDocument', () => {
 
   it('refuses a selection of a layer the document does not have', () => {
     expect(() => validateDocument(mutate((d) => (d.selectedLayers = ['gone'])))).toThrow('"gone" is not a layer');
+    // The schema cannot say low < high.
+    expect(() => validateDocument(mutate((d) => (d.layers.photo.range = [5, 5])))).toThrow('layers.photo.range');
   });
 
   it('lists the same colormaps as the viewer', () => {
@@ -94,14 +101,14 @@ describe('documentFor', () => {
     expect(Object.keys(doc.remote)).toEqual(['dem']);
     expect(doc.layers[STATE_LINES]).toMatchObject({ drapeTarget: null, color: '#0d0d0d' });
     // A points layer is not something to drape on.
-    expect(doc.layers.photo).toEqual({ kind: 'image', visible: false, opacity: 1, drapeTarget: null });
+    expect(doc.layers.photo).toEqual({ kind: 'image', visible: false, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null });
     expect(ignored.sort()).toEqual(['b', 'dem', 'gone', 'other']);
   });
 
   it("takes the source's defaults for a new layer and drops a saved layer of another kind", () => {
     expect(base().layers[STATE_LINES]).toMatchObject({ visible: false, width: 3 });
     expect(base().layers.dem).toMatchObject({ kind: 'points', visible: false, pointSize: 2 });
-    const saved = mutate((d) => (d.layers.a = { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null })) as ViewerDocument;
+    const saved = mutate((d) => (d.layers.a = { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null })) as ViewerDocument;
     const { doc, ignored } = documentFor(target, saved);
     expect(doc.layers.a).toEqual({ kind: 'surface', visible: true, opacity: 1 });
     expect(ignored).toEqual(['a']);
@@ -148,7 +155,7 @@ describe('upgradeDocument', () => {
     const doc = validateDocument(upgradeDocument(v1));
     expect(doc.v).toBe(2);
     expect(doc.layers.a).toEqual({ kind: 'surface', visible: false, opacity: 0.5 });
-    expect(doc.layers[STATE_LINES]).toEqual({ kind: 'lines', visible: true, color: '#111111', width: 4, drapeTarget: 'a' });
+    expect(doc.layers[STATE_LINES]).toEqual({ kind: 'lines', visible: true, color: '#111111', width: 4, drapeTarget: 'a', elevation: null });
     expect(doc.layers[COUNTY_LINES]).toMatchObject({ visible: false, drapeTarget: 'a' });
     expect(doc.layers.dem).toEqual({ kind: 'points', visible: true, pointSize: 3, opacity: 0.7, colormap: 'Grayscale' });
     expect(doc.remote.dem).toEqual({ outline: true, settings: { resolution: 2 } });

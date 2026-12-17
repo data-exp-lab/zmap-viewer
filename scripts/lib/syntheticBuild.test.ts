@@ -6,7 +6,7 @@ import { LAYOUT_FILE, readLayout } from '../surfaces.config.ts';
 import { makeSynthetic, SYNTHETIC_LAYOUT } from './synthetic.ts';
 import { compareBuildData } from './syntheticBuild.ts';
 
-const OPTS = { nx: 12, ny: 10, spacing: 45000 };
+const OPTS = { nx: 12, ny: 10, spacing: 45000, maxImageSize: 300 };
 
 let root: string;
 let reference: string;

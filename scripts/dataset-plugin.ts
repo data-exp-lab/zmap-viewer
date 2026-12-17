@@ -1,6 +1,7 @@
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
+import { parseRange } from '../src/data/range.ts';
 import { DEFAULT_DATASET_DIR, LAYOUT_FILE, datasetFiles, readLayout, type ResolvedDataset } from './surfaces.config.ts';
 
 /** URL path, under the app's base, at which the dataset directory is served. */
@@ -52,6 +53,24 @@ export function datasetPlugin(): Plugin {
         }
         const ext = extname(file).toLowerCase();
         res.setHeader('Content-Type', ext === '.json' ? 'application/json' : ext === '.tif' || ext === '.tiff' ? 'image/tiff' : 'text/plain; charset=utf-8');
+        // Range requests let image tiles be read from a large file without fetching all of it.
+        const size = statSync(file).size;
+        const range = parseRange(req.headers.range, size);
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (range === 'unsatisfiable') {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${size}`);
+          res.end();
+          return;
+        }
+        if (range) {
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+          res.setHeader('Content-Length', String(range.end - range.start + 1));
+          createReadStream(file, { start: range.start, end: range.end }).pipe(res);
+          return;
+        }
+        res.setHeader('Content-Length', String(size));
         createReadStream(file).pipe(res);
       });
     },
