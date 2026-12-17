@@ -159,6 +159,34 @@ Image and line layers are draped on a surface or lie flat. Flat, they sit on a p
 null, so a map of a subsurface horizon can sit at its depth. Draped, `drapeTarget` names the
 surface. Remote point layers (a DEM, say) are not drape targets yet.
 
+## Drilled holes
+
+A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `src/data/holes.ts` reads them without a fixed layout:
+
+- Columns are recognized by name (`detectColumns`): hole id, latitude and longitude, collar elevation, depth, from and to, thickness, total depth. Units in names (`depth_ft`, `Top (m)`) are ignored; the set's `unit` says feet or metres.
+- A table with depths is **samples** (a sensor log); one with from and to, or thicknesses added up from the top, is **intervals** (layers). A table with neither is a collar table, joined to the others by hole id. Without a hole id column, a hole is its location.
+- Every other column is a property if it varies down a hole, and hole metadata if it has one value per hole. Numbers or categories are told apart by their values.
+- Depths are below the collar and holes are vertical. Deviation surveys (azimuth, dip) would add a path per hole; the drawing and the logs take depth along the hole, so they would follow it.
+
+Each hole is a layer (`<set id>:<hole id>`, kind `hole`), grouped by set in the layer list. Picking the group picks every hole, so the properties panel sets the property shown, colormap, range, width and collar source on all of them at once, or on one hole picked alone. Holes of a set share their color scales (`propertySummary`) and category colors (`src/model/categories.ts`, the same in the 3D view and the charts).
+
+The collar is the tables' elevation or, per hole, the DEM's ground there (`demElevations`, the ImageServer's `getSamples`, one request per 200 holes).
+
+**In the scene** (vtk.js, `HoleLayer`): a thin stem from collar to total depth, with the shown property over it, by interval or blended between samples. Clicking a hole picks it (picked on screen, `pickSegments.ts`, since lines are too thin for the hardware selector); Ctrl-click adds it; double-click frames it. The panel has *Zoom to*, *Show only these* and *Show all holes*.
+
+**In the log view** (Vega-Lite, loaded when the view first opens; `src/analysis/logs.ts` and `logCharts.ts`): the picked holes side by side, intervals as fill and a numeric property as a curve. Holes are sorted by name, collar elevation, total depth, position, any metadata column, or the depth of a category's top. The vertical axis is depth below the collar, elevation (collars from the tables or the DEM), or depth below a chosen top (flattened). An overview map of every hole in the set picks holes by brushing, and clicking a log flies the camera to its hole. Both charts change only the document's selection, so the scene, the layer list and the panel follow them; vtk.js and Vega never talk to each other directly.
+
+One actor pair per hole is fine for hundreds of holes. For many thousands, a set would be drawn as one polydata per set with per-hole cell ranges, and the document entries stay as they are.
+
+### Planned: surfaces through holes
+
+Picking a top (a category's top in a property, as for flattening) in the selected holes gives scattered points (x, y, elevation). Two ways to make a surface from them:
+
+- **Gridded**: interpolate onto a regular grid over the holes (inverse distance, or minimum curvature) and `putLayer` it as a `surface`. It is then like any other surface: colored, picked, sent to Python, compared with the dataset's surfaces.
+- **Triangulated**: a TIN through the points. vtk.js has no 2D Delaunay filter, so this needs a small library (such as delaunator) and a mesh layer kind.
+
+Gridded comes first, since it needs nothing new in the scene. A depth brush in the log view could also highlight that depth range on the holes in 3D.
+
 ## Selection
 
 - The current selection is something a person sets, so it goes in the viewer document (as

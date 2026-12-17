@@ -4,6 +4,7 @@ import type { Line2 } from '../scene/boundaries/drape';
 import type { TileSource } from '../geo/geotiff';
 import type { GeoRaster } from '../geo/raster';
 import type { RegularGrid } from './grid';
+import type { Hole, HoleSet } from './holes';
 
 /**
  * Layers, wherever their data comes from. Every layer has a kind, which decides how it is drawn
@@ -29,6 +30,8 @@ export interface LayerInfo {
   color?: string;
   /** Where the data came from, for credit. */
   attribution?: string;
+  /** Layers listed together, such as the holes of one hole set: picking the group picks them all. */
+  group?: { id: string; label: string };
 }
 
 /**
@@ -43,7 +46,9 @@ export type LayerData =
   /** A whole image in its own CRS: 1 band (gray), 2 (gray, alpha), 3 (RGB) or 4 (RGBA). */
   | { kind: 'image'; raster: GeoRaster }
   /** A tiled image with overviews, loaded a tile at a time for the view. */
-  | { kind: 'image'; tiles: TileSource };
+  | { kind: 'image'; tiles: TileSource }
+  /** One drilled hole, with the set it belongs to: holes of a set share color scales and categories. */
+  | { kind: 'hole'; hole: Hole; set: HoleSet };
 
 /** Grid nodes, points or line vertices: what a layer's data holds, for progress and budgets. */
 export function layerDataSize(data: LayerData): number {
@@ -57,5 +62,7 @@ export function layerDataSize(data: LayerData): number {
     case 'image':
       if ('tiles' in data) return (data.tiles.levels[0]?.width ?? 0) * (data.tiles.levels[0]?.height ?? 0);
       return data.raster.width * data.raster.height;
+    case 'hole':
+      return Object.values(data.hole.values).reduce((n, v) => n + v.from.length, 0);
   }
 }

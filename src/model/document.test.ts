@@ -3,7 +3,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it, vi } from 'vitest';
 import { COLORMAPS } from './colormaps';
 import { diffDocuments } from './diff';
-import { COUNTY_LINES, documentFor, emptyDocument, STATE_LINES, upgradeDocument, validateDocument, type ViewerDocument } from './document';
+import { COUNTY_LINES, defaultLayerSettings, documentFor, emptyDocument, STATE_LINES, upgradeDocument, validateDocument, type ViewerDocument } from './document';
 import { DocumentStore } from './store';
 import { MAX_VIEW_BYTES, parseView, parseViewHash, readViewFile, serializeView, viewHash, ViewTooLargeError } from './viewFile';
 
@@ -28,6 +28,13 @@ const mutate = (f: (d: Record<string, any>) => void): unknown => {
   f(d);
   return d;
 };
+
+/** The document with one hole layer, `f` applied to its settings. */
+const withHole = (f: (h: Record<string, any>) => void): unknown =>
+  mutate((d) => {
+    d.layers['holes:A-1'] = defaultLayerSettings('hole');
+    f(d.layers['holes:A-1']);
+  });
 
 const cases: [string, unknown, boolean][] = [
   ['empty', emptyDocument(), true],
@@ -60,6 +67,15 @@ const cases: [string, unknown, boolean][] = [
   ['with selected layers', mutate((d) => (d.selectedLayers = ['b', 'photo'])), true],
   ['selecting a layer twice', mutate((d) => (d.selectedLayers = ['a', 'a'])), false],
   ['selection not a list', mutate((d) => (d.selectedLayers = 'a')), false],
+  ['hole showing a property on a set range', withHole((h) => Object.assign(h, { property: 'gamma', range: [0, 150], width: 6 })), true],
+  ['hole collar from the DEM', withHole((h) => (h.collar = 'dem')), true],
+  ['hole collar from a surface', withHole((h) => (h.collar = 'surface')), false],
+  ['hole too wide', withHole((h) => (h.width = 40)), false],
+  ['hole with an image key', withHole((h) => (h.opacity = 1)), false],
+  ['logs sorted by a top, flattened', mutate((d) => Object.assign(d.logs, { sortBy: 'top:unit=Shale', datum: 'flatten', flattenOn: 'unit=Shale' })), true],
+  ['logs on elevations from the DEM', mutate((d) => Object.assign(d.logs, { datum: 'elevation', collar: 'dem', fill: 'unit', curve: 'gamma' })), true],
+  ['logs with an unknown datum', mutate((d) => (d.logs.datum = 'sea level')), false],
+  ['logs missing', mutate((d) => delete d.logs), false],
   ['bad camera', mutate((d) => (d.camera = { ...camera, position: [0, 0] })), false],
   ['camera with extra key', mutate((d) => (d.camera = { ...camera, roll: 1 })), false],
 ];

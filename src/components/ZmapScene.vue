@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
@@ -10,6 +10,11 @@ import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
 import ShareControls from './ShareControls.vue';
 import ViewerPanel, { type PanelActions } from './ViewerPanel.vue';
+import type { Hole, HoleSet } from '../data/holes';
+import type { LogHole } from '../analysis/logs';
+
+// Loads Vega only when the logs are first opened.
+const HoleLogs = defineAsyncComponent(() => import('./HoleLogs.vue'));
 
 const props = defineProps<{ source?: DataSource; initialView?: ViewerDocument }>();
 const emit = defineEmits<{ browse: [] }>();
@@ -35,6 +40,42 @@ let shareHost: ShareHost | null = null;
 let shareGeneration = 0;
 
 const phase = computed(() => status.value?.phase ?? 'loading');
+const logsOpen = ref(false);
+const holesOf = (ids?: readonly string[]): LogHole[] => engine?.holes(ids) ?? [];
+const demGround = (set: HoleSet): Promise<Map<Hole, number>> => engine?.demGround(set) ?? Promise.reject(new Error('no scene'));
+/**
+ * A click (not a drag) on a hole picks it; Ctrl/Cmd-click adds it or takes it out. A double click
+ * on a hole frames it. Clicks elsewhere leave the selection alone: they are how views are turned.
+ */
+let down: { x: number; y: number } | null = null;
+function viewportPoint(e: MouseEvent): { x: number; y: number } {
+  const rect = container.value!.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+function onPointerDown(e: PointerEvent): void {
+  down = e.button === 0 ? viewportPoint(e) : null;
+}
+function onPointerUp(e: PointerEvent): void {
+  const start = down;
+  down = null;
+  if (!start || !engine || e.button !== 0) return;
+  const p = viewportPoint(e);
+  if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
+  const id = engine.pickHole(p.x, p.y);
+  if (!id) return;
+  const sel = doc.value.selectedLayers;
+  const toggle = e.ctrlKey || e.metaKey;
+  actions.set(['selectedLayers'], toggle ? (sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]) : [id]);
+}
+function onDoubleClick(e: MouseEvent): void {
+  if (!engine) return;
+  const p = viewportPoint(e);
+  const id = engine.pickHole(p.x, p.y);
+  if (id) engine.frameLayers([id]);
+}
+
+/** The logs close when no hole is selected. */
+const showLogs = computed(() => logsOpen.value && status.value !== null && holesOf(doc.value.selectedLayers).length > 0);
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -58,6 +99,10 @@ const actions: PanelActions = {
     }
   },
   removeLayer: (id) => engine?.removeLayer(id),
+  showLogs() {
+    logsOpen.value = true;
+  },
+  frameLayers: (ids) => engine?.frameLayers(ids),
   resetCamera() {
     shareHost?.userInteracted();
     engine?.resetCamera();
@@ -170,7 +215,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="zmap-scene">
-    <div ref="container" class="viewport"></div>
+    <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
     <ViewerPanel
       v-if="phase === 'ready' && status"
       :doc="doc"
@@ -179,6 +224,16 @@ onBeforeUnmount(() => {
       :skipped-files="source?.skipped ?? []"
       :view-message="viewMessage"
       :actions="actions"
+    />
+    <HoleLogs
+      v-if="showLogs && status"
+      :doc="doc"
+      :status="status"
+      :holes="holesOf"
+      :dem-ground="demGround"
+      @apply="actions.apply"
+      @frame="actions.frameLayers"
+      @close="logsOpen = false"
     />
     <ShareControls
       v-if="phase === 'ready'"

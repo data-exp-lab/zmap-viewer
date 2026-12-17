@@ -85,6 +85,37 @@
           }
         }
       }
+    },
+    "holes": {
+      "type": "array",
+      "description": "Sets of drilled holes from CSV tables. Ids must be unique and differ from the surface and image ids; only validateLayout checks that.",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "Stable id; each hole's layer id is this, a colon and the hole's id."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name shown in the viewer."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "CSV paths, relative to the dataset directory; they may not leave it. A collar table (hole id, latitude, longitude, elevation) and data tables (depths, or from and to, or thickness), or data tables alone."
+          },
+          "unit": {
+            "enum": ["ft", "m"],
+            "description": "Unit of the depths and elevations in the tables; feet by default."
+          }
+        }
+      }
     }
   }
 }

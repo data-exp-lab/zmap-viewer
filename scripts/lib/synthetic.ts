@@ -5,6 +5,7 @@ import proj4 from 'proj4';
 import { PALETTE } from '../../src/data/palette.ts';
 import type { ZmapGrid } from '../../src/data/zmap.ts';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
+import { HOLE_FILES, makeSyntheticHoles } from './syntheticHoles.ts';
 import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from './tiff.ts';
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../schemas/layout.schema.json', import.meta.url));
@@ -20,6 +21,7 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
     { id: 'synthetic_anomaly', label: 'Synthetic anomaly', file: 'images/synthetic_anomaly.tif' },
     { id: 'synthetic_anomaly_tiled', label: 'Synthetic anomaly (tiled)', file: 'images/synthetic_anomaly_tiled.tif' },
   ],
+  holes: [{ id: 'synthetic_holes', label: 'Synthetic holes', files: [HOLE_FILES.collars, HOLE_FILES.lithology, HOLE_FILES.gamma] }],
 };
 
 /** Pixel sizes of the synthetic images, degrees: one small enough to read whole, one large and tiled. */
@@ -355,6 +357,13 @@ export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): Synt
     const path = join(outDir, im.file);
     mkdirSync(dirname(path), { recursive: true });
     writeFileSync(path, images[im.id]());
+  }
+
+  // A 14 × 12 lattice: about a hundred holes fall where every formation is present.
+  const holes = makeSyntheticHoles(grids, toLonLat as (xy: [number, number]) => number[], 14, 12);
+  for (const [key, file] of Object.entries(HOLE_FILES) as [keyof typeof HOLE_FILES, string][]) {
+    mkdirSync(dirname(join(outDir, file)), { recursive: true });
+    writeFileSync(join(outDir, file), holes.files[key]);
   }
 
   return summary;

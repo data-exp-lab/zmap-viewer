@@ -20,6 +20,18 @@ export function selectLayers(selected: readonly string[], order: readonly string
   return [...selected.filter((s) => !range.includes(s)), ...range];
 }
 
+/**
+ * The selection after clicking a group of layers (a hole set): plain picks just the group; Ctrl/Cmd
+ * takes the group out if all of it is picked and adds it otherwise. The group's last id ends up last.
+ */
+export function selectGroup(selected: readonly string[], ids: readonly string[], mode: Exclude<SelectMode, 'range'>): string[] {
+  if (mode === 'replace') return [...ids];
+  const group = new Set(ids);
+  const rest = selected.filter((s) => !group.has(s));
+  const all = selected.length - rest.length === group.size;
+  return all ? rest : [...rest, ...ids];
+}
+
 /** A field whose value differs among the selected layers. */
 export const MIXED = Symbol('mixed');
 

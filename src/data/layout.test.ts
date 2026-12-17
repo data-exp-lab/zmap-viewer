@@ -13,6 +13,8 @@ const base = { gridDir: 'grids', prjPath: 'p.prj', surfaces: [surface] };
 const without = (o: Record<string, unknown>, k: string) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== k));
 const image = { id: 'photo', label: 'Photo', file: 'images/photo.tif' };
 const withImage = (patch: Record<string, unknown>) => ({ ...base, images: [{ ...image, ...patch }] });
+const holes = { id: 'wells', label: 'Wells', files: ['holes/collars.csv', 'holes/logs.csv'] };
+const withHoles = (patch: Record<string, unknown>) => ({ ...base, holes: [{ ...holes, ...patch }] });
 const withSurface = (patch: Record<string, unknown>) => ({ ...base, surfaces: [{ ...surface, ...patch }] });
 
 /** [name, layout, valid for source layouts, valid for fully listed layouts]; the latter defaults to the former. */
@@ -36,6 +38,11 @@ const cases: [string, unknown, boolean, boolean?][] = [
   ['image without a file', { ...base, images: [without(image, 'file')] }, false],
   ['image with an unknown key', withImage({ color: '#ffffff' }), false],
   ['image with a bad id', withImage({ id: 'Photo' }), false],
+  ['with holes', withHoles({}), true],
+  ['holes in metres', withHoles({ unit: 'm' }), true],
+  ['holes in fathoms', withHoles({ unit: 'fathom' }), false],
+  ['holes without files', withHoles({ files: [] }), false],
+  ['holes with an unknown key', withHoles({ color: '#ffffff' }), false],
 ];
 
 describe('layout schema and validateLayout', () => {
@@ -90,5 +97,12 @@ describe('surface formats', () => {
   it('refuses formats with no reader yet', () => {
     expect(validateSchema(layout('geotiff'))).toBe(false);
     expect(() => validateLayout(layout('geotiff'), 'test')).toThrow(/unknown format "geotiff".*zmap/);
+  });
+});
+
+describe('hole sets in a layout', () => {
+  it('refuses files outside the dataset and ids already used', () => {
+    expect(() => validateSourceLayout(withHoles({ files: ['../secret.csv'] }), 'x')).toThrow('inside the dataset directory');
+    expect(() => validateSourceLayout({ ...withHoles({ id: 'photo' }), images: [image] }, 'x')).toThrow('already used');
   });
 });

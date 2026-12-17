@@ -14,6 +14,8 @@ export interface DocumentDiff {
   /** By remote id: the top-level fields that differ, and the keys of `settings` that differ. */
   remote: Record<string, { fields: string[]; settings: string[] }>;
   camera: boolean;
+  selectedLayers: boolean;
+  logs: boolean;
 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -44,6 +46,8 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
     layers,
     remote,
     camera: !same(prev.camera, next.camera),
+    selectedLayers: !same(prev.selectedLayers, next.selectedLayers),
+    logs: !same(prev.logs, next.logs),
   };
 }
 
@@ -61,5 +65,7 @@ export function everything(doc: ViewerDocument): DocumentDiff {
     layers,
     remote,
     camera: true,
+    selectedLayers: true,
+    logs: true,
   };
 }

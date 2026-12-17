@@ -216,3 +216,31 @@ describe('z-order', () => {
     await expect(readLayout(bad)).rejects.toThrow(/z-order must be a number/);
   });
 });
+
+describe('synthetic holes', () => {
+  it('reads back as holes whose formation tops lie on the synthetic surfaces', async () => {
+    const { readHoleTables } = await import('../../src/data/holes.ts');
+    const { sampleGrid } = await import('../../src/data/grid.ts');
+    const proj4 = (await import('proj4')).default;
+    const { SYNTHETIC_PRJ } = await import('./synthetic.ts');
+    const files = SYNTHETIC_LAYOUT.holes![0].files;
+    const set = readHoleTables(files.map((f) => ({ name: f, text: readFileSync(join(src, f), 'utf8') })));
+    expect(set.warnings).toEqual([]);
+    expect(set.holes.length).toBeGreaterThan(0);
+    expect(set.properties.map((p) => [p.name, p.shape, p.type])).toEqual([
+      ['formation', 'intervals', 'category'],
+      ['lithology', 'intervals', 'category'],
+      ['gamma_api', 'samples', 'number'],
+    ]);
+    expect(set.meta.map((m) => m.name)).toEqual(['operator', 'year', 'status']);
+    const toNative = proj4('EPSG:4326', SYNTHETIC_PRJ).forward as (p: [number, number]) => number[];
+    const grids = SURFACES.map((_, k) => parseZmap(readFileSync(gridPath(src, k), 'utf8')));
+    for (const hole of set.holes.slice(0, 5)) {
+      const [x, y] = toNative([hole.lon, hole.lat]);
+      const f = hole.values.formation;
+      const top3 = f.from[f.categories!.indexOf('Layer 3')];
+      // Written to 0.1 ft, and the location to 1e-6 degrees.
+      expect(hole.elevation! - top3).toBeCloseTo(sampleGrid(grids[2], x, y)!.z, -1);
+    }
+  });
+});
