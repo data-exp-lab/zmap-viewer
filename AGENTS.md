@@ -6,9 +6,11 @@ Instructions for AI coding agents working in this repository. Read `README.md` f
 
 A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vite and tested with vitest. Node v24 and npm 11.
 
-- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), ZMAP parsing (`zmap.ts`), fetching (`dataset.ts`).
+- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), the format-neutral grid (`grid.ts`), grid readers by format (`readers.ts`; ZMAP parsing in `zmap.ts`), fetching (`dataset.ts`).
 - `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), camera maths in the domain frame (`camera.ts`), and saved views and view links (`viewFile.ts`).
-- `src/scene/`: vtk.js scene layers (`layers.ts`) and `engine.ts`, which draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`.
+- `src/analysis/`: operations on data: selections applied as masks over grid nodes and points (`select.ts`), contour lines (`contours.ts`).
+- `src/geo/`: coordinate systems (`crs.ts`), geo-registered rasters (`raster.ts`), GeoJSON in and out (`geojson.ts`). See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
+- `src/scene/`: vtk.js views by layer kind (`layers.ts` for surfaces, `pointCloud.ts`, `lineLayer.ts`) and `engine.ts`, which keeps every layer in one registry (whatever the origin: dataset, remote, bundled, or `putLayer`), draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`. The layer model is described in `docs/data-types.md`.
 - `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
 - `src/python/`: the experimental Python panel: Pyodide on the main thread (`runtime.ts`), the `viewer` module scripts import (`viewer.py`), and the downloaded script (`session.ts`). `PythonPanel.vue` hosts it with CodeMirror; the app passes it to `ZmapScene`, so the widget does not bundle it.
 - `src/widget/`: the Jupyter widget's entry (`index.ts`) and its message protocol with Python (`protocol.ts`). `vite.widget.config.ts` builds it into `python/src/zmap_viewer/static/` (never committed).
@@ -17,6 +19,7 @@ A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vit
 
 Changes to what a person can set go in the document (and its schema), not in component state. Anything derived from data stays out of it.
 - `scripts/`: Node-side tooling run with `tsx`: the Vite dataset plugin, the synthetic dataset generator (`make-synthetic.ts`, `lib/synthetic.ts`) and `agent-queue.sh`.
+- `desktop/`: the Electron desktop app, its own npm package (`desktop/README.md`). It must never contain data.
 - `data-sources.yaml`: every data input and output. Update it when you add a data source.
 
 ## Commands

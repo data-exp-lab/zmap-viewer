@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { documentFor } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { bindStore, KERNEL, PROTOCOL_VERSION, type LayerAccess, type ToKernel, type WidgetModel } from './protocol';
-import { PART_BYTES, type LayerData } from './layers';
+import { PART_BYTES, type WireLayer } from './layers';
 
 function fakeModel() {
   const sent: ToKernel[] = [];
@@ -19,13 +19,19 @@ function fakeModel() {
   return { model, sent, sentBuffers, receive: (msg: unknown, buffers: DataView[] = []) => handler?.(msg, buffers), attached: () => handler !== null };
 }
 
-const target = { surfaceIds: ['a', 'b'], remote: [{ id: 'dem', defaultSettings: { resolution: 1 } }] };
+const target = {
+  layers: [
+    { id: 'a', kind: 'surface' as const },
+    { id: 'b', kind: 'surface' as const },
+  ],
+  remote: [{ id: 'dem', defaultSettings: { resolution: 1 } }],
+};
 
 function setup(layers?: LayerAccess) {
   const store = new DocumentStore();
   const m = fakeModel();
   const onFiles = vi.fn();
-  const unbind = bindStore(store, m.model, { remote: target.remote, onFiles, layers });
+  const unbind = bindStore(store, m.model, { onFiles, layers });
   const load = () => store.replace(documentFor(target).doc, 'load');
   return { store, ...m, onFiles, unbind, load };
 }
@@ -45,8 +51,8 @@ describe('bindStore', () => {
     const s = setup();
     s.load();
     expect(s.sent.at(-1)).toEqual({ type: 'snapshot', doc: s.store.doc });
-    s.store.set(['surfaces', 'a', 'opacity'], 0.5, 'ui');
-    expect(s.sent.at(-1)).toEqual({ type: 'changes', changes: [{ path: ['surfaces', 'a', 'opacity'], value: 0.5 }] });
+    s.store.set(['layers', 'a', 'opacity'], 0.5, 'ui');
+    expect(s.sent.at(-1)).toEqual({ type: 'changes', changes: [{ path: ['layers', 'a', 'opacity'], value: 0.5 }] });
   });
 
   it('applies changes from Python without echoing them', () => {
@@ -58,14 +64,14 @@ describe('bindStore', () => {
     expect(s.sent.length).toBe(before);
   });
 
-  it('fits a view from Python to the dataset and sends the result back whole', () => {
-    const s = setup();
+  it('hands a view from Python to the scene, which fits it, and sends the result back whole', () => {
+    const openView = vi.fn<LayerAccess['openView']>();
+    const s = setup({ get: () => null, put: vi.fn(), remove: vi.fn(), openView });
     s.load();
-    const view = documentFor({ surfaceIds: ['a', 'gone'], remote: [] }).doc;
-    view.surfaces.a.visible = false;
+    const view = documentFor({ layers: [{ id: 'a', kind: 'surface' }, { id: 'gone', kind: 'surface' }], remote: [] }).doc;
     s.receive({ type: 'view', doc: view });
-    expect(Object.keys(s.store.doc.surfaces)).toEqual(['a', 'b']);
-    expect(s.store.doc.surfaces.a.visible).toBe(false);
+    expect(openView).toHaveBeenCalledWith(view);
+    s.store.replace(documentFor(target, view).doc, KERNEL);
     expect(s.sent.at(-1)).toEqual({ type: 'snapshot', doc: s.store.doc });
   });
 
@@ -76,7 +82,7 @@ describe('bindStore', () => {
     expect(s.sent.at(-2)).toMatchObject({ type: 'error' });
     expect(s.sent.at(-1)).toEqual({ type: 'snapshot', doc: s.store.doc });
     expect(s.store.doc.scene.verticalExaggeration).toBe(25);
-    s.receive({ type: 'view', doc: { v: 1 } });
+    s.receive({ type: 'view', doc: { v: 0 } });
     expect(s.sent.at(-2)).toMatchObject({ type: 'error' });
   });
 
@@ -99,7 +105,7 @@ describe('bindStore', () => {
 });
 
 describe('layers', () => {
-  const surface: LayerData = {
+  const surface: WireLayer = {
     kind: 'surface',
     id: 'a',
     label: 'A',
@@ -107,20 +113,29 @@ describe('layers', () => {
     grid: { nx: 2, ny: 2, xmin: 0, ymin: 0, dx: 1, dy: 1 },
     values: Float32Array.of(1, 2, 3, NaN),
   };
-  const access = (data: LayerData | null) => ({
+  const access = (data: WireLayer | null) => ({
     get: (id: string) => (data && id === data.id ? data : null),
     put: vi.fn<LayerAccess['put']>(),
     remove: vi.fn<LayerAccess['remove']>(),
+    openView: vi.fn<LayerAccess['openView']>(),
   });
 
   it('answers a request with the layer, tagged with the request and the view', () => {
     const s = setup(access(surface));
     s.receive({ type: 'get', request: 7, id: 'a' });
     const reply = s.sent.at(-1) as Record<string, unknown>;
-    expect(reply).toMatchObject({ type: 'layer', request: 7, part: 0, parts: 1, kind: 'surface', id: 'a', grid: surface.grid });
+    expect(reply).toMatchObject({ type: 'layer', request: 7, part: 0, parts: 1, kind: 'surface', id: 'a', dtype: 'float32', grid: surface.grid });
     expect(typeof reply.view).toBe('string');
     expect(reply).not.toHaveProperty('values');
     expect(Array.from(new Float32Array(s.sentBuffers.at(-1)![0]))).toEqual([1, 2, 3, NaN]);
+  });
+
+  it('sends lines as float64 x, y pairs with a count per line', () => {
+    const lines: WireLayer = { kind: 'lines', id: 'l', label: 'L', counts: [2, 3], values: Float64Array.of(0, 0, 1, 1, 5, 5, 6, 6, 7, 7) };
+    const s = setup(access(lines));
+    s.receive({ type: 'get', request: 2, id: 'l' });
+    expect(s.sent.at(-1)).toMatchObject({ kind: 'lines', counts: [2, 3], dtype: 'float64' });
+    expect(Array.from(new Float64Array(s.sentBuffers.at(-1)![0]))).toEqual([0, 0, 1, 1, 5, 5, 6, 6, 7, 7]);
   });
 
   it('says why when there is no such layer', () => {
@@ -131,7 +146,7 @@ describe('layers', () => {
 
   it('splits large layers into parts Python can join', () => {
     const n = Math.ceil((2.5 * PART_BYTES) / 4);
-    const big: LayerData = { ...surface, grid: { ...surface.grid, nx: n, ny: 1 }, values: Float32Array.from({ length: n }, (_, i) => i) };
+    const big: WireLayer = { ...surface, kind: 'surface', grid: { ...surface.grid, nx: n, ny: 1 }, values: Float32Array.from({ length: n }, (_, i) => i) };
     const s = setup(access(big));
     s.receive({ type: 'get', request: 1, id: 'a' });
     const parts = s.sent.slice(-3) as Record<string, unknown>[];
@@ -140,24 +155,64 @@ describe('layers', () => {
     expect(new Float32Array(joined.buffer)).toEqual(big.values);
   });
 
-  it('puts and removes surfaces, refusing bad ones', () => {
+  it('puts surfaces and removes layers, refusing bad ones', () => {
     const a = access(null);
     const s = setup(a);
     s.load();
-    const values = Float32Array.of(1, 2, 3, NaN);
+    const values = Float32Array.of(1, 2, 3, Infinity);
     const grid = { nx: 2, ny: 2, xmin: 10, ymin: 20, dx: 5, dy: 5 };
-    s.receive({ type: 'putSurface', surface: { id: 'new', label: 'New', color: '#abcdef' }, grid }, [new DataView(values.buffer)]);
+    const layer = { id: 'new', label: 'New', kind: 'surface', color: '#abcdef' };
+    s.receive({ type: 'putLayer', layer, grid }, [new DataView(values.buffer)]);
     expect(a.put).toHaveBeenCalledTimes(1);
-    const put = a.put.mock.calls[0][0];
-    expect(put).toMatchObject({ id: 'new', zmin: 1, zmax: 3, nullCount: 1, grid: { nx: 2, ny: 2, xmax: 15, ymax: 25 } });
+    const [info, data] = a.put.mock.calls[0];
+    expect(info).toEqual(layer);
+    expect(data).toMatchObject({ kind: 'surface', grid: { nx: 2, ny: 2, xmin: 10, ymin: 20 } });
+    expect(Number.isNaN((data as { grid: { values: Float32Array } }).grid.values[3])).toBe(true);
 
-    s.receive({ type: 'putSurface', surface: { id: '../x', label: 'X', color: '#abcdef' }, grid }, [new DataView(values.buffer)]);
-    s.receive({ type: 'putSurface', surface: { id: 'x', label: 'X', color: '#abcdef' }, grid }, [new DataView(new ArrayBuffer(8))]);
-    s.receive({ type: 'putSurface', surface: { id: 'x', label: 'X', color: '#abcdef' }, grid: { ...grid, nx: 1e5, ny: 1e5 } }, []);
+    s.receive({ type: 'putLayer', layer: { ...layer, id: '../x' }, grid }, [new DataView(values.buffer)]);
+    s.receive({ type: 'putLayer', layer, grid }, [new DataView(new ArrayBuffer(8))]);
+    s.receive({ type: 'putLayer', layer, grid: { ...grid, nx: 1e5, ny: 1e5 } }, []);
+    s.receive({ type: 'putLayer', layer: { ...layer, kind: 'image' }, grid }, [new DataView(values.buffer)]);
+    s.receive({ type: 'putLayer', layer, grid }, [new DataView(Float32Array.of(NaN, NaN, NaN, NaN).buffer)]);
     expect(a.put).toHaveBeenCalledTimes(1);
-    expect(s.sent.filter((m) => m.type === 'error')).toHaveLength(3);
+    expect(s.sent.filter((m) => m.type === 'error')).toHaveLength(5);
 
-    s.receive({ type: 'removeSurface', id: 'a' });
-    expect(a.remove).toHaveBeenCalledWith('a');
+    s.receive({ type: 'removeLayer', id: 'new' });
+    expect(a.remove).toHaveBeenCalledWith('new');
+  });
+
+  it('puts points, with their elevations, and checks the counts', () => {
+    const a = access(null);
+    const s = setup(a);
+    s.load();
+    const positions = Float32Array.of(0, 0, 0, 1, 1, 1);
+    const elevations = Float32Array.of(500, 510);
+    const msg = { type: 'putLayer', layer: { id: 'p', label: 'P', kind: 'points' }, origin: [100, 200, 0], count: 2 };
+    s.receive(msg, [new DataView(positions.buffer), new DataView(elevations.buffer)]);
+    expect(a.put.mock.calls[0][1]).toMatchObject({ kind: 'points', points: { origin: [100, 200, 0], positions, elevations } });
+    s.receive({ ...msg, count: 3 }, [new DataView(positions.buffer), new DataView(elevations.buffer)]);
+    s.receive({ ...msg, origin: [1, 2] }, [new DataView(positions.buffer), new DataView(elevations.buffer)]);
+    expect(a.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts lines in lon/lat or scene coordinates', () => {
+    const a = access(null);
+    const s = setup(a);
+    s.load();
+    const xy = Float64Array.of(-88, 40, -88.1, 40.1, -88.2, 40, -88, 40.2, -88.3, 40.3);
+    const msg = { type: 'putLayer', layer: { id: 'faults', label: 'Faults', kind: 'lines' }, coordinates: 'lonlat', counts: [2, 3] };
+    s.receive(msg, [new DataView(xy.buffer)]);
+    expect(a.put.mock.calls[0][1]).toEqual({
+      kind: 'lines',
+      coordinates: 'lonlat',
+      lines: [
+        [[-88, 40], [-88.1, 40.1]],
+        [[-88.2, 40], [-88, 40.2], [-88.3, 40.3]],
+      ],
+    });
+    s.receive({ ...msg, counts: [1, 4] }, [new DataView(xy.buffer)]);
+    s.receive({ ...msg, coordinates: 'utm' }, [new DataView(xy.buffer)]);
+    s.receive({ ...msg, counts: [2, 2] }, [new DataView(xy.buffer)]);
+    expect(a.put).toHaveBeenCalledTimes(1);
   });
 });

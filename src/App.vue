@@ -4,7 +4,8 @@ import { useTheme } from './components/useTheme';
 import { isThemeChoice, type ThemeChoice } from './theme';
 import './theme.css';
 import ZmapScene from './components/ZmapScene.vue';
-import { hasViewHash, parseViewHash } from './model/viewFile';
+import { hasViewHash, parseView, parseViewHash } from './model/viewFile';
+import { desktop } from './desktop';
 import type { ViewerDocument } from './model/document';
 import { parseJoinHash } from './sync/transport';
 import {
@@ -19,17 +20,18 @@ import { resolveDatasetLayout } from './data/resolveDataset';
 import { remoteSources } from './remote/sources';
 
 /** A follower link opens the follower view, which loads no dataset. */
-const joinKey = parseJoinHash(location.hash);
-
+/** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
+const SHARING = import.meta.env.VITE_SHARING === '1';
+const joinKey = SHARING ? parseJoinHash(location.hash) : null;
 const THEME_KEY = 'zmap-viewer:theme';
 const storedTheme = localStorage.getItem(THEME_KEY);
 const themeChoice = ref<ThemeChoice>(isThemeChoice(storedTheme) ? storedTheme : 'auto');
 watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
 const theme = useTheme(() => themeChoice.value);
 watchEffect(() => (document.documentElement.dataset.theme = theme.value));
-const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
 // Its own chunk: CodeMirror and the Pyodide loader are fetched when the Python panel first opens.
 const PythonPanel = defineAsyncComponent(() => import('./components/PythonPanel.vue'));
+const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/FollowerView.vue')) : null;
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
@@ -39,11 +41,14 @@ const dragging = ref(false);
 const picker = ref<HTMLInputElement | null>(null);
 let dragDepth = 0;
 
-/** A view link (`#view=`) is decoded before the scene mounts, and applies to the first dataset only. */
+/**
+ * A view link (`#view=`), or in the desktop app the scene just opened, is decoded before the scene
+ * mounts, and applies to the first dataset only.
+ */
 const initialView = shallowRef<ViewerDocument | undefined>(undefined);
-const viewPending = ref(!joinKey && hasViewHash(location.hash));
+const viewPending = ref(!joinKey && (desktop !== undefined || hasViewHash(location.hash)));
 if (viewPending.value) {
-  parseViewHash(location.hash)
+  (desktop ? desktop.takeSceneView().then((text) => (text === null ? undefined : parseView(text))) : parseViewHash(location.hash))
     .then((view) => {
       initialView.value = view;
     })
@@ -90,7 +95,22 @@ function onDrop(e: DragEvent): void {
   if (!e.dataTransfer) return;
   // Entries must be taken before any await: the DataTransfer is cleared after the handler returns.
   const items = Array.from(e.dataTransfer.items);
+  if (desktop) {
+    // The app opens the folder itself, so it is remembered and served like one opened from the menu.
+    const file = items.length === 1 ? items[0].getAsFile() : null;
+    const notFolder = (): void => {
+      message.value = 'Drop a dataset folder, or use File → Open Dataset Folder.';
+    };
+    if (file) void desktop.openDroppedFolder(file).then((ok) => ok || notFolder(), notFolder);
+    else notFolder();
+    return;
+  }
   void load(() => filesFromDrop(items), 'dropped folder');
+}
+
+function browse(): void {
+  if (desktop) void desktop.openDatasetFolder();
+  else picker.value?.click();
 }
 
 function onPick(e: Event): void {
@@ -103,7 +123,7 @@ function onPick(e: Event): void {
 </script>
 
 <template>
-  <FollowerView v-if="joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
+  <component :is="FollowerView" v-if="FollowerView && joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
   <main
     v-else
     class="app"
@@ -122,7 +142,7 @@ function onPick(e: Event): void {
       theme-control
       :python="PythonPanel"
       :dataset-name="datasetName"
-      @browse="picker?.click()"
+      @browse="browse"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
     <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it</div>

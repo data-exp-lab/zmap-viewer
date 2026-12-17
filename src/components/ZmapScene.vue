@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue';
+import { viewerUrl } from '../viewerUrl';
+import { desktop } from '../desktop';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
@@ -11,8 +13,16 @@ import '../theme.css';
 import { useTheme } from './useTheme';
 import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
-import ShareControls from './ShareControls.vue';
 import ViewerPanel, { type PanelActions } from './ViewerPanel.vue';
+import type { Hole, HoleSet } from '../data/holes';
+import type { LogHole } from '../analysis/logs';
+
+// Loads Vega only when the logs are first opened.
+const HoleLogs = defineAsyncComponent(() => import('./HoleLogs.vue'));
+
+/** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
+const SHARING = import.meta.env.VITE_SHARING === '1';
+const ShareControls = SHARING ? defineAsyncComponent(() => import('./ShareControls.vue')) : null;
 
 const props = withDefaults(
   defineProps<{
@@ -22,7 +32,7 @@ const props = withDefaults(
     store?: DocumentStore;
     /** Show the control panel. */
     panel?: boolean;
-    /** Offer sharing viewpoints. */
+    /** Offer sharing viewpoints (only in builds with sharing). */
     share?: boolean;
     /** Inside another app, such as a notebook (see ViewerPanel). */
     embedded?: boolean;
@@ -74,6 +84,42 @@ let shareHost: ShareHost | null = null;
 let shareGeneration = 0;
 
 const phase = computed(() => status.value?.phase ?? 'loading');
+const logsOpen = ref(false);
+const holesOf = (ids?: readonly string[]): LogHole[] => engine?.holes(ids) ?? [];
+const demGround = (set: HoleSet): Promise<Map<Hole, number>> => engine?.demGround(set) ?? Promise.reject(new Error('no scene'));
+/**
+ * A click (not a drag) on a hole picks it; Ctrl/Cmd-click adds it or takes it out. A double click
+ * on a hole frames it. Clicks elsewhere leave the selection alone: they are how views are turned.
+ */
+let down: { x: number; y: number } | null = null;
+function viewportPoint(e: MouseEvent): { x: number; y: number } {
+  const rect = container.value!.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+function onPointerDown(e: PointerEvent): void {
+  down = e.button === 0 ? viewportPoint(e) : null;
+}
+function onPointerUp(e: PointerEvent): void {
+  const start = down;
+  down = null;
+  if (!start || !engine || e.button !== 0) return;
+  const p = viewportPoint(e);
+  if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
+  const id = engine.pickHole(p.x, p.y);
+  if (!id) return;
+  const sel = doc.value.selectedLayers;
+  const toggle = e.ctrlKey || e.metaKey;
+  actions.set(['selectedLayers'], toggle ? (sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]) : [id]);
+}
+function onDoubleClick(e: MouseEvent): void {
+  if (!engine) return;
+  const p = viewportPoint(e);
+  const id = engine.pickHole(p.x, p.y);
+  if (id) engine.frameLayers([id]);
+}
+
+/** The logs close when no hole is selected. */
+const showLogs = computed(() => logsOpen.value && status.value !== null && holesOf(doc.value.selectedLayers).length > 0);
 
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -88,6 +134,19 @@ const actions: PanelActions = {
       console.warn(err);
     }
   },
+  apply(changes) {
+    try {
+      store.apply(changes, UI);
+    } catch (err) {
+      if (!(err instanceof DocumentError)) throw err;
+      console.warn(err);
+    }
+  },
+  removeLayer: (id) => engine?.removeLayer(id),
+  showLogs() {
+    logsOpen.value = true;
+  },
+  frameLayers: (ids) => engine?.frameLayers(ids),
   resetCamera() {
     shareHost?.userInteracted();
     engine?.resetCamera();
@@ -96,9 +155,13 @@ const actions: PanelActions = {
   checkRemote: (id) => engine?.checkRemote(id),
   cancelRemote: (id) => engine?.cancelRemote(id),
   browse: () => emit('browse'),
-  saveView() {
+  saveView(saveAs = false) {
     if (!engine) return;
     viewMessage.value = '';
+    if (desktop) {
+      void saveScene(saveAs);
+      return;
+    }
     try {
       const blob = new Blob([serializeView(engine.snapshot())], { type: 'application/json' });
       const a = document.createElement('a');
@@ -110,6 +173,7 @@ const actions: PanelActions = {
       viewMessage.value = message(err);
     }
   },
+  chooseView: desktop ? () => void desktop?.openScene() : undefined,
   async openView(file) {
     viewMessage.value = '';
     try {
@@ -125,20 +189,49 @@ const actions: PanelActions = {
     viewMessage.value = '';
     try {
       const hash = await viewHash(engine.snapshot());
-      await navigator.clipboard.writeText(`${location.origin}${location.pathname}${hash}`);
+      await navigator.clipboard.writeText(`${viewerUrl()}${hash}`);
     } catch (err) {
       viewMessage.value = message(err);
     }
   },
 };
 
+/** The view as last opened or saved in the desktop app, to tell whether there are unsaved changes. */
+let savedView: string | null = null;
+let editedTimer: ReturnType<typeof setTimeout> | undefined;
+const currentView = (): string | null => (engine ? serializeView(engine.snapshot()) : null);
+
+async function saveScene(saveAs: boolean): Promise<void> {
+  if (!desktop || !engine) return;
+  try {
+    const view = serializeView(engine.snapshot());
+    const name = await desktop.saveScene(view, saveAs);
+    if (name !== null) {
+      savedView = view;
+      viewMessage.value = `Saved ${name}`;
+    }
+  } catch (err) {
+    viewMessage.value = message(err);
+  }
+}
+
+/** Camera moves change the document too, so this is debounced. */
+function trackEdits(): void {
+  if (!desktop || savedView === null) return;
+  clearTimeout(editedTimer);
+  editedTimer = setTimeout(() => desktop?.setEdited(currentView() !== savedView), 300);
+}
+const unsubscribeEdits = store.subscribe(trackEdits);
+const unsubscribeSave = desktop?.onSaveRequest((saveAs) => actions.saveView(saveAs));
+
 function publishInfo(s: EngineStatus): void {
   if (!shareHost || s.phase !== 'ready' || !s.extent) return;
-  shareHost.setInfo({ surfaces: s.surfaces, legend: s.legend.range, extent: s.extent });
+  const surfaces = s.layers.filter((l) => l.kind === 'surface').map(({ id, label, color }) => ({ id, label, color: color ?? '#9a9a9a' }));
+  shareHost.setInfo({ surfaces, legend: s.legend.range, extent: s.extent });
 }
 
 async function startSharing(): Promise<void> {
-  if (shareHost || !engine) return;
+  if (!SHARING || shareHost || !engine) return;
   const generation = ++shareGeneration;
   // Loaded on demand, so a viewer that never shares never contacts the signalling relays.
   const { trysteroTransport } = await import('../sync/trysteroTransport');
@@ -155,7 +248,7 @@ async function startSharing(): Promise<void> {
     },
   });
   publishInfo(engine.status);
-  shareLink.value = `${location.origin}${location.pathname}${joinHash(key)}`;
+  shareLink.value = `${viewerUrl()}${joinHash(key)}`;
 }
 
 function selectView(source: ViewSource): void {
@@ -186,6 +279,7 @@ onMounted(() => {
     status.value = s;
     publishInfo(s);
     emit('status', s);
+    if (desktop && s.phase === 'ready' && savedView === null) savedView = currentView();
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
   emit('engine', engine);
@@ -197,6 +291,9 @@ watch(theme, (t) => engine?.setTheme(t));
 onBeforeUnmount(() => {
   stopSharing();
   unsubscribeDoc();
+  unsubscribeEdits();
+  unsubscribeSave?.();
+  clearTimeout(editedTimer);
   engine?.dispose();
   engine = null;
 });
@@ -204,7 +301,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="zmap-scene" :data-theme="theme">
-    <div ref="container" class="viewport"></div>
+    <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
     <ViewerPanel
       v-if="panel && phase === 'ready' && status"
       :doc="doc"
@@ -227,8 +324,19 @@ onBeforeUnmount(() => {
       :dataset="datasetName"
       @close="pythonOpen = false"
     />
-    <ShareControls
-      v-if="share && phase === 'ready'"
+    <HoleLogs
+      v-if="showLogs && status"
+      :doc="doc"
+      :status="status"
+      :holes="holesOf"
+      :dem-ground="demGround"
+      @apply="actions.apply"
+      @frame="actions.frameLayers"
+      @close="logsOpen = false"
+    />
+    <component
+      :is="ShareControls"
+      v-if="ShareControls && share && phase === 'ready'"
       :link="shareLink"
       :peers="sharePeers"
       :active="shareActive"

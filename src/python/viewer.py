@@ -4,8 +4,8 @@
     remote_layers()     -> ids of remote layers (such as the DEM) that have been fetched
     get(id)             -> Surface: values[row, col] (float32, row 0 at ymin, NaN when empty) and its grid
     points(id)          -> Points: a remote layer's last fetch, x and y in the scene's CRS, z in feet
-    put(id, values, like=surface, label=..., color=...)   replace a surface, or add one
-    remove(id)          take a surface out of the scene
+    put(id, values, like=surface, label=..., color=...)   add a surface, or replace one put here
+    remove(id)          take out a surface put here (hide the dataset's own in the panel)
 
 Values are copied once into Python by get() and once out by put(); nothing else is duplicated.
 """
@@ -99,8 +99,9 @@ def put(
     dx: float | None = None,
     dy: float | None = None,
 ) -> None:
-    """Replace the surface ``id`` (keeping how it is shown and the camera) or add it. The grid comes
-    from ``like``, or from xmin, ymin, dx and dy; values are [row, col] with row 0 at ymin."""
+    """Add the surface ``id``, or replace one put here (keeping how it is shown and the camera).
+    The dataset's own surfaces cannot be replaced: use another id. The grid comes from ``like``, or
+    from xmin, ymin, dx and dy; values are [row, col] with row 0 at ymin."""
     values = np.ascontiguousarray(values, dtype=np.float32)
     if values.ndim != 2:
         raise ValueError("values must be 2-D: [row, col]")

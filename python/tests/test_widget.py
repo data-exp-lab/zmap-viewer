@@ -4,21 +4,18 @@ import json
 import numpy as np
 import pytest
 
-from zmap_viewer import Grid, ZmapViewer
+from zmap_viewer import Grid, Lines, Points, ZmapViewer
 
 
 def doc_for(ids):
     return {
-        "v": 1,
+        "v": 2,
         "scene": {"verticalExaggeration": 25, "colorMode": "unit", "colormap": "Viridis (matplotlib)", "surfacesShareScale": False},
-        "surfaces": {i: {"visible": True, "opacity": 1} for i in ids},
-        "boundaries": {
-            "state": {"visible": False, "color": "#0d0d0d", "width": 3},
-            "county": {"visible": False, "color": "#e6e6e6", "width": 1},
-            "drapeTarget": None,
-        },
+        "layers": {i: {"kind": "surface", "visible": True, "opacity": 1} for i in ids},
         "remote": {},
         "camera": None,
+        "selectedLayers": [],
+        "logs": {"sortBy": None, "descending": False, "datum": "depth", "flattenOn": None, "fill": None, "curve": None, "collar": "file"},
     }
 
 
@@ -36,14 +33,14 @@ def browser(v, msg):
 
 
 def loaded(v, ids=("a",)):
-    browser(v, {"type": "ready", "protocol": 2})
+    browser(v, {"type": "ready", "protocol": 3})
     browser(v, {"type": "snapshot", "doc": doc_for(ids)})
     v.sent.clear()
     return v
 
 
 def test_sends_the_files_when_the_view_is_ready(viewer):
-    browser(viewer, {"type": "ready", "protocol": 2})
+    browser(viewer, {"type": "ready", "protocol": 3})
     content, buffers = viewer.sent[0]
     assert content["type"] == "files"
     assert content["names"] == ["layout.json", "projection.prj", "grids/a.zmap"]
@@ -51,7 +48,7 @@ def test_sends_the_files_when_the_view_is_ready(viewer):
 
 
 def test_refuses_an_old_widget_bundle(viewer):
-    browser(viewer, {"type": "ready", "protocol": 1})
+    browser(viewer, {"type": "ready", "protocol": 2})
     assert viewer.sent == [] and viewer.status == "error"
 
 
@@ -62,7 +59,7 @@ def test_set_validates_and_sends(viewer):
     viewer.set("scene.verticalExaggeration", 40)
     assert viewer.document["scene"]["verticalExaggeration"] == 40
     assert viewer.sent[-1][0] == {"type": "changes", "changes": [{"path": ["scene", "verticalExaggeration"], "value": 40}]}
-    for path, value in [("scene.verticalExaggeration", 1e9), ("scene.nope", 1), ("surfaces.a.opacity", "half"), ("nope.x", 1)]:
+    for path, value in [("scene.verticalExaggeration", 1e9), ("scene.nope", 1), ("layers.a.opacity", "half"), ("nope.x", 1)]:
         with pytest.raises(Exception):
             viewer.set(path, value)
     assert viewer.document["scene"]["verticalExaggeration"] == 40
@@ -73,9 +70,9 @@ def test_browser_changes_update_the_mirror_and_reach_other_views(viewer):
     loaded(viewer)
     seen = []
     viewer.on_change(seen.append)
-    browser(viewer, {"type": "changes", "changes": [{"path": ["surfaces", "a", "visible"], "value": False}]})
-    assert viewer.document["surfaces"]["a"]["visible"] is False
-    assert seen == [[{"path": ["surfaces", "a", "visible"], "value": False}]]
+    browser(viewer, {"type": "changes", "changes": [{"path": ["layers", "a", "visible"], "value": False}]})
+    assert viewer.document["layers"]["a"]["visible"] is False
+    assert seen == [[{"path": ["layers", "a", "visible"], "value": False}]]
     assert viewer.sent[-1][0]["type"] == "changes"
 
 
@@ -84,7 +81,7 @@ def test_browser_changes_update_the_mirror_and_reach_other_views(viewer):
     [
         [{"path": ["scene", "verticalExaggeration"], "value": -5}],
         [{"path": ["camera"], "value": {"position": [1e300, 0, 0]}}],
-        [{"path": ["surfaces", "a", "opacity"], "value": 0.5}, {"path": ["dataset"], "value": "/etc/passwd"}],
+        [{"path": ["layers", "a", "opacity"], "value": 0.5}, {"path": ["dataset"], "value": "/etc/passwd"}],
         [{"path": "scene"}],
         "nonsense",
     ],
@@ -101,12 +98,12 @@ def test_invalid_snapshots_are_ignored(viewer):
     loaded(viewer)
     before = viewer.document
     browser(viewer, {"type": "snapshot", "doc": {"v": 2}})
-    browser(viewer, {"type": "snapshot", "doc": {**doc_for(["a"]), "surfaces": {f"s{i}": {"visible": True, "opacity": 1} for i in range(40_000)}}})
+    browser(viewer, {"type": "snapshot", "doc": doc_for([f"s{i}" for i in range(40_000)])})
     assert viewer.document is before
 
 
 def test_messages_never_choose_files(viewer):
-    browser(viewer, {"type": "ready", "protocol": 2, "dataset": "/etc"})
+    browser(viewer, {"type": "ready", "protocol": 3, "dataset": "/etc"})
     assert viewer.sent[0][0]["names"] == ["layout.json", "projection.prj", "grids/a.zmap"]
 
 
@@ -198,21 +195,69 @@ def test_points_come_back_in_scene_coordinates(viewer):
 
 def test_put_grid_updates_in_place_and_survives_a_reload(viewer):
     loaded(viewer)
-    g = Grid("a", np.arange(6, dtype=float).reshape(2, 3), xmin=0, ymin=0, dx=1, dy=1)
+    g = Grid("b", np.arange(6, dtype=float).reshape(2, 3), xmin=0, ymin=0, dx=1, dy=1)
     viewer.put_grid(g.with_values(g.values * 2))
     content, buffers = viewer.sent[-1]
-    assert content == {"type": "putSurface", "surface": {"id": "a", "label": "a", "color": "#4e79a7"},
+    assert content == {"type": "putLayer", "layer": {"id": "b", "label": "b", "kind": "surface", "color": "#76b7b2"},
                        "grid": {"nx": 3, "ny": 2, "xmin": 0.0, "ymin": 0.0, "dx": 1.0, "dy": 1.0}}
     np.testing.assert_array_equal(np.frombuffer(buffers[0], "<f4"), np.arange(6) * 2)
-    viewer.put_grid(g.with_values(-g.values, id="b", positive="down"))
-    viewer.remove_surface("a")
+    viewer.put_grid(g.with_values(-g.values, id="c", positive="down"))
+    viewer.put_grid(g)
+    viewer.remove_layer("c")
+    assert viewer.sent[-1][0] == {"type": "removeLayer", "id": "c"}
     viewer.sent.clear()
-    browser(viewer, {"type": "ready", "protocol": 2})
-    assert [m["type"] for m, _ in viewer.sent] == ["files", "removeSurface", "putSurface"]
+    browser(viewer, {"type": "ready", "protocol": 3})
+    assert [m["type"] for m, _ in viewer.sent] == ["files", "putLayer"]
     np.testing.assert_array_equal(np.frombuffer(viewer.sent[-1][1][0], "<f4"), np.arange(6))
+    with pytest.raises(KeyError):
+        viewer.remove_layer("a")
+    with pytest.raises(ValueError, match="dataset's layers"):
+        viewer.put_grid(g.with_values(g.values, id="a"))
     viewer.document["remote"]["dem"] = {}
     with pytest.raises(ValueError, match="remote"):
         viewer.put_grid(g.with_values(g.values, id="dem"))
+
+
+def test_put_points_relative_to_an_origin(viewer):
+    loaded(viewer)
+    p = Points("wells", "Wells", "", np.array([1000.0, 1010.0]), np.array([2000.0, 2005.0]), np.array([550.0, 560.0]))
+    viewer.put_points(p)
+    content, buffers = viewer.sent[-1]
+    assert content == {"type": "putLayer", "layer": {"id": "wells", "label": "Wells", "kind": "points"}, "origin": [1000.0, 2000.0, 0.0], "count": 2}
+    np.testing.assert_array_equal(np.frombuffer(buffers[0], "<f4").reshape(-1, 3), [[0, 0, 550], [10, 5, 560]])
+    np.testing.assert_array_equal(np.frombuffer(buffers[1], "<f4"), [550, 560])
+    with pytest.raises(ValueError):
+        viewer.put_points(Points("bad", "", "", np.array([1.0]), np.array([np.nan]), np.array([1.0])))
+    with pytest.raises(ValueError):
+        viewer.put_points(Points("Bad Id", "", "", np.array([1.0]), np.array([1.0]), np.array([1.0])))
+
+
+def test_put_lines_as_counts_and_float64_pairs(viewer):
+    loaded(viewer)
+    viewer.put_lines(Lines("faults", [np.array([[-88, 40], [-88.1, 40.1]]), np.array([[-88.2, 40], [-88, 40.2], [-88.3, 40.3]])], label="Faults"))
+    content, buffers = viewer.sent[-1]
+    assert content == {"type": "putLayer", "layer": {"id": "faults", "label": "Faults", "kind": "lines"}, "coordinates": "lonlat", "counts": [2, 3]}
+    np.testing.assert_array_equal(np.frombuffer(buffers[0], "<f8"), [-88, 40, -88.1, 40.1, -88.2, 40, -88, 40.2, -88.3, 40.3])
+    with pytest.raises(ValueError):
+        viewer.put_lines(Lines("one", [np.array([[0.0, 0.0]])]))
+    with pytest.raises(ValueError):
+        viewer.put_lines(Lines("utm", [np.zeros((2, 2))]), coordinates="utm")
+
+
+def test_lines_come_back_split_by_count(viewer):
+    loaded(viewer)
+    req = viewer.request_layer("faults")
+    xy = np.array([0, 0, 1, 1, 5, 5, 6, 6, 7, 7], dtype="<f8")
+    msg = {"type": "layer", "request": 1, "view": "v", "part": 0, "parts": 1, "dtype": "float64", "kind": "lines",
+           "id": "faults", "label": "Faults", "counts": [2, 3]}
+    viewer._on_msg(viewer, msg, [xy.tobytes()])
+    lines = req.result()
+    assert len(lines) == 2 and lines.label == "Faults"
+    np.testing.assert_array_equal(lines.lines[1], [[5, 5], [6, 6], [7, 7]])
+    req = viewer.request_layer("faults")
+    viewer._on_msg(viewer, {**msg, "request": 2, "counts": [2, 2]}, [xy.tobytes()])
+    with pytest.raises(LookupError, match="invalid layer"):
+        req.result()
 
 
 def test_views_round_trip_through_files(viewer, tmp_path):

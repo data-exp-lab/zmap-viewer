@@ -1,0 +1,463 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { LayerOrigin } from '../data/layerData';
+import { HOLE_WIDTH_RANGE, LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocument } from '../model/document';
+import { categoryColors } from '../model/categories';
+import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
+import { coerceSetting } from '../remote/controller';
+import type { RemoteSource } from '../remote/types';
+import { FLAT_TARGET_ID } from '../scene/boundaries/drape';
+import { buildElevationLut, COLORMAPS, cssGradient, type ColormapName } from '../scene/colorMap';
+import type { EngineStatus, LayerStatus } from '../scene/engine';
+import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
+import type { PanelActions } from './ViewerPanel.vue';
+
+/** The settings of the selected layers: all of one, or those several share. */
+const props = defineProps<{
+  doc: ViewerDocument;
+  status: EngineStatus;
+  sources: RemoteSource<object>[];
+  actions: PanelActions;
+}>();
+
+const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote' };
+
+const selected = computed(() =>
+  props.doc.selectedLayers.flatMap((id) => {
+    const layer = props.status.layers.find((l) => l.id === id);
+    const settings = props.doc.layers[id];
+    return layer && settings ? [{ layer, settings }] : [];
+  }),
+);
+const ids = computed(() => selected.value.map((s) => s.layer.id));
+const single = computed<{ layer: LayerStatus; settings: LayerSettings } | null>(() => (selected.value.length === 1 ? selected.value[0] : null));
+/** Colour images (3 or 4 bands) have no colormap: their bands are their colours. */
+const colourImage = computed(() => selected.value.some((s) => (s.layer.image?.bands ?? 0) > 2));
+
+/** Selected holes, with the property each shows (its set's first unless chosen). */
+const holes = computed(() =>
+  selected.value.flatMap(({ layer, settings }) =>
+    settings.kind === 'hole' && layer.hole ? [{ layer, status: layer.hole, property: settings.property ?? layer.hole.properties[0]?.name ?? null }] : [],
+  ),
+);
+/** Properties the selected holes' sets have, by name, the first set's order first. */
+const holeProperties = computed(() => {
+  const seen = new Map<string, { name: string; type: string; shape: string }>();
+  for (const h of holes.value) for (const p of h.status.properties) if (!seen.has(p.name)) seen.set(p.name, p);
+  return [...seen.values()];
+});
+/** The one property every selected hole shows, with what it spans; null when they differ. */
+const holeShown = computed(() => {
+  const hs = holes.value;
+  if (hs.length === 0 || hs.length !== selected.value.length) return null;
+  const name = hs[0].property;
+  if (name === null || hs.some((h) => h.property !== name)) return null;
+  const info = hs[0].status.properties.find((p) => p.name === name);
+  const summary = hs[0].status.summaries[name];
+  return info && summary ? { name, numeric: info.type === 'number', summary } : null;
+});
+/** Holes showing categories have no colormap; the categories have their colors. */
+const holeCategories = computed(() => holeShown.value && !holeShown.value.numeric);
+const holeLegend = computed(() => (holeCategories.value ? [...categoryColors(holeShown.value!.summary.categories)] : []));
+
+const fields = computed(() =>
+  sharedFields(selected.value.map((s) => s.settings)).filter(
+    (f) => !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')),
+  ),
+);
+const holeIds = computed(() => holes.value.map((h) => h.layer.id));
+/** Every hole of the sets the selected holes belong to. */
+const setHoles = computed(() => {
+  const sets = new Set(holes.value.map((h) => h.layer.group?.id));
+  return props.status.layers.filter((l) => l.kind === 'hole' && sets.has(l.group?.id));
+});
+/** Shows the selected holes and hides the rest of their sets: the holes on their own. */
+function isolate(): void {
+  const picked = new Set(holeIds.value);
+  props.actions.apply(setHoles.value.map((l) => ({ path: ['layers', l.id, 'visible'], value: picked.has(l.id) })));
+}
+function showAllHoles(): void {
+  props.actions.apply(setOnLayers(setHoles.value.map((l) => l.id), 'visible', true));
+}
+
+const widthRange = computed(() => (holes.value.length === selected.value.length ? HOLE_WIDTH_RANGE : LINE_WIDTH_RANGE));
+
+const title = computed(() => single.value?.layer.label ?? `${selected.value.length} layers`);
+const subtitle = computed(() => {
+  if (single.value) return `${single.value.layer.kind} · ${ORIGINS[single.value.layer.origin]}`;
+  const kinds = [...new Set(selected.value.map((s) => s.layer.kind))];
+  return kinds.length === 1 ? `${kinds[0]} layers` : 'mixed kinds: their shared settings';
+});
+
+const LABELS: Record<string, string> = {
+  visible: 'Shown',
+  opacity: 'Opacity',
+  pointSize: 'Point size',
+  colormap: 'Colormap',
+  color: 'Color',
+  width: 'Width',
+  drapeTarget: 'Drape on',
+  property: 'Shows',
+  collar: 'Collar from',
+};
+
+function setAll(key: string, value: unknown): void {
+  props.actions.apply(setOnLayers(ids.value, key, value));
+}
+
+const mixed = (v: unknown): v is typeof MIXED => v === MIXED;
+const el = (e: Event) => e.target as HTMLInputElement;
+/** Surfaces a layer can be draped on; not draped, it lies flat at the top of the data. */
+const surfaceTargets = computed(() => props.status.drapeTargets.filter((t) => t.id !== FLAT_TARGET_ID));
+const draped = (v: unknown): boolean => typeof v === 'string' && v !== FLAT_TARGET_ID;
+const drapeField = computed(() => fields.value.find((f) => f.key === 'drapeTarget'));
+/** Blank is the top of the data; negative is below datum, as in the grids. */
+function setElevation(text: string): void {
+  const v = text.trim() === '' ? null : Number(text);
+  if (v === null || Number.isFinite(v)) setAll('elevation', v);
+}
+function setDraped(on: boolean): void {
+  setAll('drapeTarget', on ? (surfaceTargets.value[0]?.id ?? null) : null);
+}
+
+/** Values compactly: 4 significant digits, no trailing zeros. */
+const formatValue = (v: number): string => String(Number(v.toPrecision(4)));
+
+/** One image's own value range, shown where its range is left to the image. */
+const ownRange = computed(() => single.value?.layer.image?.valueRange ?? (holeShown.value?.numeric ? holeShown.value.summary.range : null));
+
+/** Sets the range's low (0) or high (1) end; the other end, if unset, starts from the image's own. */
+function setRangeEnd(end: 0 | 1, text: string, current: unknown): void {
+  const set = Array.isArray(current) ? (current as [number, number]) : null;
+  if (text.trim() === '') {
+    // Clearing either end hands the range back to the image.
+    setAll('range', null);
+    return;
+  }
+  const v = Number(text);
+  const base = set ?? ownRange.value ?? [0, 255];
+  if (!Number.isFinite(v)) return;
+  const range: [number, number] = end === 0 ? [v, base[1]] : [base[0], v];
+  if (range[0] < range[1]) setAll('range', range);
+}
+
+/** The legend of a single image drawn by value. */
+const legend = computed(() => {
+  const s = single.value;
+  let range: [number, number] | null = null;
+  if (s?.settings.kind === 'image' && s.layer.image && s.layer.image.bands <= 2) range = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
+  else if (s?.settings.kind === 'hole' && holeShown.value?.numeric) range = s.settings.range ?? holeShown.value.summary.range;
+  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole')) return null;
+  const [lo, hi] = range;
+  const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
+  return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
+});
+
+const remoteRow = computed<RemoteRow | null>(() => {
+  const s = single.value;
+  const source = s && props.sources.find((src) => src.id === s.layer.id);
+  const remote = source && props.doc.remote[source.id];
+  const runtime = source && props.status.remote[source.id];
+  if (!s || !source || !remote || !runtime) return null;
+  return {
+    id: source.id,
+    label: source.label,
+    attribution: source.attribution,
+    settingsSchema: source.settingsSchema,
+    livePlanning: source.livePlanning,
+    visible: s.settings.visible,
+    showOutline: remote.outline,
+    state: runtime.state,
+    legend: runtime.legend,
+  };
+});
+
+/** A blank or wrong-typed input becomes the field's default, as the remote controller would make it. */
+function setRemoteSetting(row: RemoteRow, key: string, value: unknown): void {
+  const field = row.settingsSchema.find((f) => f.key === key);
+  if (field) props.actions.set(['remote', row.id, 'settings', key], coerceSetting(field, value));
+}
+
+const dataNote = computed(() => {
+  const layer = single.value?.layer;
+  if (!layer) return '';
+  if (layer.data === 'error') return `Unavailable: ${layer.error}`;
+  if (layer.data === 'loading') return 'Loading…';
+  if (layer.data === 'none' && layer.origin !== 'remote') return 'Loads when first shown.';
+  return '';
+});
+</script>
+
+<template>
+  <section class="properties">
+    <header>
+      <div class="titles">
+        <h2>{{ title }}</h2>
+        <p class="subtitle">{{ subtitle }}</p>
+      </div>
+      <button type="button" class="link" title="Back to the scene settings" @click="actions.set(['selectedLayers'], [])">Done</button>
+    </header>
+
+    <template v-for="f in fields" :key="f.key">
+      <label v-if="f.key === 'visible'" class="check">
+        <input
+          type="checkbox"
+          :checked="f.value === true"
+          :indeterminate="mixed(f.value)"
+          @change="setAll('visible', el($event).checked)"
+        />
+        {{ LABELS.visible }}
+      </label>
+      <label v-else-if="f.key === 'opacity'" class="field">
+        <span>{{ LABELS.opacity }}: {{ mixed(f.value) ? 'mixed' : `${Math.round((f.value as number) * 100)}%` }}</span>
+        <input type="range" min="0" max="1" step="0.05" :value="mixed(f.value) ? 1 : f.value" @input="setAll('opacity', el($event).valueAsNumber)" />
+      </label>
+      <label v-else-if="f.key === 'pointSize' || f.key === 'width'" class="field">
+        <span>{{ LABELS[f.key] }}: {{ mixed(f.value) ? 'mixed' : `${f.value} px` }}</span>
+        <input
+          type="range"
+          :min="(f.key === 'width' ? widthRange : POINT_SIZE_RANGE)[0]"
+          :max="(f.key === 'width' ? widthRange : POINT_SIZE_RANGE)[1]"
+          step="1"
+          :value="mixed(f.value) ? 1 : f.value"
+          @input="setAll(f.key, el($event).valueAsNumber)"
+        />
+      </label>
+      <template v-else-if="f.key === 'property'">
+        <label class="row">
+          <span>{{ LABELS.property }}</span>
+          <select :value="mixed(f.value) ? '' : (f.value ?? '')" @change="setAll('property', ($event.target as HTMLSelectElement).value || null)">
+            <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+            <option v-else value="">{{ holeProperties[0] ? `First (${holeProperties[0].name})` : 'First' }}</option>
+            <option v-for="p in holeProperties" :key="p.name" :value="p.name">{{ p.name }} ({{ p.type === 'number' ? 'numbers' : 'categories' }}, {{ p.shape }})</option>
+          </select>
+        </label>
+        <ul v-if="holeLegend.length" class="categories">
+          <li v-for="[name, color] in holeLegend" :key="name"><span class="chip" :style="{ background: color }"></span>{{ name }}</li>
+        </ul>
+      </template>
+      <label v-else-if="f.key === 'collar'" class="row">
+        <span>{{ LABELS.collar }}</span>
+        <select :value="mixed(f.value) ? '' : f.value" @change="setAll('collar', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option value="file">the hole's tables</option>
+          <option value="dem">the DEM (ground surface)</option>
+        </select>
+      </label>
+      <label v-else-if="f.key === 'color'" class="row">
+        <span>{{ LABELS.color }}<template v-if="mixed(f.value)"> (mixed)</template></span>
+        <input type="color" :value="mixed(f.value) ? '#808080' : f.value" @input="setAll('color', el($event).value)" />
+      </label>
+      <label v-else-if="f.key === 'colormap'" class="row">
+        <span>{{ LABELS.colormap }}</span>
+        <select :value="mixed(f.value) ? '' : f.value" @change="setAll('colormap', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <template v-else-if="f.key === 'range'">
+        <div class="row range">
+          <span>Range</span>
+          <input
+            type="number"
+            step="any"
+            aria-label="Low end of the colormap"
+            :value="Array.isArray(f.value) ? f.value[0] : ''"
+            :placeholder="mixed(f.value) ? '(mixed)' : ownRange ? formatValue(ownRange[0]) : 'auto'"
+            @change="setRangeEnd(0, el($event).value, f.value)"
+          />
+          <span>to</span>
+          <input
+            type="number"
+            step="any"
+            aria-label="High end of the colormap"
+            :value="Array.isArray(f.value) ? f.value[1] : ''"
+            :placeholder="mixed(f.value) ? '(mixed)' : ownRange ? formatValue(ownRange[1]) : 'auto'"
+            @change="setRangeEnd(1, el($event).value, f.value)"
+          />
+        </div>
+        <div v-if="legend" class="legend">
+          <div class="bar" :style="{ background: legend.gradient }"></div>
+          <div class="ends"><span>{{ legend.lo }}</span><span>{{ legend.hi }}</span></div>
+        </div>
+      </template>
+      <template v-else-if="f.key === 'drapeTarget' && surfaceTargets.length">
+        <label class="row">
+          <input type="checkbox" :checked="draped(f.value)" :indeterminate="mixed(f.value)" @change="setDraped(el($event).checked)" />
+          <span>Drape on a surface</span>
+        </label>
+        <label v-if="mixed(f.value) || draped(f.value)" class="row">
+          <span>{{ LABELS.drapeTarget }}</span>
+          <select :value="mixed(f.value) ? '' : f.value" @change="setAll('drapeTarget', ($event.target as HTMLSelectElement).value)">
+            <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+            <option v-for="t in surfaceTargets" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </select>
+        </label>
+      </template>
+      <label v-else-if="f.key === 'elevation' && !draped(drapeField?.value)" class="row">
+        <span>Elevation, ft</span>
+        <input
+          type="number"
+          step="any"
+          :value="mixed(f.value) || f.value === null ? '' : f.value"
+          :placeholder="mixed(f.value) ? '(mixed)' : 'top of data'"
+          @change="setElevation(el($event).value)"
+        />
+      </label>
+    </template>
+
+    <RemoteControls
+      v-if="remoteRow"
+      :row="remoteRow"
+      @fetch="actions.fetchRemote(remoteRow.id)"
+      @check="actions.checkRemote(remoteRow.id)"
+      @cancel="actions.cancelRemote(remoteRow.id)"
+      @setting="(key, value) => setRemoteSetting(remoteRow!, key, value)"
+      @outline="actions.set(['remote', remoteRow.id, 'outline'], $event)"
+    />
+
+    <div v-if="holes.length" class="hole-actions">
+      <button type="button" title="Move the camera to these holes" @click="actions.frameLayers(holeIds)">Zoom to</button>
+      <button type="button" class="logs" @click="actions.showLogs()">Show {{ holes.length === 1 ? 'log' : `${holes.length} logs` }}</button>
+      <button type="button" title="Hide the other holes of the set" @click="isolate">Show only these</button>
+      <button type="button" @click="showAllHoles">Show all holes</button>
+    </div>
+
+    <template v-if="single">
+      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' }">{{ dataNote }}</p>
+      <p v-if="single.layer.attribution" class="note">{{ single.layer.attribution }}</p>
+      <button v-if="single.layer.origin === 'put'" type="button" class="remove" @click="actions.removeLayer(single.layer.id)">
+        Remove layer
+      </button>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.properties {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.categories {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.chip {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.25rem;
+  border-radius: 2px;
+  vertical-align: -0.05rem;
+}
+
+.hole-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.titles {
+  min-width: 0;
+}
+
+h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: var(--zv-link);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.range input {
+  width: 5.5em;
+  min-width: 0;
+}
+
+.legend .bar {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.legend .ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+.row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.row input[type='color'] {
+  width: 2rem;
+  height: 1.2rem;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+
+.note.error {
+  color: var(--zv-error);
+  opacity: 1;
+}
+
+.remove {
+  align-self: flex-start;
+}
+</style>

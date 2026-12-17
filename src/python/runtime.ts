@@ -7,12 +7,14 @@
  */
 import type { PyodideAPI } from 'pyodide';
 import type { PyBuffer, PyProxy } from 'pyodide/ffi';
-import { surfaceFromGrid } from '../data/gridSurface';
+import { checkedGrid } from '../data/gridSurface';
 import type { SceneEngine } from '../scene/engine';
 import viewerSource from './viewer.py?raw';
 
 const PALETTE = ['#4e79a7', '#76b7b2', '#59a14f', '#edc948', '#f28e2b', '#e15759', '#b07aa1', '#9c755f'];
 const HOME = '/home/pyodide';
+const ID = /^[a-z0-9_]+$/;
+const COLOR = /^#[0-9a-fA-F]{6}$/;
 
 /** The engine scripts act on; the scene sets it, and it changes when a dataset reloads. */
 let currentEngine: () => SceneEngine | null = () => null;
@@ -25,18 +27,22 @@ function engine(): SceneEngine {
 
 /** What `viewer.py` imports as `_zmap_bridge`. Values cross once: into Python in get(), out in put(). */
 const bridge = {
-  surfaces: () => engine().status.surfaces.map(({ id, label }) => ({ id, label })),
-  remote_layers: () => Object.keys(engine().status.remote).filter((id) => engine().layerData(id)),
+  surfaces: () => engine().status.layers.filter((l) => l.kind === 'surface').map(({ id, label }) => ({ id, label })),
+  remote_layers: () => engine().status.layers.filter((l) => l.origin === 'remote' && engine().layerData(l.id)).map((l) => l.id),
   get(id: string) {
-    const found = engine().layerData(id);
-    if (!found) return undefined;
-    if ('surface' in found) {
-      const { id: sid, label, color, grid } = found.surface;
-      const { nx, ny, xmin, ymin, dx, dy, values } = grid;
-      return { kind: 'surface', id: sid, label, color, nx, ny, xmin, ymin, dx, dy, values };
+    const e = engine();
+    const data = e.layerData(id);
+    const info = e.status.layers.find((l) => l.id === id);
+    if (!data || !info) return undefined;
+    if (data.kind === 'surface') {
+      const { nx, ny, xmin, ymin, dx, dy, values } = data.grid;
+      return { kind: 'surface', id, label: info.label, color: info.color ?? '#9a9a9a', nx, ny, xmin, ymin, dx, dy, values };
     }
-    const { label, attribution, points } = found;
-    return { kind: 'points', id, label, attribution, origin: [...points.origin], positions: points.positions };
+    if (data.kind === 'points') {
+      const { points } = data;
+      return { kind: 'points', id, label: info.label, attribution: info.attribution ?? '', origin: [...points.origin], positions: points.positions };
+    }
+    return undefined;
   },
   put(
     id: string,
@@ -51,29 +57,27 @@ const bridge = {
     values: PyBuffer,
   ) {
     const e = engine();
-    const existing = e.status.surfaces.find((s) => s.id === id);
     const buf = values.getBuffer('f32');
     let copy: Float32Array;
     try {
       if (!buf.c_contiguous) throw new Error('values must be C-contiguous');
-      // Read straight from Python's memory; the copy is the surface's own, since that memory can move.
+      // Read straight from Python's memory; the copy is the layer's own, since that memory can move.
       copy = (buf.data as Float32Array).slice();
     } finally {
       buf.release();
       values.destroy();
     }
-    const surface = surfaceFromGrid(
-      {
-        id,
-        label: label ?? existing?.label ?? id,
-        color: color ?? existing?.color ?? PALETTE[e.status.surfaces.length % PALETTE.length],
-      },
-      { nx, ny, xmin, ymin, dx, dy },
-      copy,
-    );
-    e.putSurface(surface);
+    if (typeof id !== 'string' || !ID.test(id)) throw new Error('surface: id must be [a-z0-9_]+');
+    const existing = e.status.layers.find((l) => l.id === id);
+    const surfaces = e.status.layers.filter((l) => l.kind === 'surface').length;
+    const name = label ?? existing?.label ?? id;
+    const unit = color ?? existing?.color ?? PALETTE[surfaces % PALETTE.length];
+    if (name.length === 0 || name.length > 200) throw new Error(`surface ${id}: label must be 1 to 200 characters`);
+    if (!COLOR.test(unit)) throw new Error(`surface ${id}: color must be #rrggbb`);
+    const grid = checkedGrid(`surface ${id}`, { nx, ny, xmin, ymin, dx, dy }, copy);
+    e.putLayer({ id, label: name, kind: 'surface', color: unit }, { kind: 'surface', grid });
   },
-  remove: (id: string) => engine().removeSurface(id),
+  remove: (id: string) => engine().removeLayer(id),
 };
 
 let loading: Promise<PyodideAPI> | null = null;

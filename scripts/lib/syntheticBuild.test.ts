@@ -6,7 +6,7 @@ import { LAYOUT_FILE, readLayout } from '../surfaces.config.ts';
 import { makeSynthetic, SYNTHETIC_LAYOUT } from './synthetic.ts';
 import { compareBuildData } from './syntheticBuild.ts';
 
-const OPTS = { nx: 12, ny: 10, spacing: 45000 };
+const OPTS = { nx: 12, ny: 10, spacing: 45000, maxImageSize: 300 };
 
 let root: string;
 let reference: string;
@@ -20,6 +20,8 @@ async function writeBuildData(): Promise<void> {
   writeFileSync(join(data, LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
   cpSync(join(reference, layout.gridDir), join(data, layout.gridDir), { recursive: true });
   cpSync(join(reference, 'projection'), join(data, 'projection'), { recursive: true });
+  cpSync(join(reference, 'images'), join(data, 'images'), { recursive: true });
+  cpSync(join(reference, 'holes'), join(data, 'holes'), { recursive: true });
 }
 
 beforeAll(() => {

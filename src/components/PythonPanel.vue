@@ -30,7 +30,7 @@ let view: EditorView | null = null;
 const themeSlot = new Compartment();
 
 function starter(): string {
-  const s = props.engine()?.status.surfaces ?? [];
+  const s = props.engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
   const [a, b] = [s[0]?.id ?? 'top', s[1]?.id ?? s[0]?.id ?? 'base'];
   return `import numpy as np
 from viewer import surfaces, remote_layers, get, points, put, remove

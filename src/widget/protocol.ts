@@ -1,10 +1,10 @@
-import { documentFor, DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
+import { DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
 import type { DocumentStore } from '../model/store';
-import type { Surface } from '../data/dataset';
-import { layerParts, surfaceFromMessage, type LayerData } from './layers';
+import type { LayerData, LayerInfo } from '../data/layerData';
+import { layerFromMessage, layerParts, type WireLayer } from './layers';
 
 /** Bumped when messages change incompatibly; the Python side checks it. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Origin of changes that came from Python: they are not sent back. */
 export const KERNEL = 'kernel';
@@ -18,7 +18,7 @@ export type ToKernel =
   | { type: 'error'; message: string }
   /** One part of a layer Python asked for (with a buffer), or why it is not available. */
   | { type: 'layer'; request: number; view: string; error: string }
-  | ({ type: 'layer'; request: number; view: string; part: number; parts: number; dtype: 'float32' } & Record<string, unknown>);
+  | ({ type: 'layer'; request: number; view: string; part: number; parts: number; dtype: 'float32' | 'float64' } & Record<string, unknown>);
 
 /** Messages from Python. */
 export type FromKernel =
@@ -26,16 +26,20 @@ export type FromKernel =
   | { type: 'changes'; changes: Change[] }
   | { type: 'view'; doc: ViewerDocument }
   | { type: 'get'; request: number; id: string }
-  /** With one buffer: float32 values, row-major from ymin, NaN when empty. */
-  | { type: 'putSurface'; surface: { id: string; label: string; color: string }; grid: Record<string, number> }
-  | { type: 'removeSurface'; id: string };
+  /** A surface, points or lines, with their arrays as buffers; see docs/widget-protocol.md. */
+  | ({ type: 'putLayer'; layer: { id: string; label: string; kind: string; color?: string } } & Record<string, unknown>)
+  | { type: 'removeLayer'; id: string };
 
 /** The scene's layers, for Python. */
 export interface LayerAccess {
-  /** A surface or a remote layer's latest points; null when there is none (yet). */
-  get(id: string): LayerData | null;
-  put(surface: Surface): void;
+  /** A layer's data as sent to Python; null when there is none (yet), or for a kind not sent. */
+  get(id: string): WireLayer | null;
+  /** Adds or replaces a layer put from Python. */
+  put(info: Omit<LayerInfo, 'origin'>, data: LayerData): void;
+  /** Removes a layer put from Python. */
   remove(id: string): void;
+  /** Fits a view to the layers there are and applies it. */
+  openView(view: ViewerDocument): void;
 }
 
 /** The part of anywidget's model this needs. */
@@ -46,8 +50,6 @@ export interface WidgetModel {
 }
 
 export interface BindingOptions {
-  /** Remote source ids with their defaults, for fitting a view from Python to the dataset. */
-  remote: { id: string; defaultSettings: object }[];
   /** Called once with the dataset files and the view to start from. */
   onFiles(files: Map<string, File>, view: ViewerDocument | undefined): void;
   layers?: LayerAccess;
@@ -93,7 +95,7 @@ export function bindStore(store: DocumentStore, model: WidgetModel, opts: Bindin
         store.apply(msg.changes as Change[], KERNEL);
       } else if (msg.type === 'get' && Number.isInteger(msg.request)) {
         const request = msg.request as number;
-        let data: LayerData | null = null;
+        let data: WireLayer | null = null;
         let error = '';
         try {
           data = typeof msg.id === 'string' ? (opts.layers?.get(msg.id) ?? null) : null;
@@ -103,19 +105,16 @@ export function bindStore(store: DocumentStore, model: WidgetModel, opts: Bindin
         }
         if (!data) model.send({ type: 'layer', request, view: viewId, error });
         else for (const { meta, buffer } of layerParts(request, data)) model.send({ ...meta, view: viewId } as ToKernel, undefined, [buffer]);
-      } else if (msg.type === 'putSurface') {
-        if (!opts.layers) throw new Error('this view cannot change its surfaces');
-        opts.layers.put(surfaceFromMessage(msg, buffers));
-      } else if (msg.type === 'removeSurface' && typeof msg.id === 'string') {
-        if (!opts.layers) throw new Error('this view cannot change its surfaces');
+      } else if (msg.type === 'putLayer') {
+        if (!opts.layers) throw new Error('this view cannot change its layers');
+        const { info, data } = layerFromMessage(msg, buffers);
+        opts.layers.put(info, data);
+      } else if (msg.type === 'removeLayer' && typeof msg.id === 'string') {
+        if (!opts.layers) throw new Error('this view cannot change its layers');
         opts.layers.remove(msg.id);
       } else if (msg.type === 'view') {
-        if (!loaded) throw new DocumentError('the viewer has not loaded its dataset yet');
-        const { doc } = documentFor(
-          { surfaceIds: Object.keys(store.doc.surfaces), remote: opts.remote },
-          validateDocument(msg.doc),
-        );
-        store.replace(doc, KERNEL);
+        if (!loaded || !opts.layers) throw new DocumentError('the viewer has not loaded its dataset yet');
+        opts.layers.openView(validateDocument(msg.doc));
       }
     } catch (err) {
       fail(err);

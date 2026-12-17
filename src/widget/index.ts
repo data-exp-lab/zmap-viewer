@@ -6,11 +6,11 @@ import { DocumentStore } from '../model/store';
 import type { ViewerDocument } from '../model/document';
 import { demSource } from '../remote/dem/source';
 import type { RemoteSource } from '../remote/types';
-import type { Surface } from '../data/dataset';
+import type { LayerData, LayerInfo } from '../data/layerData';
 import type { EngineStatus, SceneEngine } from '../scene/engine';
-import { pointsData, surfaceData } from './layers';
+import { wireLayer } from './layers';
 import { isThemeChoice, type ThemeChoice } from '../theme';
-import { bindStore, type LayerAccess, type WidgetModel } from './protocol';
+import { bindStore, KERNEL, type LayerAccess, type WidgetModel } from './protocol';
 
 /**
  * The 3DEP layer decodes in a web worker loaded from a URL next to the module, which a notebook
@@ -45,40 +45,48 @@ function render({ model, el }: RenderContext): () => void {
   // anywidget's model also emits trait changes, which WidgetModel leaves out.
   const traits = model as unknown as { on(e: string, h: () => void): void; off(e: string, h: () => void): void };
   traits.on('change:theme', onTheme);
+  /** The scene, once it has loaded its dataset; layers can be put only then. */
   let engine: SceneEngine | null = null;
-  /** Surfaces Python put or removed since the files came; each new scene gets them too. */
-  const overlay = new Map<string, Surface | null>();
-  const applyOverlay = (e: SceneEngine, id: string, s: Surface | null) => (s ? e.putSurface(s) : e.removeSurface(id));
+  let mounting: SceneEngine | null = null;
+  /** Layers Python put since the files came, in order; each new scene gets them too. */
+  const overlay = new Map<string, { info: Omit<LayerInfo, 'origin'>; data: LayerData }>();
   const layers: LayerAccess = {
     get(id) {
-      const found = engine?.layerData(id);
-      if (!found) return null;
-      return 'surface' in found
-        ? surfaceData(found.surface)
-        : pointsData(id, found.label, found.attribution, found.points);
+      const data = engine?.layerData(id);
+      const info = engine?.status.layers.find((l) => l.id === id);
+      return data && info ? wireLayer(info, data) : null;
     },
-    put(s) {
-      overlay.set(s.id, s);
-      if (engine) applyOverlay(engine, s.id, s);
+    put(info, data) {
+      engine?.putLayer(info, data);
+      overlay.delete(info.id);
+      overlay.set(info.id, { info, data });
     },
     remove(id) {
-      overlay.set(id, null);
-      if (engine) applyOverlay(engine, id, null);
+      if (!overlay.delete(id)) throw new Error(`no layer ${id} put from Python`);
+      engine?.removeLayer(id);
+    },
+    openView(view) {
+      if (!engine) throw new Error('the viewer has not loaded its dataset yet');
+      engine.openView(view, KERNEL);
     },
   };
   const onEngine = (e: SceneEngine) => {
-    engine = e;
-    for (const [id, s] of overlay) {
-      try {
-        applyOverlay(e, id, s);
-      } catch (err) {
-        console.error(err);
-      }
-    }
+    mounting = e;
+    engine = null;
   };
   let lastStatus = '';
 
   const onStatus = (s: EngineStatus) => {
+    if (s.phase === 'ready' && mounting && engine !== mounting) {
+      engine = mounting;
+      for (const { info, data } of overlay.values()) {
+        try {
+          engine.putLayer(info, data);
+        } catch (err) {
+          console.error(err);
+        }
+      }
+    }
     const summary = { type: 'status' as const, phase: s.phase, error: s.error, ignoredIds: s.ignoredIds };
     const key = JSON.stringify(summary);
     if (key === lastStatus) return;
@@ -87,7 +95,6 @@ function render({ model, el }: RenderContext): () => void {
   };
 
   const unbind = bindStore(store, model, {
-    remote: SOURCES.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })),
     layers,
     onFiles(files, view) {
       overlay.clear();
