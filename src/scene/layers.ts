@@ -2,11 +2,14 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray';
+import vtkImageData from '@kitware/vtk.js/Common/DataModel/ImageData';
+import vtkTexture from '@kitware/vtk.js/Rendering/Core/Texture';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import vtkPolyDataNormals, {
   type vtkPolyDataNormals as vtkPolyDataNormalsFilter,
 } from '@kitware/vtk.js/Filters/Core/PolyDataNormals';
 import type { Surface } from '../data/dataset';
+import { COLOR_TEXELS, elevationTCoords, fillColorTexels } from './colorTexture';
 
 export type Vec3 = [number, number, number];
 export type Bounds = [number, number, number, number, number, number];
@@ -18,7 +21,10 @@ export interface SceneLayer {
   setVisible(visible: boolean): void;
   setOpacity(opacity: number): void;
   setZScale(scale: number): void;
-  /** Color by elevation through `lut`, or by the layer's own color when null. */
+  /**
+   * Color by elevation through `lut`, or by the layer's own color when null. Layers may read
+   * `lut` only when called, so call again after changing it; repeat calls are cheap.
+   */
   setElevationColoring(lut: vtkColorTransferFunction | null): void;
   dispose(): void;
 }
@@ -46,6 +52,11 @@ export class SurfaceLayer implements SceneLayer {
   private readonly normals: vtkPolyDataNormalsFilter;
   private readonly mapper: vtkMapper;
   private readonly actor: vtkActor;
+  private readonly zRange: [number, number];
+  private readonly texels = new Uint8Array(COLOR_TEXELS * 3);
+  private readonly texture: vtkTexture;
+  /** What the texture was last filled from, so unchanged calls cost nothing. */
+  private texelsFrom: { lut: vtkColorTransferFunction | null; mtime: number } | null = null;
 
   constructor(entry: Surface, options: SurfaceLayerOptions = {}) {
     const { nx, ny, xmin, ymin, dx, dy, values } = entry.grid;
@@ -109,6 +120,14 @@ export class SurfaceLayer implements SceneLayer {
     this.polyData.getPointData().setScalars(
       vtkDataArray.newInstance({ name: 'elevation', numberOfComponents: 1, values: scalars }),
     );
+    this.zRange = [entry.zmin, entry.zmax];
+    this.polyData.getPointData().setTCoords(
+      vtkDataArray.newInstance({
+        name: 'colorTCoords',
+        numberOfComponents: 2,
+        values: elevationTCoords(scalars, entry.zmin, entry.zmax),
+      }),
+    );
 
     this.normals = vtkPolyDataNormals.newInstance();
     this.normals.setInputData(this.polyData);
@@ -116,11 +135,20 @@ export class SurfaceLayer implements SceneLayer {
     this.mapper = vtkMapper.newInstance({ scalarVisibility: false });
     this.mapper.setInputConnection(this.normals.getOutputPort());
 
+    const image = vtkImageData.newInstance();
+    image.setDimensions(COLOR_TEXELS, 1, 1);
+    image.getPointData().setScalars(vtkDataArray.newInstance({ numberOfComponents: 3, values: this.texels }));
+    this.texture = vtkTexture.newInstance({ interpolate: true });
+    this.texture.setInputData(image);
+
     this.actor = vtkActor.newInstance();
     this.actor.setMapper(this.mapper);
     this.actor.setPosition(ox, oy, oz);
+    this.actor.addTexture(this.texture);
+    this.setElevationColoring(null);
+    // The texture carries the color and the lit result is property color times texel.
     const property = this.actor.getProperty();
-    property.setColor(...hexToRgb(entry.color));
+    property.setColor(1, 1, 1);
     property.setAmbient(0.15);
     property.setDiffuse(0.85);
 
@@ -142,17 +170,16 @@ export class SurfaceLayer implements SceneLayer {
   }
 
   setElevationColoring(lut: vtkColorTransferFunction | null): void {
-    if (lut) {
-      this.mapper.setLookupTable(lut);
-      this.mapper.setUseLookupTableScalarRange(true);
-      this.mapper.setScalarVisibility(true);
-    } else {
-      this.mapper.setScalarVisibility(false);
-    }
+    const mtime = lut ? lut.getMTime() : 0;
+    if (this.texelsFrom && this.texelsFrom.lut === lut && this.texelsFrom.mtime === mtime) return;
+    fillColorTexels(this.texels, lut, hexToRgb(this.color), ...this.zRange);
+    this.texelsFrom = { lut, mtime };
+    this.texture.modified();
   }
 
   dispose(): void {
     this.actor.delete();
+    this.texture.delete();
     this.mapper.delete();
     this.normals.delete();
     this.polyData.delete();
