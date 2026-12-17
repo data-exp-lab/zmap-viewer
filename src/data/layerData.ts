@@ -1,6 +1,7 @@
 import type { LayerKind } from '../model/document';
 import type { PointCloudData } from '../scene/pointCloud';
 import type { Line2 } from '../scene/boundaries/drape';
+import type { GeoRaster } from '../geo/raster';
 import type { RegularGrid } from './grid';
 
 /**
@@ -9,7 +10,7 @@ import type { RegularGrid } from './grid';
  * The document never records the origin: a saved view applies to whatever layers a viewer has.
  */
 export type LayerOrigin =
-  /** A surface of the loaded dataset. */
+  /** A surface or image of the loaded dataset. */
   | 'dataset'
   /** A remote source, fetched for the current view. */
   | 'remote'
@@ -37,7 +38,9 @@ export type LayerData =
   | { kind: 'surface'; grid: RegularGrid }
   | { kind: 'points'; points: PointCloudData }
   /** Polylines in WGS84 lon/lat (projected with the scene's CRS) or already in scene x/y. */
-  | { kind: 'lines'; lines: Line2[]; coordinates: 'lonlat' | 'scene' };
+  | { kind: 'lines'; lines: Line2[]; coordinates: 'lonlat' | 'scene' }
+  /** A whole image in its own CRS: 1 band (gray), 2 (gray, alpha), 3 (RGB) or 4 (RGBA). */
+  | { kind: 'image'; raster: GeoRaster };
 
 /** Grid nodes, points or line vertices: what a layer's data holds, for progress and budgets. */
 export function layerDataSize(data: LayerData): number {
@@ -48,5 +51,7 @@ export function layerDataSize(data: LayerData): number {
       return data.points.elevations.length;
     case 'lines':
       return data.lines.reduce((n, l) => n + l.length, 0);
+    case 'image':
+      return data.raster.width * data.raster.height;
   }
 }

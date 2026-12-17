@@ -1,9 +1,10 @@
 /**
  * A geo-registered raster: what a GeoTIFF (or another image format with georeferencing) reads into,
- * before it becomes a height field (a RegularGrid) or an image draped on a surface. Nothing reads
- * files into it yet; see docs/data-types.md.
+ * before it becomes a height field (a RegularGrid) or an image draped on a surface. `readGeoTiff`
+ * (geotiff.ts) reads one; see docs/data-types.md.
  */
 import type { RegularGrid } from '../data/grid';
+import { normalizeWkt, type SceneTransform } from './crs';
 
 /**
  * Pixel to CRS, as GDAL's geotransform: the corner of pixel (col, row) is at
@@ -81,4 +82,26 @@ export function rasterToGrid(r: GeoRaster, band = 0): RegularGrid {
   }
   const [xmin, ymin] = pixelCenter(r.transform, 0, ny - 1);
   return { nx, ny, xmin, ymin, dx: r.transform.a, dy: -r.transform.e, values };
+}
+
+/** Maps scene x/y, in place, to a raster's CRS: x/y in its units, or lon/lat for a geographic one. */
+export type ToRasterCrs = (xs: Float64Array, ys: Float64Array) => void;
+
+/**
+ * How to take scene coordinates into a raster's CRS. Known: WGS84 and NAD83 lon/lat (NAD83 is
+ * taken as WGS84, about a metre off), Web Mercator, and the scene's own CRS given as the same WKT.
+ * Others would need their proj4 definitions; they are refused for now.
+ */
+export function sceneToRasterCrs(crs: RasterCrs, transform: Pick<SceneTransform, 'sceneToLonLatBatch' | 'fromSceneBatch' | 'definition'>): ToRasterCrs {
+  switch (crs.epsg) {
+    case 4326:
+    case 4269:
+      return (xs, ys) => transform.sceneToLonLatBatch(xs, ys);
+    case 3857:
+    case 900913:
+      return (xs, ys) => transform.fromSceneBatch(xs, ys);
+  }
+  if (crs.epsg === undefined && crs.wkt && normalizeWkt(crs.wkt) === normalizeWkt(transform.definition.prjText)) return () => {};
+  const name = crs.epsg !== undefined ? `EPSG:${crs.epsg}` : crs.wkt ? 'its WKT' : 'no CRS';
+  throw new Error(`the image's CRS (${name}) is not supported yet: use WGS84 lon/lat, Web Mercator, or the scene's CRS`);
 }

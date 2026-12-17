@@ -6,10 +6,12 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Constants';
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
-import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
+import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
 import { gridStats } from '../data/grid';
 import type { LayerData, LayerInfo } from '../data/layerData';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
+import { readGeoTiff } from '../geo/geotiff';
+import { sceneToRasterCrs } from '../geo/raster';
 import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
@@ -33,6 +35,7 @@ import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
+import { ImageLayer } from './imageLayer';
 import { LineLayer } from './lineLayer';
 import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
@@ -72,7 +75,7 @@ export interface EngineStatus {
   datumWarning: string;
   /** Ids of a saved view that this viewer does not have. */
   ignoredIds: string[];
-  /** Every layer, in display order: surfaces (the dataset's first), then lines, then points. */
+  /** Every layer, in display order: surfaces (the dataset's first), images, lines, then points. */
   layers: LayerStatus[];
   /** Surfaces lines can drape on, the flat plane first; empty without a coordinate system. */
   drapeTargets: { id: string; label: string }[];
@@ -95,7 +98,7 @@ export interface EngineOptions {
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
 const BACKGROUND: Vec3 = [0.12, 0.12, 0.14];
-const KIND_ORDER = { surface: 0, lines: 1, points: 2 } as const;
+const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3 } as const;
 
 /** The bundled lines: one JSON file holds both. */
 const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
@@ -107,12 +110,13 @@ const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
 interface LayerEntry {
   info: LayerInfo;
   /** Null until a surface or lines layer has data (a surface is built from its grid). */
-  view: SurfaceLayer | PointCloudLayer | LineLayer | null;
+  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | null;
   /** A surface's grid and statistics. */
   surface?: Surface;
-  /** Lines in scene x/y, and for bundled lines, how to load them the first time they are shown. */
+  /** Lines in scene x/y. */
   lines?: Line2[];
-  loadLines?: () => Promise<Line2[]>;
+  /** For data that loads the first time the layer is shown (bundled lines, dataset images). */
+  load?: () => Promise<LayerData>;
   remote?: { controller: RemoteLayerController<object>; outline: FetchOutlineLayer; source: RemoteSource<object> };
   data: LayerStatus['data'];
   error: string;
@@ -163,6 +167,8 @@ export class SceneEngine {
   private pointsTop: number | null = null;
   private flatTarget: DrapeTarget | null = null;
   private bundledLines: Promise<BoundaryData> | null = null;
+  /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
+  private crsSettled = false;
   private lastViewChanged = 0;
   readonly motion: CameraMotion;
 
@@ -300,7 +306,13 @@ export class SceneEngine {
     entry.info = { ...info, origin: 'put' };
     const settings = this.store.doc.layers[info.id];
     if (settings?.kind !== info.kind) this.store.set(['layers', info.id], defaultLayerSettings(info.kind), ENGINE);
-    this.setLayerData(entry, data);
+    try {
+      this.setLayerData(entry, data);
+    } catch (err) {
+      // A new layer whose data cannot be shown leaves nothing behind.
+      if (!existing) this.removeLayer(info.id);
+      throw err;
+    }
   }
 
   /** Removes a layer added with {@link putLayer}, and its document entry. */
@@ -488,6 +500,22 @@ export class SceneEngine {
         view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
         break;
       }
+      case 'image': {
+        if (!this.transform) throw new Error('images need the coordinate system');
+        const toRaster = sceneToRasterCrs(data.raster.crs, this.transform);
+        let view = entry.view;
+        const fresh = !(view instanceof ImageLayer);
+        if (!(view instanceof ImageLayer)) view = new ImageLayer(entry.info.id, this.sceneOrigin);
+        try {
+          view.setImage(data.raster, toRaster);
+        } catch (err) {
+          if (fresh) view.dispose();
+          throw err;
+        }
+        view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
+        if (fresh) this.attachView(entry, view);
+        break;
+      }
     }
     entry.data = 'ready';
     entry.error = '';
@@ -518,6 +546,8 @@ export class SceneEngine {
     }
     for (const s of this.sources) if (!known.has(s.id)) layers.push({ id: s.id, kind: s.kind });
     for (const l of layers) if (l.id in DEFAULT_LINES) l.defaults = DEFAULT_LINES[l.id as keyof typeof DEFAULT_LINES];
+    // A dataset's images can be large: they start hidden and load when first shown.
+    for (const l of layers) if (l.kind === 'image' && this.entries.get(l.id)?.info.origin === 'dataset') l.defaults = { visible: false };
     return { layers, remote: this.sources.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })) };
   }
 
@@ -530,6 +560,15 @@ export class SceneEngine {
       const entry = this.register({ id: s.id, label: s.label, kind: 'surface', origin: 'dataset', color: s.color });
       entry.surface = s;
       entry.data = 'ready';
+    }
+    for (const im of dataset.layout.images ?? []) {
+      const entry = this.register({ id: im.id, label: im.label, kind: 'image', origin: 'dataset' });
+      const url = `${this.baseUrl}${encodePath(im.file)}`;
+      entry.load = async () => {
+        const res = await this.fetchFn(url);
+        if (!res.ok) throw new Error(`${im.file}: HTTP ${res.status}`);
+        return { kind: 'image', raster: await readGeoTiff(await res.arrayBuffer()) };
+      };
     }
     const surfaces = dataset.surfaces;
     const zmin = Math.min(...surfaces.map((e) => e.zmin));
@@ -555,8 +594,12 @@ export class SceneEngine {
 
     await this.loadCrs(dataset);
     if (this.disposed) return;
+    this.crsSettled = true;
     this.createRemoteLayers();
     this.createBundledLines();
+    for (const entry of this.entries.values()) {
+      if (entry.load && this.store.doc.layers[entry.info.id]?.visible) void this.ensureData(entry);
+    }
   }
 
   /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
@@ -602,34 +645,35 @@ export class SceneEngine {
     if (!transform) return;
     for (const { info, key } of BUNDLED_LINES) {
       const entry = this.register(info);
-      entry.loadLines = async () => {
+      entry.load = async () => {
         this.bundledLines ??= import('./boundaries/il-boundaries.json').then((m) => m.default as unknown as BoundaryData);
-        const data = await this.bundledLines;
+        const data = await this.bundledLines.catch((err: unknown) => {
+          this.bundledLines = null;
+          throw err;
+        });
         entry.info = { ...entry.info, attribution: `${data.source}, ${data.vintage}` };
-        return data[key];
+        return { kind: 'lines', lines: data[key], coordinates: 'lonlat' };
       };
     }
     this.publishDrapeTargets();
-    for (const { info } of BUNDLED_LINES) {
-      const s = this.store.doc.layers[info.id];
-      if (s?.visible) void this.ensureLines(this.entries.get(info.id)!);
-    }
   }
 
-  /** Loads lines that load on demand; later calls wait for the same load. */
-  private async ensureLines(entry: LayerEntry): Promise<void> {
-    if (entry.data !== 'none' || !entry.loadLines) return;
+  /**
+   * Loads a layer's data the first time it is shown. Waits for the CRS, which placing lines and
+   * images needs; {@link loadScene} then loads those already shown.
+   */
+  private async ensureData(entry: LayerEntry): Promise<void> {
+    if (entry.data !== 'none' || !entry.load || !this.crsSettled) return;
     entry.data = 'loading';
     this.publishLayers();
     try {
-      const lines = await entry.loadLines();
-      if (this.disposed) return;
-      this.setLayerData(entry, { kind: 'lines', lines, coordinates: 'lonlat' });
+      const data = await entry.load();
+      if (this.disposed || this.entries.get(entry.info.id) !== entry) return;
+      this.setLayerData(entry, data);
     } catch (err) {
       console.error(err);
       entry.data = 'error';
       entry.error = err instanceof Error ? err.message : String(err);
-      this.bundledLines = null;
       this.publishLayers();
     }
   }
@@ -680,10 +724,17 @@ export class SceneEngine {
         }
         return;
       case 'lines':
-        if (has('visible') && s.visible) void this.ensureLines(entry);
+        if (has('visible') && s.visible) void this.ensureData(entry);
         if (!(view instanceof LineLayer)) return;
         if (has('color') || has('width')) view.setStyle({ color: s.color, width: s.width });
         if (has('visible')) view.setVisible(s.visible);
+        if (has('drapeTarget')) view.setDrapeTarget(this.drapeTargetFor(s));
+        return;
+      case 'image':
+        if (has('visible') && s.visible) void this.ensureData(entry);
+        if (!(view instanceof ImageLayer)) return;
+        if (has('visible')) view.setVisible(s.visible);
+        if (has('opacity')) view.setOpacity(s.opacity);
         if (has('drapeTarget')) view.setDrapeTarget(this.drapeTargetFor(s));
         return;
     }
@@ -754,7 +805,7 @@ export class SceneEngine {
 
   private drapeTargetFor(s: LayerSettings | undefined): DrapeTarget | null {
     const targets = this.drapeTargets();
-    const id = s?.kind === 'lines' ? s.drapeTarget : null;
+    const id = s?.kind === 'lines' || s?.kind === 'image' ? s.drapeTarget : null;
     return (id === null ? targets[0] : targets.find((t) => t.id === id)) ?? targets[0] ?? null;
   }
 
@@ -762,13 +813,14 @@ export class SceneEngine {
   private surfacesChanged(): void {
     this.flatTarget = flatDrapeTarget(this.datasetSurfaces(), this.pointsTop);
     this.publishDrapeTargets();
-    this.redrapeLines();
+    this.redrape();
   }
 
-  private redrapeLines(): void {
+  /** Lines and images follow their targets. */
+  private redrape(): void {
     const doc = this.store.doc;
     for (const entry of this.entries.values()) {
-      if (entry.view instanceof LineLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
+      if (entry.view instanceof LineLayer || entry.view instanceof ImageLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
     }
   }
 

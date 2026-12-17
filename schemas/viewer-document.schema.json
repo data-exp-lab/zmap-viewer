@@ -45,6 +45,9 @@
           },
           {
             "$ref": "#/$defs/linesLayer"
+          },
+          {
+            "$ref": "#/$defs/imageLayer"
           }
         ]
       }
@@ -190,6 +193,29 @@
           "type": "number",
           "minimum": 1,
           "maximum": 8
+        },
+        "drapeTarget": {
+          "type": ["string", "null"],
+          "description": "A surface layer's id, or \"__flat-top__\" for the flat plane above the data; null for the default (the flat plane)."
+        }
+      }
+    },
+    "imageLayer": {
+      "type": "object",
+      "description": "A geo-registered image draped on a surface.",
+      "required": ["kind", "visible", "opacity", "drapeTarget"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "image"
+        },
+        "visible": {
+          "type": "boolean"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
         },
         "drapeTarget": {
           "type": ["string", "null"],

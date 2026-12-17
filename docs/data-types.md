@@ -63,18 +63,32 @@ Mercator; it could move onto `GeoRaster` when the reader exists.
 
 ## GeoTIFF as an image
 
-An image (RGB, or a single band through a colormap) is shown draped on a surface, as boundary lines
-are now.
+In place: an `image` layer kind, one whole image draped on a surface or the flat plane, as lines
+are. The panel lists images under Images, each with opacity and its own drape target.
 
-- Data: a `GeoRaster` with 3 or 4 bands, kept as a texture; no resampling.
-- Drawing: a draped copy of the target surface's mesh carrying texture coordinates into the image,
-  with a small polygon offset so it sits on the surface. Each node's texture coordinate comes from
-  transforming the node into the image's CRS and applying `crsToPixel`, so an image in any CRS the
-  transform knows is placed correctly without being warped first. Nodes outside the image are
-  transparent.
-- Layout: a separate `images` list (id, label, file, format), since images are not surfaces.
-- Layer model: a new `image` kind (visible, opacity, drape target), added as described under
-  Layers.
+- Layout: an `images` list (id, label, file) in `layout.json`; the file is a path inside the
+  dataset directory. Dataset images start hidden and load the first time they are shown. The
+  synthetic dataset has one: an RGB GeoTIFF in WGS84 lon/lat (`scripts/lib/tiff.ts` writes it).
+- Reading: `readGeoTiff` (`src/geo/geotiff.ts`) reads the first image whole into a `GeoRaster`,
+  and refuses one over 4096 × 4096 pixels before reading its pixels.
+- CRS: `sceneToRasterCrs` (`src/geo/raster.ts`) takes scene x/y into the image's CRS: WGS84 or
+  NAD83 lon/lat, Web Mercator, or the scene's own CRS given as the same WKT. Others need their
+  proj4 definitions and are refused for now.
+- Texture: `rasterTexture` (`src/scene/imageDrape.ts`) makes RGBA (1 band gray, 2 gray and alpha,
+  3 RGB, 4 RGBA; bands outside 0–255 stretched; empty pixels transparent) with a one-pixel
+  transparent border. vtk.js's `vtkTexture` holds it, clamped to its edge, so the image ends at
+  its own edge, not at the mesh's.
+- Mesh: `drapeImage` copies the target's mesh under the image, subdivided where the target is
+  coarse, following the target's triangles and leaving out the cells the surface leaves out.
+  Each node's texture coordinate comes from taking it into the image's CRS and then to its pixel,
+  so the image is placed exactly at the nodes without being warped first. `ImageLayer`
+  (`src/scene/imageLayer.ts`) draws it with a polygon offset toward the camera, unlit, and in the
+  translucent pass (the border and empty pixels are transparent). It is not pickable: picks go
+  through to the surface.
+- Run time: `putLayer(info, { kind: 'image', raster })` adds an image from Python or a file.
+
+Not yet: mipmaps (a large image seen from afar can shimmer), colormaps for one-band images, and
+images in other CRSs.
 
 ### Image pyramids
 
@@ -92,6 +106,14 @@ source: a pyramid of levels, each cut into tiles, loaded for the current view on
   budgets, debounces and cancels by view, so a tiled source can reuse it.
 - Drawing: one draped mesh piece per tile, with its texture; coarser tiles show until finer ones
   arrive.
+- Steps: tile one image at one level (one `ImageLayer`-like actor per tile, each a piece of the
+  draped mesh); then levels chosen by view; then a synthetic COG with overviews served with range
+  requests (the dev server's dataset middleware would need to answer `Range`).
+- Preparing data: many images, possibly in different CRSs, become one pyramid ahead of time with
+  open tools: a GDAL VRT (`gdalbuildvrt`) mosaics them without copying, `gdalwarp` reprojects
+  where inputs differ, and `gdal_translate -of COG` writes tiles and overviews (PMTiles or MBTiles
+  are single-file alternatives). Tiles can stay in their own CRS, since draping places them by
+  taking mesh nodes into it. This belongs in the desktop app or Python, not the browser.
 
 ## Selection
 

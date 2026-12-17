@@ -5,6 +5,7 @@ import proj4 from 'proj4';
 import { PALETTE } from '../../src/data/palette.ts';
 import type { ZmapGrid } from '../../src/data/zmap.ts';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
+import { writeRgbGeoTiff } from './tiff.ts';
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../schemas/layout.schema.json', import.meta.url));
 
@@ -13,7 +14,38 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
   gridDir: 'grids',
   surfaces: PALETTE.map((color, k) => ({ id: `layer_${k + 1}_top`, label: `Layer ${k + 1} top`, file: `layer_${k + 1}_top`, color })),
   prjPath: 'projection/synthetic_tm.prj',
+  images: [{ id: 'synthetic_map', label: 'Synthetic map', file: 'images/synthetic_map.tif' }],
 };
+
+/** Pixel size of the synthetic image, degrees. */
+const IMAGE_RES_DEG = 0.001;
+
+/**
+ * An RGB GeoTIFF in WGS84 lon/lat over `box` ([west, south, east, north]), so placing it exercises
+ * a CRS other than the scene's: a color ramp (red east, green north), a graticule every 0.1°, a
+ * ring around `mark`, and a magenta top-left and yellow top-right corner to show its orientation.
+ */
+export function makeSyntheticImage(box: [number, number, number, number], mark: [number, number]): Uint8Array {
+  const [west, south, east, north] = box;
+  const width = Math.round((east - west) / IMAGE_RES_DEG);
+  const height = Math.round((north - south) / IMAGE_RES_DEG);
+  const rgb = new Uint8Array(width * height * 3);
+  const near = (v: number, step: number, tol: number): boolean => Math.abs(v / step - Math.round(v / step)) * step < tol;
+  for (let row = 0; row < height; row++) {
+    const lat = north - (row + 0.5) * IMAGE_RES_DEG;
+    for (let col = 0; col < width; col++) {
+      const lon = west + (col + 0.5) * IMAGE_RES_DEG;
+      let c: number[] = [Math.round((255 * col) / width), Math.round((255 * (height - row)) / height), 140];
+      if (near(lon, 0.1, IMAGE_RES_DEG) || near(lat, 0.1, IMAGE_RES_DEG)) c = [255, 255, 255];
+      const r = Math.hypot((lon - mark[0]) * Math.cos((lat * Math.PI) / 180), lat - mark[1]);
+      if (Math.abs(r - 0.05) < 1.5 * IMAGE_RES_DEG) c = [220, 30, 30];
+      if (row < 40 && col < 40) c = [230, 0, 230];
+      if (row < 40 && col >= width - 40) c = [240, 220, 0];
+      rgb.set(c, (row * width + col) * 3);
+    }
+  }
+  return writeRgbGeoTiff({ width, height, rgb, resolution: IMAGE_RES_DEG, west, north });
+}
 
 const SYNTHETIC_CRS_NAME = 'Synthetic_Transverse_Mercator';
 
@@ -160,8 +192,8 @@ export function formatZmap(grid: ZmapGrid): string {
 }
 
 /**
- * Writes a synthetic dataset into `outDir`: the 8 ZMAP grids, the projection file and `layout.json`
- * naming them. Output depends only on the options.
+ * Writes a synthetic dataset into `outDir`: the 8 ZMAP grids, the projection file, an image and
+ * `layout.json` naming them. Output depends only on the options.
  */
 export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): SyntheticSummary {
   const nx = opts.nx ?? 80;
@@ -198,6 +230,25 @@ export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): Synt
   const prjPath = join(outDir, layout.prjPath);
   mkdirSync(dirname(prjPath), { recursive: true });
   writeFileSync(prjPath, SYNTHETIC_PRJ + '\n');
+
+  // The image covers the middle 80% of the grids, so its edges show on the surfaces.
+  const g = grids[0];
+  const toLonLat = projection.inverse as (xy: [number, number]) => number[];
+  const corners = [
+    [g.xmin, g.ymin],
+    [g.xmin + (g.nx - 1) * g.dx, g.ymin],
+    [g.xmin, g.ymin + (g.ny - 1) * g.dy],
+    [g.xmin + (g.nx - 1) * g.dx, g.ymin + (g.ny - 1) * g.dy],
+  ].map(([x, y]) => toLonLat([x, y]));
+  const round = (v: number): number => Math.round(v / IMAGE_RES_DEG) * IMAGE_RES_DEG;
+  const [w, e] = [Math.max(corners[0][0], corners[2][0]), Math.min(corners[1][0], corners[3][0])];
+  const [so, no] = [Math.max(corners[0][1], corners[1][1]), Math.min(corners[2][1], corners[3][1])];
+  const box: [number, number, number, number] = [round(w + 0.1 * (e - w)), round(so + 0.1 * (no - so)), round(e - 0.1 * (e - w)), round(no - 0.1 * (no - so))];
+  for (const im of layout.images ?? []) {
+    const path = join(outDir, im.file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, makeSyntheticImage(box, opts.depocenter ?? SCENE_DEPOCENTER));
+  }
 
   return summary;
 }
