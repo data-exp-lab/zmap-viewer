@@ -16,8 +16,10 @@ import { demElevations } from '../remote/dem/samples';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
-import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
+import { cameraDistance, domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { BACKGROUNDS, type Theme } from '../theme';
+import { leveled, look, orientation, orbit, type Orientation, type Ray } from '../model/navigation';
+import { attachNavigation, NavigationController, type NavigationHost } from './navigator';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
   COUNTY_LINES,
@@ -117,7 +119,12 @@ export interface EngineOptions {
   /** Remote layers offered; each needs the dataset's coordinate system. */
   sources: RemoteSource<object>[];
   theme?: Theme;
+  /** How the mouse moves the camera; map-style unless set. */
+  navigation?: NavigationMode;
 }
+
+/** `map`: the ground stays level and you look around it (src/scene/navigator.ts). `trackball`: vtk.js's free rotation. */
+export type NavigationMode = 'map' | 'trackball';
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
 const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3, hole: 4 } as const;
@@ -208,6 +215,13 @@ export class SceneEngine {
 
   private readonly container: HTMLElement;
   private selector: vtkOpenGLHardwareSelector | null = null;
+  /** Reports the world position of what is drawn under a pixel, for navigation. */
+  private depthSelector: vtkOpenGLHardwareSelector | null = null;
+  readonly navigator: NavigationController;
+  private navigationMode: NavigationMode = 'trackball';
+  private detachNavigation: (() => void) | null = null;
+  private readonly cameraListeners = new Set<(o: Orientation) => void>();
+  private cameraFrame: number | null = null;
 
   constructor(container: HTMLElement, opts: EngineOptions) {
     this.container = container;
@@ -236,15 +250,13 @@ export class SceneEngine {
     // The style, not the interactor, emits these for drag, wheel and pinch interactions.
     const style = this.grw.getInteractor().getInteractorStyle() as vtkInteractorStyle;
     this.subscriptions.push(
-      style.onStartInteractionEvent(() => {
-        this.motion.stop();
-        for (const l of this.interactionListeners) l();
-      }),
-      style.onEndInteractionEvent(() => {
-        this.viewChanged();
-        this.recordCamera();
-      }),
+      style.onStartInteractionEvent(() => this.beginInteraction()),
+      style.onEndInteractionEvent(() => this.endInteraction()),
     );
+    const cameraSub = this.grw.getRenderer().getActiveCamera().onModified(() => this.cameraModified());
+    if (cameraSub) this.subscriptions.push(cameraSub);
+    this.navigator = new NavigationController(this.navigationHost());
+    this.setNavigation(opts.navigation ?? 'map');
     this.unsubscribeStore = this.store.subscribe((doc, prev, _changes, origin) => {
       if (this.ready) this.applyDiff(diffDocuments(prev, doc), doc, origin);
     });
@@ -261,6 +273,148 @@ export class SceneEngine {
   onStatus(listener: (s: EngineStatus) => void): () => void {
     this.statusListeners.add(listener);
     return () => this.statusListeners.delete(listener);
+  }
+
+  private beginInteraction(): void {
+    this.motion.stop();
+    for (const l of this.interactionListeners) l();
+  }
+
+  private endInteraction(): void {
+    this.viewChanged();
+    this.recordCamera();
+    if (this.navigationMode === 'map') void this.anchorFocalPoint();
+  }
+
+  /**
+   * Moves the focal point along the line of sight onto what is drawn at the centre of the view, so
+   * turns and tilts pivot there and saved views keep a focal point on the data. The view is unchanged.
+   */
+  private async anchorFocalPoint(): Promise<void> {
+    const rect = this.container.getBoundingClientRect();
+    const before = this.worldCamera();
+    const hit = await this.pickWorld(rect.width / 2, rect.height / 2);
+    const now = this.worldCamera();
+    if (!hit || this.motion.moving || this.navigator.dragging || cameraDistance(before, now) > 0) return;
+    const d = [now.focalPoint[0] - now.position[0], now.focalPoint[1] - now.position[1], now.focalPoint[2] - now.position[2]];
+    const l = Math.hypot(d[0], d[1], d[2]) || 1;
+    // The centre pixel's ray is the line of sight; keep the focal point on it exactly.
+    const t = ((hit[0] - now.position[0]) * d[0] + (hit[1] - now.position[1]) * d[1] + (hit[2] - now.position[2]) * d[2]) / l;
+    if (!(t > 0)) return;
+    this.setWorldCamera({ ...now, focalPoint: [now.position[0] + (d[0] / l) * t, now.position[1] + (d[1] / l) * t, now.position[2] + (d[2] / l) * t] });
+    this.recordCamera();
+  }
+
+  /** Switches between map-style navigation and vtk.js's trackball. */
+  setNavigation(mode: NavigationMode): void {
+    if (mode === this.navigationMode || this.disposed) return;
+    this.navigationMode = mode;
+    const interactor = this.grw.getInteractor();
+    if (mode === 'map') {
+      interactor.unbindEvents();
+      this.detachNavigation = attachNavigation(this.container, this.navigator);
+      // A trackball may have left the view rolled.
+      if (this.ready) this.setWorldCamera(leveled(this.worldCamera()));
+    } else {
+      this.detachNavigation?.();
+      this.detachNavigation = null;
+      this.navigator.dispose();
+      interactor.bindEvents(this.container);
+    }
+  }
+
+  /** Heading and pitch of the view, after each change (at most once a frame). Calls back at once. */
+  onCamera(listener: (o: Orientation) => void): () => void {
+    this.cameraListeners.add(listener);
+    listener(orientation(this.worldCamera()));
+    return () => this.cameraListeners.delete(listener);
+  }
+
+  private cameraModified(): void {
+    if (this.cameraFrame !== null || this.cameraListeners.size === 0) return;
+    this.cameraFrame = requestAnimationFrame(() => {
+      this.cameraFrame = null;
+      if (this.disposed) return;
+      const o = orientation(this.worldCamera());
+      for (const l of this.cameraListeners) l(o);
+    });
+  }
+
+  /**
+   * Turns the view to `heading` and `pitch` (degrees; either kept if undefined) about what is at the
+   * centre of the view, or in place when the centre shows nothing.
+   */
+  async orient(heading?: number, pitch?: number): Promise<void> {
+    this.motion.stop();
+    const rect = this.container.getBoundingClientRect();
+    const pivot = await this.pickWorld(rect.width / 2, rect.height / 2);
+    const c = this.worldCamera();
+    const o = orientation(c);
+    let dh = heading === undefined ? 0 : heading - o.heading;
+    dh = ((dh % 360) + 540) % 360 - 180;
+    const dp = pitch === undefined ? 0 : pitch - o.pitch;
+    this.motion.jumpTo(pivot ? orbit(c, pivot, dh, dp, -90) : look(c, dh, dp));
+  }
+
+  private navigationHost(): NavigationHost {
+    return {
+      camera: () => this.worldCamera(),
+      setCamera: (c) => this.setWorldCamera(c),
+      animateTo: (c) => this.motion.jumpTo(c),
+      ray: (px, py) => this.viewportRay(px, py),
+      pickPoint: (px, py) => this.pickWorld(px, py),
+      speedScale: () => this.speedScale(),
+      claimsDoubleClick: (px, py) => this.pickHole(px, py) !== null,
+      begin: () => this.beginInteraction(),
+      end: () => this.endInteraction(),
+    };
+  }
+
+  /** Display coordinates (device pixels from the bottom-left) of a CSS pixel from the top-left. */
+  private displayPoint(px: number, py: number): [number, number] | null {
+    const [width, height] = this.grw.getApiSpecificRenderWindow().getSize();
+    const rect = this.container.getBoundingClientRect();
+    if (!rect.width || !rect.height) return null;
+    return [(px / rect.width) * width, (1 - py / rect.height) * height];
+  }
+
+  /** The ray through a viewport pixel, in drawn coordinates. */
+  private viewportRay(px: number, py: number): Ray {
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    const [x, y] = this.displayPoint(px, py) ?? [0, 0];
+    const near = view.displayToWorld(x, y, 0, renderer) as Vec3;
+    const far = view.displayToWorld(x, y, 1, renderer) as Vec3;
+    return { origin: near, direction: [far[0] - near[0], far[1] - near[1], far[2] - near[2]] };
+  }
+
+  /** Where the nearest drawn thing under a viewport pixel is, in drawn coordinates. */
+  private async pickWorld(px: number, py: number): Promise<Vec3 | null> {
+    if (!this.ready || this.disposed) return null;
+    const d = this.displayPoint(px, py);
+    if (!d) return null;
+    const [x, y] = [Math.round(d[0]), Math.round(d[1])];
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    if (!this.depthSelector) {
+      this.depthSelector = vtkOpenGLHardwareSelector.newInstance({ captureZValues: true });
+      this.depthSelector.attach(view as vtkOpenGLRenderWindow, renderer);
+      this.depthSelector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_CELLS);
+    }
+    const [node] = await this.depthSelector.selectAsync(renderer, x, y, x, y);
+    const p = node?.getProperties().worldPosition as number[] | undefined;
+    if (this.disposed || !p || p.length < 3 || !p.every(Number.isFinite)) return null;
+    return [p[0], p[1], p[2]];
+  }
+
+  /** About the eye's distance from the data (at least a little), so flying slows near it. */
+  private speedScale(): number {
+    const b = this.sceneBounds(this.store.doc.scene.verticalExaggeration);
+    if (!(b[0] <= b[1])) return 1;
+    const [x, y, z] = this.worldCamera().position;
+    const outside = (v: number, lo: number, hi: number) => (v < lo ? lo - v : v > hi ? v - hi : 0);
+    const diagonal = Math.hypot(b[1] - b[0], b[3] - b[2]);
+    return Math.max(Math.hypot(outside(x, b[0], b[1]), outside(y, b[2], b[3]), outside(z, b[4], b[5])), diagonal * 0.01);
   }
 
   /** Called when the user starts moving the view. */
@@ -565,6 +719,13 @@ export class SceneEngine {
     this.disposed = true;
     this.selector?.delete();
     this.selector = null;
+    this.depthSelector?.delete();
+    this.depthSelector = null;
+    this.detachNavigation?.();
+    this.detachNavigation = null;
+    this.navigator.dispose();
+    if (this.cameraFrame !== null) cancelAnimationFrame(this.cameraFrame);
+    this.cameraListeners.clear();
     this.motion.stop();
     this.unsubscribeStore();
     this.resizeObserver.disconnect();
