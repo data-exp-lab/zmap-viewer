@@ -21,7 +21,15 @@ export interface ViewerDocument {
   remote: Record<string, RemoteSettings>;
   /** In the domain frame (see `camera.ts`); null until the scene has a view. */
   camera: CameraState | null;
+  /**
+   * Layers picked in the layer list, in the order picked: the panel edits them, and Python and
+   * analysis tools can ask for them. Saved views and links leave it empty.
+   */
+  selectedLayers: string[];
 }
+
+/** Most layers one selection holds. */
+export const MAX_SELECTED = 1000;
 
 export type ColorMode = 'unit' | 'elevation';
 
@@ -125,6 +133,7 @@ export function emptyDocument(): ViewerDocument {
     layers: {},
     remote: {},
     camera: null,
+    selectedLayers: [],
   };
 }
 
@@ -167,7 +176,9 @@ export function documentFor(target: DocumentTarget, base?: ViewerDocument): { do
     ignored.push(l.drapeTarget);
     layers[id] = { ...l, drapeTarget: null };
   }
-  return { doc: { ...doc, layers, remote }, ignored: [...new Set(ignored)] };
+  // A selection is not reported as ignored: saved views do not carry one.
+  const selectedLayers = doc.selectedLayers.filter((id) => id in layers);
+  return { doc: { ...doc, layers, remote, selectedLayers }, ignored: [...new Set(ignored)] };
 }
 
 export class DocumentError extends Error {
@@ -230,7 +241,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -258,6 +269,15 @@ export function validateDocument(x: unknown): ViewerDocument {
   }
 
   check(d.camera === null || isCameraState(d.camera), 'camera', 'not a camera or null');
+
+  const sel = d.selectedLayers;
+  check(Array.isArray(sel) && sel.length <= MAX_SELECTED, 'selectedLayers', `not a list of at most ${MAX_SELECTED} ids`);
+  const seen = new Set<string>();
+  for (const id of sel as unknown[]) {
+    check(typeof id === 'string' && id in (d.layers as Record<string, unknown>), 'selectedLayers', `${JSON.stringify(id)} is not a layer`);
+    check(!seen.has(id as string), 'selectedLayers', `${id} is listed twice`);
+    seen.add(id as string);
+  }
   if (d.camera !== null) exactKeys(d.camera as Record<string, unknown>, CAMERA_KEYS, 'camera');
   return x as unknown as ViewerDocument;
 }
@@ -293,5 +313,5 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return { v: 2, scene: d.scene, layers, remote, camera: d.camera };
+  return { v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [] };
 }

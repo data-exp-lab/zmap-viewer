@@ -52,6 +52,15 @@ const actions: PanelActions = {
       console.warn(err);
     }
   },
+  apply(changes) {
+    try {
+      store.apply(changes, UI);
+    } catch (err) {
+      if (!(err instanceof DocumentError)) throw err;
+      console.warn(err);
+    }
+  },
+  removeLayer: (id) => engine?.removeLayer(id),
   resetCamera() {
     shareHost?.userInteracted();
     engine?.resetCamera();

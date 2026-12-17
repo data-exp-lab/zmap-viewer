@@ -322,7 +322,13 @@ export class SceneEngine {
     this.removeView(entry);
     this.entries.delete(id);
     const { [id]: _removed, ...layers } = this.store.doc.layers;
-    this.store.set(['layers'], layers, ENGINE);
+    this.store.apply(
+      [
+        { path: ['layers'], value: layers },
+        { path: ['selectedLayers'], value: this.store.doc.selectedLayers.filter((s) => s !== id) },
+      ],
+      ENGINE,
+    );
     if (entry.info.kind === 'surface') this.surfacesChanged();
     if (entry.info.kind === 'points') this.pointsTopChanged();
     this.colorScalesChanged();

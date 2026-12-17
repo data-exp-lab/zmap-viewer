@@ -1,0 +1,254 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import type { LayerOrigin } from '../data/layerData';
+import { LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocument } from '../model/document';
+import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
+import { coerceSetting } from '../remote/controller';
+import type { RemoteSource } from '../remote/types';
+import { COLORMAPS } from '../scene/colorMap';
+import type { EngineStatus, LayerStatus } from '../scene/engine';
+import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
+import type { PanelActions } from './ViewerPanel.vue';
+
+/** The settings of the selected layers: all of one, or those several share. */
+const props = defineProps<{
+  doc: ViewerDocument;
+  status: EngineStatus;
+  sources: RemoteSource<object>[];
+  actions: PanelActions;
+}>();
+
+const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote' };
+
+const selected = computed(() =>
+  props.doc.selectedLayers.flatMap((id) => {
+    const layer = props.status.layers.find((l) => l.id === id);
+    const settings = props.doc.layers[id];
+    return layer && settings ? [{ layer, settings }] : [];
+  }),
+);
+const ids = computed(() => selected.value.map((s) => s.layer.id));
+const single = computed<{ layer: LayerStatus; settings: LayerSettings } | null>(() => (selected.value.length === 1 ? selected.value[0] : null));
+const fields = computed(() => sharedFields(selected.value.map((s) => s.settings)));
+
+const title = computed(() => single.value?.layer.label ?? `${selected.value.length} layers`);
+const subtitle = computed(() => {
+  if (single.value) return `${single.value.layer.kind} · ${ORIGINS[single.value.layer.origin]}`;
+  const kinds = [...new Set(selected.value.map((s) => s.layer.kind))];
+  return kinds.length === 1 ? `${kinds[0]} layers` : 'mixed kinds: their shared settings';
+});
+
+const LABELS: Record<string, string> = {
+  visible: 'Shown',
+  opacity: 'Opacity',
+  pointSize: 'Point size',
+  colormap: 'Colormap',
+  color: 'Color',
+  width: 'Width',
+  drapeTarget: 'Drape on',
+};
+
+function setAll(key: string, value: unknown): void {
+  props.actions.apply(setOnLayers(ids.value, key, value));
+}
+
+const mixed = (v: unknown): v is typeof MIXED => v === MIXED;
+const el = (e: Event) => e.target as HTMLInputElement;
+const drapeValue = (v: unknown): string => (mixed(v) ? '' : ((v as string | null) ?? props.status.drapeTargets[0]?.id ?? ''));
+
+const remoteRow = computed<RemoteRow | null>(() => {
+  const s = single.value;
+  const source = s && props.sources.find((src) => src.id === s.layer.id);
+  const remote = source && props.doc.remote[source.id];
+  const runtime = source && props.status.remote[source.id];
+  if (!s || !source || !remote || !runtime) return null;
+  return {
+    id: source.id,
+    label: source.label,
+    attribution: source.attribution,
+    settingsSchema: source.settingsSchema,
+    livePlanning: source.livePlanning,
+    visible: s.settings.visible,
+    showOutline: remote.outline,
+    state: runtime.state,
+    legend: runtime.legend,
+  };
+});
+
+/** A blank or wrong-typed input becomes the field's default, as the remote controller would make it. */
+function setRemoteSetting(row: RemoteRow, key: string, value: unknown): void {
+  const field = row.settingsSchema.find((f) => f.key === key);
+  if (field) props.actions.set(['remote', row.id, 'settings', key], coerceSetting(field, value));
+}
+
+const dataNote = computed(() => {
+  const layer = single.value?.layer;
+  if (!layer) return '';
+  if (layer.data === 'error') return `Unavailable: ${layer.error}`;
+  if (layer.data === 'loading') return 'Loading…';
+  if (layer.data === 'none' && layer.origin !== 'remote') return 'Loads when first shown.';
+  return '';
+});
+</script>
+
+<template>
+  <section class="properties">
+    <header>
+      <div class="titles">
+        <h2>{{ title }}</h2>
+        <p class="subtitle">{{ subtitle }}</p>
+      </div>
+      <button type="button" class="link" title="Back to the scene settings" @click="actions.set(['selectedLayers'], [])">Done</button>
+    </header>
+
+    <template v-for="f in fields" :key="f.key">
+      <label v-if="f.key === 'visible'" class="check">
+        <input
+          type="checkbox"
+          :checked="f.value === true"
+          :indeterminate="mixed(f.value)"
+          @change="setAll('visible', el($event).checked)"
+        />
+        {{ LABELS.visible }}
+      </label>
+      <label v-else-if="f.key === 'opacity'" class="field">
+        <span>{{ LABELS.opacity }}: {{ mixed(f.value) ? 'mixed' : `${Math.round((f.value as number) * 100)}%` }}</span>
+        <input type="range" min="0" max="1" step="0.05" :value="mixed(f.value) ? 1 : f.value" @input="setAll('opacity', el($event).valueAsNumber)" />
+      </label>
+      <label v-else-if="f.key === 'pointSize' || f.key === 'width'" class="field">
+        <span>{{ LABELS[f.key] }}: {{ mixed(f.value) ? 'mixed' : `${f.value} px` }}</span>
+        <input
+          type="range"
+          :min="(f.key === 'width' ? LINE_WIDTH_RANGE : POINT_SIZE_RANGE)[0]"
+          :max="(f.key === 'width' ? LINE_WIDTH_RANGE : POINT_SIZE_RANGE)[1]"
+          step="1"
+          :value="mixed(f.value) ? 1 : f.value"
+          @input="setAll(f.key, el($event).valueAsNumber)"
+        />
+      </label>
+      <label v-else-if="f.key === 'color'" class="row">
+        <span>{{ LABELS.color }}<template v-if="mixed(f.value)"> (mixed)</template></span>
+        <input type="color" :value="mixed(f.value) ? '#808080' : f.value" @input="setAll('color', el($event).value)" />
+      </label>
+      <label v-else-if="f.key === 'colormap'" class="row">
+        <span>{{ LABELS.colormap }}</span>
+        <select :value="mixed(f.value) ? '' : f.value" @change="setAll('colormap', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+      <label v-else-if="f.key === 'drapeTarget' && status.drapeTargets.length" class="row">
+        <span>{{ LABELS.drapeTarget }}</span>
+        <select :value="drapeValue(f.value)" @change="setAll('drapeTarget', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option v-for="t in status.drapeTargets" :key="t.id" :value="t.id">{{ t.label }}</option>
+        </select>
+      </label>
+    </template>
+
+    <RemoteControls
+      v-if="remoteRow"
+      :row="remoteRow"
+      @fetch="actions.fetchRemote(remoteRow.id)"
+      @check="actions.checkRemote(remoteRow.id)"
+      @cancel="actions.cancelRemote(remoteRow.id)"
+      @setting="(key, value) => setRemoteSetting(remoteRow!, key, value)"
+      @outline="actions.set(['remote', remoteRow.id, 'outline'], $event)"
+    />
+
+    <template v-if="single">
+      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' }">{{ dataNote }}</p>
+      <p v-if="single.layer.attribution" class="note">{{ single.layer.attribution }}</p>
+      <button v-if="single.layer.origin === 'put'" type="button" class="remove" @click="actions.removeLayer(single.layer.id)">
+        Remove layer
+      </button>
+    </template>
+  </section>
+</template>
+
+<style scoped>
+.properties {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.titles {
+  min-width: 0;
+}
+
+h2 {
+  margin: 0;
+  font-size: 0.95rem;
+  overflow-wrap: anywhere;
+}
+
+.subtitle {
+  margin: 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+
+button.link {
+  background: none;
+  border: none;
+  color: #9cf;
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.row select {
+  flex: 1;
+  min-width: 0;
+}
+
+.row input[type='color'] {
+  width: 2rem;
+  height: 1.2rem;
+  padding: 0;
+  border: none;
+  background: none;
+}
+
+.note {
+  margin: 0;
+  font-size: 0.75rem;
+  opacity: 0.7;
+  overflow-wrap: anywhere;
+}
+
+.note.error {
+  color: #f88;
+  opacity: 1;
+}
+
+.remove {
+  align-self: flex-start;
+}
+</style>
