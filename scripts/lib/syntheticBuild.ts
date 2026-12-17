@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { LAYOUT_FILE, readLayout } from '../surfaces.config.ts';
+import { LAYOUT_FILE, datasetFiles, readLayout } from '../surfaces.config.ts';
 
 async function listFiles(root: string): Promise<string[]> {
   const entries = await readdir(root, { withFileTypes: true, recursive: true });
@@ -30,7 +30,7 @@ export async function compareBuildData(dataDir: string, referenceDir: string): P
   const { layout } = await readLayout(referenceDir);
   const expected = new Map<string, Buffer>();
   expected.set(LAYOUT_FILE, Buffer.from(JSON.stringify(layout, null, 2) + '\n'));
-  for (const rel of [layout.prjPath, ...layout.surfaces.map((s) => `${layout.gridDir}/${s.file}`)]) {
+  for (const rel of datasetFiles(layout)) {
     expected.set(rel, await readFile(join(referenceDir, rel)));
   }
 

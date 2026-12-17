@@ -11,6 +11,10 @@ const validateSchema = new Ajv2020({ strict: true }).compile(schema);
 const surface = { id: 'a_1', label: 'A', file: 'a', color: '#4e79a7' };
 const base = { gridDir: 'grids', prjPath: 'p.prj', surfaces: [surface] };
 const without = (o: Record<string, unknown>, k: string) => Object.fromEntries(Object.entries(o).filter(([key]) => key !== k));
+const image = { id: 'photo', label: 'Photo', file: 'images/photo.tif' };
+const withImage = (patch: Record<string, unknown>) => ({ ...base, images: [{ ...image, ...patch }] });
+const holes = { id: 'wells', label: 'Wells', files: ['holes/collars.csv', 'holes/logs.csv'] };
+const withHoles = (patch: Record<string, unknown>) => ({ ...base, holes: [{ ...holes, ...patch }] });
 const withSurface = (patch: Record<string, unknown>) => ({ ...base, surfaces: [{ ...surface, ...patch }] });
 
 /** [name, layout, valid for source layouts, valid for fully listed layouts]; the latter defaults to the former. */
@@ -30,6 +34,15 @@ const cases: [string, unknown, boolean, boolean?][] = [
   ['unknown top-level key', { ...base, colour: 'x' }, false],
   ['unknown surface key', withSurface({ zorder: 1 }), false],
   ['crsName', { ...base, crsName: 'X' }, false],
+  ['with an image', withImage({}), true],
+  ['image without a file', { ...base, images: [without(image, 'file')] }, false],
+  ['image with an unknown key', withImage({ color: '#ffffff' }), false],
+  ['image with a bad id', withImage({ id: 'Photo' }), false],
+  ['with holes', withHoles({}), true],
+  ['holes in metres', withHoles({ unit: 'm' }), true],
+  ['holes in fathoms', withHoles({ unit: 'fathom' }), false],
+  ['holes without files', withHoles({ files: [] }), false],
+  ['holes with an unknown key', withHoles({ color: '#ffffff' }), false],
 ];
 
 describe('layout schema and validateLayout', () => {
@@ -52,10 +65,44 @@ describe('layout schema and validateLayout', () => {
   });
 
   it.each([
+    ['../outside.tif'],
+    ['images/../../outside.tif'],
+    ['/etc/outside.tif'],
+    ['https://example.com/a.tif'],
+    ['images//a.tif'],
+    ['images\\a.tif'],
+  ])('refuses an image path that leaves the dataset: %s', (file) => {
+    expect(() => validateLayout(withImage({ file }), 'w')).toThrow('inside the dataset directory');
+  });
+
+  it('refuses an image id that a surface has', () => {
+    expect(() => validateLayout(withImage({ id: surface.id }), 'w')).toThrow('image id a_1 is already used');
+  });
+
+  it.each([
     ['example file', example],
     ['synthetic layout', SYNTHETIC_LAYOUT],
   ])('%s passes both', (_n, layout) => {
     expect(validateSchema(layout)).toBe(true);
     expect(() => validateLayout(layout, 'x')).not.toThrow();
+  });
+});
+
+describe('surface formats', () => {
+  const layout = (format: unknown) => ({ gridDir: 'g', prjPath: 'p.prj', surfaces: [{ id: 'a', label: 'A', file: 'a', color: '#123456', format }] });
+  it('accepts known formats in the schema and validateLayout alike', () => {
+    expect(validateSchema(layout('zmap'))).toBe(true);
+    expect(validateLayout(layout('zmap'), 'test').surfaces[0].format).toBe('zmap');
+  });
+  it('refuses formats with no reader yet', () => {
+    expect(validateSchema(layout('geotiff'))).toBe(false);
+    expect(() => validateLayout(layout('geotiff'), 'test')).toThrow(/unknown format "geotiff".*zmap/);
+  });
+});
+
+describe('hole sets in a layout', () => {
+  it('refuses files outside the dataset and ids already used', () => {
+    expect(() => validateSourceLayout(withHoles({ files: ['../secret.csv'] }), 'x')).toThrow('inside the dataset directory');
+    expect(() => validateSourceLayout({ ...withHoles({ id: 'photo' }), images: [image] }, 'x')).toThrow('already used');
   });
 });

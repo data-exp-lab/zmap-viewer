@@ -1,9 +1,10 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, session, shell, type IpcMainEvent, type IpcMainInvokeEvent, type MenuItemConstructorOptions } from 'electron';
 import { existsSync, statSync } from 'node:fs';
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { gridPath, readLayout } from '../../scripts/surfaces.config.ts';
+import { datasetFiles, readLayout } from '../../scripts/surfaces.config.ts';
+import { parseRange } from '../../src/data/range.ts';
 import { candidateDirs, fingerprint, MAX_SCENE_BYTES, missingSurfaces, readScene, sceneText, SCENE_EXTENSION, type Fingerprint } from './scene';
 import { APP_ORIGIN, contentType, decodePath, fileUnder, isAppUrl, route } from './serve';
 
@@ -110,7 +111,7 @@ async function readDataset(dirArg: string): Promise<OpenDataset> {
   if (!isDir(dir)) throw new Error('not a folder');
   const { layout } = await readLayout(dir);
   const layoutJson = JSON.stringify(layout);
-  const files = new Set([layout.prjPath, ...layout.surfaces.map((s) => gridPath(layout, s))]);
+  const files = new Set(datasetFiles(layout));
   return { dir, layoutJson, files, fingerprint: fingerprint(layoutJson, layout.surfaces.map((s) => s.id)) };
 }
 
@@ -270,10 +271,27 @@ const requestSave = (saveAs: boolean): void => win?.webContents.send('zmap:save-
 
 const notFound = (): Response => new Response(null, { status: 404 });
 
-async function serveFile(file: string | null): Promise<Response> {
+/**
+ * A file, or the byte range a `Range` header asks for: image tiles are read from large files a
+ * range at a time, and only that range is read from disk.
+ */
+async function serveFile(file: string | null, rangeHeader: string | null = null): Promise<Response> {
   if (!file) return notFound();
+  const headers = { 'Content-Type': contentType(file), 'Cache-Control': 'no-store', 'Accept-Ranges': 'bytes' };
   try {
-    return new Response(await readFile(file), { headers: { 'Content-Type': contentType(file), 'Cache-Control': 'no-store' } });
+    const { size } = await stat(file);
+    const range = parseRange(rangeHeader, size);
+    if (range === null) return new Response(await readFile(file), { headers });
+    if (range === 'unsatisfiable') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+    const length = range.end - range.start + 1;
+    const buf = Buffer.alloc(length);
+    const fh = await open(file, 'r');
+    try {
+      await fh.read(buf, 0, length, range.start);
+    } finally {
+      await fh.close();
+    }
+    return new Response(buf, { status: 206, headers: { ...headers, 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } });
   } catch {
     return notFound();
   }
@@ -289,7 +307,7 @@ async function handle(request: Request): Promise<Response> {
       return dataset ? new Response(dataset.layoutJson, { headers: { 'Content-Type': 'application/json' } }) : notFound();
     case 'data': {
       const rel = decodePath(r.path);
-      return dataset && rel !== null && dataset.files.has(rel) ? serveFile(fileUnder(dataset.dir, rel)) : notFound();
+      return dataset && rel !== null && dataset.files.has(rel) ? serveFile(fileUnder(dataset.dir, rel), request.headers.get('Range')) : notFound();
     }
     default:
       return notFound();

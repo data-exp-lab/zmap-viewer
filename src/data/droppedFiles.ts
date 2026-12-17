@@ -1,5 +1,6 @@
 import type { SkippedFile } from './autoLayout.ts';
 import { encodePath, type Fetch } from './dataset.ts';
+import { blobResponse } from './range.ts';
 import { LAYOUT_FILE, type DatasetLayout } from './layout.ts';
 import type { DatasetFiles } from './resolveDataset.ts';
 
@@ -125,15 +126,15 @@ export function droppedFetch(
   files: Map<string, File>,
   layout: DatasetLayout,
   baseUrl: string = DROPPED_BASE_URL,
-  fallback: Fetch = (url) => fetch(url),
+  fallback: Fetch = (url, init) => fetch(url, init),
 ): Fetch {
   const byUrl = new Map<string, File>();
   for (const [path, file] of files) byUrl.set(`${baseUrl}${encodePath(path)}`, file);
-  return async (url) => {
-    if (!url.startsWith(baseUrl)) return fallback(url);
+  return async (url, init) => {
+    if (!url.startsWith(baseUrl)) return fallback(url, init);
     const rel = url.slice(baseUrl.length).replace(/^(\.\/)+/, '');
     if (rel === LAYOUT_FILE) return new Response(JSON.stringify(layout));
     const file = byUrl.get(`${baseUrl}${rel}`);
-    return file ? new Response(file) : new Response(null, { status: 404 });
+    return file ? blobResponse(file, init?.headers?.Range ?? init?.headers?.range) : new Response(null, { status: 404 });
   };
 }

@@ -45,7 +45,7 @@ function setup() {
   let peers: PeerView[] = [];
   let active: ViewSource = 'self';
   const store = new DocumentStore({
-    ...documentFor({ surfaceIds: ['a', 'b'], remote: [] }).doc,
+    ...documentFor({ layers: [{ id: 'a', kind: 'surface' }, { id: 'b', kind: 'surface' }], remote: [] }).doc,
     camera: cam(10),
   });
   const { value: host } = hub.connect(
@@ -116,7 +116,7 @@ describe('ShareHost and ShareGuest', () => {
     s.store.apply(
       [
         { path: ['scene', 'verticalExaggeration'], value: 5 },
-        { path: ['surfaces', 'a', 'opacity'], value: 0.4 },
+        { path: ['layers', 'a', 'opacity'], value: 0.4 },
       ],
       'ui',
     );
@@ -124,7 +124,7 @@ describe('ShareHost and ShareGuest', () => {
     for (const f of [a, b]) {
       expect(f.got.docs).toHaveLength(2);
       expect(f.guest.document?.scene.verticalExaggeration).toBe(5);
-      expect(f.guest.document?.surfaces.a.opacity).toBe(0.4);
+      expect(f.guest.document?.layers.a).toMatchObject({ opacity: 0.4 });
       expect(f.guest.document?.camera).toBeNull();
     }
     expect(new Set(s.peers().map((p) => p.color)).size).toBe(2);
@@ -151,10 +151,10 @@ describe('ShareHost and ShareGuest', () => {
     };
     s.store.set(['scene', 'verticalExaggeration'], 7, 'ui');
     expect(a.guest.document?.scene.verticalExaggeration).toBe(25);
-    s.store.set(['surfaces', 'b', 'visible'], false, 'ui');
+    s.store.set(['layers', 'b', 'visible'], false, 'ui');
     expect(a.transport.sent.some((m) => m.channel === 'resync')).toBe(true);
     expect(a.guest.document?.scene.verticalExaggeration).toBe(7);
-    expect(a.guest.document?.surfaces.b.visible).toBe(false);
+    expect(a.guest.document?.layers.b.visible).toBe(false);
   });
 
   it('new info reaches followers once', () => {

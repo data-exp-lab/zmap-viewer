@@ -89,6 +89,8 @@ export class FetchOutlineLayer {
     this.mapper.setResolveCoincidentTopology(Resolve.PolygonOffset);
     this.mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4);
     this.actor = vtkActor.newInstance();
+    // Not data: picks go through it.
+    this.actor.setPickable(false);
     this.actor.setMapper(this.mapper);
     this.actor.setPosition(...origin);
     const property = this.actor.getProperty();
