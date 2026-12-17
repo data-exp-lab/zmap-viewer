@@ -136,16 +136,28 @@ export const isObject = (x: unknown): x is Record<string, unknown> => typeof x =
 export const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
 export const isVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every(isNum);
 
+/**
+ * Largest coordinate accepted, in domain units (one is half the domain's horizontal diagonal).
+ * Cameras arrive from peers and from Python, so values are bounded, not just finite.
+ */
+export const CAMERA_LIMIT = 1000;
+
+const bounded = (v: unknown): boolean => isVec3(v) && v.every((c) => Math.abs(c) <= CAMERA_LIMIT);
+
 export function isCameraState(x: unknown): x is CameraState {
   return (
     isObject(x) &&
-    isVec3(x.position) &&
-    isVec3(x.focalPoint) &&
-    isVec3(x.viewUp) &&
-    len(x.viewUp) > 0 &&
-    len(sub(x.position, x.focalPoint)) > 0 &&
+    bounded(x.position) &&
+    bounded(x.focalPoint) &&
+    bounded(x.viewUp) &&
+    len(x.viewUp as Vec3) > 1e-9 &&
+    len(sub(x.position as Vec3, x.focalPoint as Vec3)) > 1e-9 &&
     isNum(x.viewAngle) &&
+    x.viewAngle > 0 &&
+    x.viewAngle < 180 &&
     typeof x.parallel === 'boolean' &&
-    isNum(x.parallelScale)
+    isNum(x.parallelScale) &&
+    x.parallelScale > 0 &&
+    x.parallelScale <= CAMERA_LIMIT
   );
 }

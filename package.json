@@ -10,6 +10,7 @@
     "dev": "vite",
     "dev:share": "SHARE_HTTPS=1 VITE_SHARING=1 vite --host",
     "build": "vue-tsc -b && vite build",
+    "build:widget": "vite build -c vite.widget.config.ts",
     "preview": "vite preview",
     "test": "vitest run --passWithNoTests",
     "typecheck": "vue-tsc -b --noEmit",

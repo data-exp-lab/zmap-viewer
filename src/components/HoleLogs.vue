@@ -254,7 +254,7 @@ onBeforeUnmount(() => {
   gap: 0.3rem;
   padding: 0.5rem 0.8rem;
   border-radius: 6px;
-  background: rgba(20, 20, 24, 0.9);
+  background: var(--zv-panel-bg);
   font-size: 0.8rem;
 }
 
@@ -293,7 +293,7 @@ h2 {
 button.link {
   background: none;
   border: none;
-  color: #9cf;
+  color: var(--zv-link);
   cursor: pointer;
   padding: 0;
   font: inherit;
@@ -305,7 +305,7 @@ button.link {
 }
 
 .note.error {
-  color: #f88;
+  color: var(--zv-error);
 }
 
 .charts {

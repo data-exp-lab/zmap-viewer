@@ -78,7 +78,7 @@
       }
     },
     "camera": {
-      "description": "In the domain frame: origin at the center of the surfaces' extent, one unit the half-diagonal of their horizontal extent, z exaggerated. Null for the default view.",
+      "description": "In the domain frame: origin at the center of the surfaces' extent, one unit the half-diagonal of their horizontal extent, z exaggerated. Null for the default view. Coordinates are limited to \u00b11000 domain units: cameras can come from other people and from Python, so they are bounded.",
       "oneOf": [
         {
           "type": "null"
@@ -89,22 +89,28 @@
           "additionalProperties": false,
           "properties": {
             "position": {
-              "$ref": "#/$defs/vec3"
+              "$ref": "#/$defs/point"
             },
             "focalPoint": {
-              "$ref": "#/$defs/vec3"
+              "$ref": "#/$defs/point"
             },
             "viewUp": {
-              "$ref": "#/$defs/vec3"
+              "$ref": "#/$defs/point",
+              "description": "Not zero, and not along the view direction."
             },
             "viewAngle": {
-              "type": "number"
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "exclusiveMaximum": 180,
+              "description": "Degrees."
             },
             "parallel": {
               "type": "boolean"
             },
             "parallelScale": {
-              "type": "number"
+              "type": "number",
+              "exclusiveMinimum": 0,
+              "maximum": 1000
             }
           }
         }
@@ -152,10 +158,12 @@
       "minimum": 0,
       "maximum": 1
     },
-    "vec3": {
+    "point": {
       "type": "array",
       "items": {
-        "type": "number"
+        "type": "number",
+        "minimum": -1000,
+        "maximum": 1000
       },
       "minItems": 3,
       "maxItems": 3

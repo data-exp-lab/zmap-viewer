@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "Not an npm package. Stops Node from applying the repository's \"type\": \"module\" to python/, so JupyterLab's CommonJS scripts in python/.venv run.",
+  "type": "commonjs"
+}

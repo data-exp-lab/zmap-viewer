@@ -1,9 +1,9 @@
-# Notebook widget: protocol 3 (proposal)
+# Notebook widget: protocol 3
 
 The Jupyter widget (`src/widget/`, `python/src/zmap_viewer/`) was written against the first
 viewer document: `surfaces`, `boundaries` and `remote` kept apart, and messages that only put and
 remove surfaces. The layer model (one `layers` map, any kind from any origin, `SceneEngine.putLayer`)
-replaces both. This is the plan for porting it, to agree on before the code moves.
+replaces both. Protocol 3 is the widget on the layer model.
 
 ## What changes
 
@@ -27,7 +27,7 @@ the declared shape, and a cap on nodes, points or pixels. No message names a fil
 
 - `surface`: `grid: { nx, ny, xmin, ymin, dx, dy }`, `color`; one float32 buffer, row-major from
   `ymin`, NaN when empty (as `putSurface` is now).
-- `points`: `origin: [x, y, z]`; buffers float32 `positions` (xyz less the origin) and float32
+- `points`: `origin: [x, y, z]`, `count`; buffers float32 `positions` (xyz less the origin) and float32
   `elevations` (feet).
 - `lines`: `coordinates: 'lonlat' | 'scene'`, `counts` (vertices per line); one float64 buffer of
   x, y pairs.
@@ -53,12 +53,10 @@ a layer from the browser is (that is why `layerParts` splits replies). Puts keep
 - Layers put from Python are kept by the widget and put again into each new scene (after a reload
   or a new set of files), as surfaces are now.
 
-## Steps
+## Status
 
-1. Done on the layer chain: `SceneEngine.layerData(id)` and the scene CRS for put images without one.
-2. Rebase #49 onto the layer chain once it is merged, keeping its themes and `embedded` mode, which
-   move into the new panel (`SceneProperties`, `LayerList`).
-3. Replace `putSurface`/`removeSurface` and the widget's own engine methods with `putLayer`,
-   `removeLayer` and `layerData`; port the Python document paths and tests to v2.
-4. Add the new puts one kind at a time, each with protocol tests (`src/widget/protocol.test.ts`)
-   and Python tests.
+- Done: documents v2 in both directions; `putLayer` for surfaces, points and lines; `removeLayer`;
+  `get` for surfaces, points and lines; views from Python fitted by `SceneEngine.openView`; layers
+  put from Python replayed into each new scene. Dataset layers are hidden, not replaced: a put
+  with a dataset layer's id is refused.
+- Not yet: `put_image` (the `image` message above), and holes in either direction.

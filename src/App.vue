@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref, shallowRef } from 'vue';
+import { defineAsyncComponent, ref, shallowRef, watch, watchEffect } from 'vue';
+import { useTheme } from './components/useTheme';
+import { isThemeChoice, type ThemeChoice } from './theme';
+import './theme.css';
 import ZmapScene from './components/ZmapScene.vue';
 import { hasViewHash, parseView, parseViewHash } from './model/viewFile';
 import { desktop } from './desktop';
@@ -14,11 +17,18 @@ import {
   type DataSource,
 } from './data/droppedFiles';
 import { resolveDatasetLayout } from './data/resolveDataset';
+import { remoteSources } from './remote/sources';
 
 /** A follower link opens the follower view, which loads no dataset. */
 /** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
 const SHARING = import.meta.env.VITE_SHARING === '1';
 const joinKey = SHARING ? parseJoinHash(location.hash) : null;
+const THEME_KEY = 'zmap-viewer:theme';
+const storedTheme = localStorage.getItem(THEME_KEY);
+const themeChoice = ref<ThemeChoice>(isThemeChoice(storedTheme) ? storedTheme : 'auto');
+watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
+const theme = useTheme(() => themeChoice.value);
+watchEffect(() => (document.documentElement.dataset.theme = theme.value));
 const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/FollowerView.vue')) : null;
 
 const source = ref<DataSource | undefined>(undefined);
@@ -109,7 +119,7 @@ function onPick(e: Event): void {
 </script>
 
 <template>
-  <component :is="FollowerView" v-if="FollowerView && joinKey" :room-key="joinKey" />
+  <component :is="FollowerView" v-if="FollowerView && joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
   <main
     v-else
     class="app"
@@ -123,6 +133,9 @@ function onPick(e: Event): void {
       :key="sceneKey"
       :source="source"
       :initial-view="initialView"
+      :sources="remoteSources"
+      v-model:theme-choice="themeChoice"
+      theme-control
       @browse="browse"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />

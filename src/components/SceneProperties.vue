@@ -5,9 +5,20 @@ import { COLORMAPS, formatFeet } from '../scene/colorMap';
 import type { EngineStatus } from '../scene/engine';
 import { desktop } from '../desktop';
 import type { PanelActions } from './ViewerPanel.vue';
+import type { ThemeChoice } from '../theme';
 
 /** What applies to the whole scene: shown when no layer is selected. */
-const props = defineProps<{ doc: ViewerDocument; status: EngineStatus; viewMessage: string; actions: PanelActions }>();
+const props = defineProps<{
+  doc: ViewerDocument;
+  status: EngineStatus;
+  viewMessage: string;
+  actions: PanelActions;
+  /** Inside another app: no view links to this page. */
+  embedded?: boolean;
+  /** The theme choice to offer, or null for none. */
+  themeChoice?: ThemeChoice | null;
+}>();
+const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
 
 const viewPicker = ref<HTMLInputElement | null>(null);
 /** The desktop app saves scenes: the view plus where its data is. */
@@ -104,6 +115,15 @@ async function copyLink(): Promise<void> {
 
     <button type="button" class="reset" @click="actions.resetCamera()">Reset camera</button>
 
+    <label v-if="themeChoice" class="field theme">
+      Theme
+      <select :value="themeChoice" @change="emit('update:themeChoice', input($event).value as ThemeChoice)">
+        <option value="auto">Same as system</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+
     <div class="view-file">
       <button
         type="button"
@@ -119,7 +139,7 @@ async function copyLink(): Promise<void> {
       >
         Open {{ viewWord }}…
       </button>
-      <button type="button" title="Copy a link that opens this view" @click="copyLink">
+      <button v-if="!embedded" type="button" title="Copy a link that opens this view" @click="copyLink">
         {{ linkCopied ? 'Copied' : 'Copy view link' }}
       </button>
       <input ref="viewPicker" type="file" accept=".json,application/json" hidden @change="pickView" />
@@ -162,7 +182,7 @@ h2 {
 }
 
 .coloring {
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid var(--zv-rule);
   border-radius: 4px;
   padding: 0.3rem 0.5rem;
   flex-direction: row;
@@ -182,7 +202,7 @@ h2 {
 .legend-bar {
   width: 0.9rem;
   border-radius: 2px;
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid var(--zv-rule);
 }
 
 .legend-labels {
@@ -205,6 +225,6 @@ button.reset {
 .view-message {
   margin: 0;
   font-size: 0.8rem;
-  color: #fc6;
+  color: var(--zv-warn);
 }
 </style>

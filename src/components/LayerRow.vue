@@ -80,7 +80,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 }
 
 .swatch {
-  border: 1px solid rgba(255, 255, 255, 0.4);
+  border: 1px solid var(--zv-swatch-border);
 }
 
 .glyph.image {
@@ -88,15 +88,15 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 }
 
 .glyph.lines {
-  background: linear-gradient(135deg, transparent 44%, #ddd 44%, #ddd 56%, transparent 56%);
+  background: linear-gradient(135deg, transparent 44%, var(--zv-text) 44%, var(--zv-text) 56%, transparent 56%);
 }
 
 .glyph.points {
-  background: radial-gradient(circle, #ddd 1.2px, transparent 1.6px) 0 0 / 4px 4px;
+  background: radial-gradient(circle, var(--zv-text) 1.2px, transparent 1.6px) 0 0 / 4px 4px;
 }
 
 .error {
-  color: #f88;
+  color: var(--zv-error);
   font-weight: 700;
   padding: 0 0.2rem;
 }
@@ -106,8 +106,8 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   width: 0.6rem;
   height: 0.6rem;
   border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #9cf;
+  border: 2px solid var(--zv-rule);
+  border-top-color: var(--zv-link);
   animation: spin 0.8s linear infinite;
 }
 

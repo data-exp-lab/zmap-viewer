@@ -1,0 +1,29 @@
+[project]
+name = "zmap-viewer"
+version = "0.1.0"
+description = "The zmap-viewer structure-surface viewer as a Jupyter widget"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = ["anywidget>=0.9", "jsonschema>=4", "numpy>=1.24"]
+
+[dependency-groups]
+dev = ["pytest>=8"]
+# JupyterLab in the project's environment, so `uv run jupyter lab` serves anywidget's front end.
+# Without it, uv falls back to a jupyter on PATH that usually lacks that extension, and opening the
+# widget fails with "Exception opening new comm".
+notebook = ["jupyterlab>=4"]
+
+[tool.uv]
+default-groups = ["dev", "notebook"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/zmap_viewer"]
+# Built by `npm run build:widget` and not committed; the build fails without it.
+artifacts = ["src/zmap_viewer/static/*"]
+
+[tool.hatch.build.targets.wheel.hooks.custom]
+path = "hatch_build.py"

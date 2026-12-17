@@ -78,6 +78,9 @@ const cases: [string, unknown, boolean][] = [
   ['logs missing', mutate((d) => delete d.logs), false],
   ['bad camera', mutate((d) => (d.camera = { ...camera, position: [0, 0] })), false],
   ['camera with extra key', mutate((d) => (d.camera = { ...camera, roll: 1 })), false],
+  ['camera far outside the domain', mutate((d) => (d.camera = { ...camera, position: [1e300, 0, 0] })), false],
+  ['camera with no view angle', mutate((d) => (d.camera = { ...camera, viewAngle: 0 })), false],
+  ['camera with negative parallel scale', mutate((d) => (d.camera = { ...camera, parallelScale: -1 })), false],
 ];
 
 describe('document schema and validateDocument', () => {

@@ -7,6 +7,7 @@ import type { EngineStatus } from '../scene/engine';
 import LayerList from './LayerList.vue';
 import LayerProperties from './LayerProperties.vue';
 import SceneProperties from './SceneProperties.vue';
+import type { ThemeChoice } from '../theme';
 
 /** What the panel can ask for besides document changes. */
 export interface PanelActions {
@@ -39,7 +40,12 @@ defineProps<{
   /** A problem with the last saved view opened or written. */
   viewMessage: string;
   actions: PanelActions;
+  /** Inside another app, such as a notebook: no folder loading and no view links to this page. */
+  embedded?: boolean;
+  /** The theme choice to offer, or null for none. */
+  themeChoice?: ThemeChoice | null;
 }>();
+const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
 
 const panelOpen = ref(true);
 </script>
@@ -64,10 +70,19 @@ const panelOpen = ref(true);
     </p>
     <template v-if="panelOpen">
       <LayerList :doc="doc" :status="status" @apply="actions.apply" />
-      <button type="button" class="reset" @click="actions.browse()">Load folder…</button>
+      <button v-if="!embedded" type="button" class="reset" @click="actions.browse()">Load folder…</button>
       <div class="divider"></div>
       <LayerProperties v-if="doc.selectedLayers.length" :doc="doc" :status="status" :sources="sources" :actions="actions" />
-      <SceneProperties v-else :doc="doc" :status="status" :view-message="viewMessage" :actions="actions" />
+      <SceneProperties
+        v-else
+        :doc="doc"
+        :status="status"
+        :view-message="viewMessage"
+        :actions="actions"
+        :embedded="embedded"
+        :theme-choice="themeChoice ?? null"
+        @update:theme-choice="emit('update:themeChoice', $event)"
+      />
     </template>
   </aside>
 </template>
@@ -82,7 +97,7 @@ const panelOpen = ref(true);
   overflow-y: auto;
   padding: 0.6rem 0.8rem;
   border-radius: 6px;
-  background: rgba(20, 20, 24, 0.85);
+  background: var(--zv-panel-bg);
   font-size: 0.85rem;
   display: flex;
   flex-direction: column;
@@ -103,7 +118,7 @@ const panelOpen = ref(true);
 button.link {
   background: none;
   border: none;
-  color: #9cf;
+  color: var(--zv-link);
   cursor: pointer;
   padding: 0;
   font: inherit;
@@ -115,10 +130,10 @@ button.reset {
 
 .datum-warning {
   margin: 0;
-  color: #fc6;
+  color: var(--zv-warn);
 }
 
 .divider {
-  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-top: 1px solid var(--zv-rule);
 }
 </style>

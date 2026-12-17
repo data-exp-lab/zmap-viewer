@@ -1,0 +1,30 @@
+/* Colors for the viewer's overlays; components use the variables. See theme.ts. */
+[data-theme='dark'] {
+  --zv-page-bg: #1e1e1e;
+  --zv-panel-bg: rgba(20, 20, 24, 0.85);
+  --zv-text: #ddd;
+  --zv-muted: #999;
+  --zv-rule: rgba(255, 255, 255, 0.25);
+  --zv-swatch-border: rgba(255, 255, 255, 0.4);
+  --zv-link: #9cf;
+  --zv-warn: #fc6;
+  --zv-error: #f88;
+  --zv-overlay-bg: rgba(0, 0, 0, 0.6);
+  color: var(--zv-text);
+  color-scheme: dark;
+}
+
+[data-theme='light'] {
+  --zv-page-bg: #f7f7f8;
+  --zv-panel-bg: rgba(252, 252, 253, 0.92);
+  --zv-text: #1f1f24;
+  --zv-muted: #5f5f68;
+  --zv-rule: rgba(0, 0, 0, 0.18);
+  --zv-swatch-border: rgba(0, 0, 0, 0.35);
+  --zv-link: #0a5fb4;
+  --zv-warn: #8a5300;
+  --zv-error: #b3261e;
+  --zv-overlay-bg: rgba(255, 255, 255, 0.85);
+  color: var(--zv-text);
+  color-scheme: light;
+}

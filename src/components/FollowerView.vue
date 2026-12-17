@@ -13,8 +13,13 @@ import type { ViewerDocument } from '../model/document';
 import { ShareGuest, type DatasetInfo } from '../sync/session';
 import type { RoomKey } from '../sync/transport';
 import { trysteroTransport } from '../sync/trysteroTransport';
+import { BACKGROUNDS, type Theme, type ThemeChoice } from '../theme';
+import '../theme.css';
+import { useTheme } from './useTheme';
 
-const props = defineProps<{ roomKey: RoomKey }>();
+const props = withDefaults(defineProps<{ roomKey: RoomKey; themeChoice?: ThemeChoice }>(), { themeChoice: 'auto' });
+const theme = useTheme(() => props.themeChoice);
+const BOX_COLORS: Record<Theme, [number, number, number]> = { dark: [0.6, 0.6, 0.65], light: [0.3, 0.3, 0.36] };
 
 const NAME_KEY = 'zmap-share-name';
 
@@ -106,9 +111,17 @@ watch(name, (n) => {
   guest?.setName(n);
 });
 
+let boxActor: vtkActor | null = null;
+watch(theme, (t) => {
+  if (!grw) return;
+  grw.getRenderer().setBackground(...BACKGROUNDS[t]);
+  boxActor?.getProperty().setColor(...BOX_COLORS[t]);
+  grw.getRenderWindow().render();
+});
+
 onMounted(() => {
   if (!container.value) return;
-  grw = vtkGenericRenderWindow.newInstance({ background: [0.12, 0.12, 0.14], listenWindowResize: false });
+  grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUNDS[theme.value], listenWindowResize: false });
   grw.setContainer(container.value);
   grw.resize();
   resizeObserver = new ResizeObserver(() => grw?.resize());
@@ -129,10 +142,11 @@ onMounted(() => {
   const box = vtkActor.newInstance();
   box.setMapper(boxMapper);
   box.getProperty().setRepresentation(1);
-  box.getProperty().setColor(0.6, 0.6, 0.65);
+  box.getProperty().setColor(...BOX_COLORS[theme.value]);
   box.getProperty().setLighting(false);
   box.getProperty().setOpacity(0.6);
   renderer.addActor(box);
+  boxActor = box;
 
   setCamera({ position: [2, -2, 1.6], focalPoint: [0, 0, 0], viewUp: [0, 0, 1], viewAngle: 30, parallel: false, parallelScale: 1 });
 
@@ -176,7 +190,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="follower">
+  <div class="follower" :data-theme="theme">
     <div ref="container" class="viewport"></div>
     <div class="status" :class="{ live: connected }">
       <span class="dot"></span>{{ connected ? 'Connected' : 'Waiting for the presenter…' }}
@@ -236,7 +250,7 @@ onBeforeUnmount(() => {
   transform: translateX(-50%);
   padding: 0.25rem 0.7rem;
   border-radius: 999px;
-  background: rgba(20, 20, 24, 0.8);
+  background: var(--zv-panel-bg);
   font-size: 0.8rem;
   display: flex;
   align-items: center;
@@ -259,7 +273,7 @@ onBeforeUnmount(() => {
   max-height: 60dvh;
   display: flex;
   flex-direction: column;
-  background: rgba(20, 20, 24, 0.9);
+  background: var(--zv-panel-bg);
   border-radius: 10px 10px 0 0;
   font-size: 0.9rem;
 }
@@ -267,7 +281,7 @@ onBeforeUnmount(() => {
   padding: 0.6rem;
   background: none;
   border: none;
-  color: #9cf;
+  color: var(--zv-link);
   font: inherit;
 }
 .sheet-body {
@@ -294,7 +308,7 @@ dl {
   margin: 0;
 }
 dt {
-  color: #aaa;
+  color: var(--zv-muted);
 }
 dd {
   margin: 0;
@@ -326,7 +340,7 @@ dd {
   align-items: center;
 }
 .surfaces li.hidden .label {
-  color: #888;
+  color: var(--zv-muted);
 }
 .swatch {
   width: 0.8rem;
@@ -340,7 +354,7 @@ dd {
 }
 .opacity,
 .muted {
-  color: #aaa;
+  color: var(--zv-muted);
   font-size: 0.8rem;
   margin: 0;
 }

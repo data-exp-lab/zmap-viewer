@@ -391,7 +391,7 @@ h2 {
 button.link {
   background: none;
   border: none;
-  color: #9cf;
+  color: var(--zv-link);
   cursor: pointer;
   padding: 0;
   font: inherit;
@@ -453,7 +453,7 @@ button.link {
 }
 
 .note.error {
-  color: #f88;
+  color: var(--zv-error);
   opacity: 1;
 }
 

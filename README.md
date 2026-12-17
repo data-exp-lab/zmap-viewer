@@ -63,6 +63,7 @@ npm run synth           # (re)generate .synthetic/; --nx, --ny, --spacing
 npm run dev             # dev server, viewing .synthetic/
 npm run build           # production build into dist/, with the dataset in dist/data/
 npm run typecheck       # vue-tsc
+npm run build:widget    # the Jupyter widget's bundle, into python/src/zmap_viewer/static/
 npm test                # vitest, synthetic data only
 
 DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
@@ -87,6 +88,10 @@ Everything you set in the viewer (each layer's settings, vertical exaggeration, 
 ### How the viewer is put together
 
 The document lives in a store (`src/model/`) that is the only thing the UI changes. The vtk.js scene engine (`src/scene/engine.ts`) draws whatever the store holds and reports what it derives from the data (legends, load and fetch progress) separately. The sharing session (`src/sync/`) replicates the store over a `Transport`. Each part can be driven without the others, so a server or a notebook could hold or change the document through another transport later.
+
+## Jupyter widget
+
+[`python/`](python/README.md) is a Python package that runs the viewer in a notebook cell with [anywidget](https://anywidget.dev). It loads a dataset folder or surfaces made from NumPy arrays, mirrors the viewer document in Python (`v.set("scene.verticalExaggeration", 40)`, `v.document`, `v.on_change(...)`), and checks everything the browser sends against the document schema. `npm run build:widget` builds its bundle into `python/src/zmap_viewer/static/`, which is not committed. The widget sends data only from the kernel to the browser showing the cell; sharing is off in it.
 
 ## Shared viewpoints
 

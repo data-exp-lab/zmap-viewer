@@ -9,6 +9,6 @@ body,
 
 body {
   font-family: system-ui, sans-serif;
-  background: #1e1e1e;
-  color: #ddd;
+  background: var(--zv-page-bg, #1e1e1e);
+  color: var(--zv-text, #ddd);
 }

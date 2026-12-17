@@ -17,11 +17,13 @@ import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
 import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
+import { BACKGROUNDS, type Theme } from '../theme';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
   COUNTY_LINES,
   DEFAULT_LINES,
   defaultLayerSettings,
+  DocumentError,
   documentFor,
   STATE_LINES,
   type DocumentTarget,
@@ -33,7 +35,6 @@ import {
 } from '../model/document';
 import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
-import { remoteSources } from '../remote/sources';
 import type { RemoteSource } from '../remote/types';
 import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget, type Line2 } from './boundaries/drape';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } from './colorMap';
@@ -113,11 +114,12 @@ export interface EngineOptions {
   fetch?: Fetch;
   /** Applied when the dataset loads, for the layers and sources it has. */
   initialView?: ViewerDocument;
-  sources?: RemoteSource<object>[];
+  /** Remote layers offered; each needs the dataset's coordinate system. */
+  sources: RemoteSource<object>[];
+  theme?: Theme;
 }
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
-const BACKGROUND: Vec3 = [0.12, 0.12, 0.14];
 const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3, hole: 4 } as const;
 
 /** The bundled lines: one JSON file holds both. */
@@ -213,9 +215,9 @@ export class SceneEngine {
     this.baseUrl = opts.baseUrl ?? DATA_BASE_URL;
     this.fetchFn = opts.fetch ?? ((url, init) => fetch(url, init));
     this.initialView = opts.initialView;
-    this.sources = opts.sources ?? remoteSources;
+    this.sources = opts.sources;
 
-    this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUND, listenWindowResize: false });
+    this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUNDS[opts.theme ?? 'dark'], listenWindowResize: false });
     this.grw.setContainer(container);
     this.grw.resize();
     this.resizeObserver = new ResizeObserver(() => {
@@ -284,6 +286,11 @@ export class SceneEngine {
     this.store.replace(doc, origin);
   }
 
+  setTheme(theme: Theme): void {
+    this.grw.getRenderer().setBackground(...BACKGROUNDS[theme]);
+    this.render();
+  }
+
   /** The document with the camera as it is now. */
   snapshot(): ViewerDocument {
     this.recordCamera();
@@ -337,7 +344,8 @@ export class SceneEngine {
     const entry = existing ?? this.register({ ...info, origin: 'put' });
     entry.info = { ...info, origin: 'put' };
     const settings = this.store.doc.layers[info.id];
-    if (settings?.kind !== info.kind) this.store.set(['layers', info.id], defaultLayerSettings(info.kind), ENGINE);
+    // A layer put in is shown, whatever its kind's default (remote points start hidden).
+    if (settings?.kind !== info.kind) this.store.set(['layers', info.id], { ...defaultLayerSettings(info.kind), visible: true }, ENGINE);
     try {
       this.setLayerData(entry, data);
     } catch (err) {
@@ -1272,7 +1280,12 @@ export class SceneEngine {
   private recordCamera(): void {
     // Mid-move cameras are not recorded; the move records its end when it settles.
     if (!this.ready || this.disposed || this.datasetSurfaces().length === 0 || this.motion.moving) return;
-    this.store.set(['camera'], toDomainFrame(this.worldCamera(), this.frame()), ENGINE);
+    try {
+      this.store.set(['camera'], toDomainFrame(this.worldCamera(), this.frame()), ENGINE);
+    } catch (err) {
+      // A camera beyond the document's bounds (zoomed far out) is kept in the scene only.
+      if (!(err instanceof DocumentError)) throw err;
+    }
   }
 
   private viewChanged(): void {
