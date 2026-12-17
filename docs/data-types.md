@@ -87,8 +87,26 @@ are. Selected in the layer list, an image shows its opacity and its own drape ta
   through to the surface.
 - Run time: `putLayer(info, { kind: 'image', raster })` adds an image from Python or a file.
 
-Not yet: mipmaps (a large image seen from afar can shimmer), colormaps for one-band images, and
-images in other CRSs.
+Not yet: mipmaps (a large image seen from afar can shimmer) and images in other CRSs.
+
+### Values and colormaps
+
+A one-band image (or a value and an alpha) is data, not a picture: a gravity anomaly, a seismic
+amplitude, a depth. It is drawn by value, as surfaces are: the draped mesh gets about a node per
+pixel (at most `MAX_VALUE_NODES`, a million), each node holds the value under it (`sampleValues`,
+bilinear between pixel centres), and vtk.js colours them through a `vtkLookupTable` built from the
+layer's `colormap` over its `range` (null for the image's own range). Values are interpolated
+before they are mapped, nodata is NaN and transparent, and a new colormap or range is only a new
+table: nothing is resampled or uploaded again. Any sample type works (8, 16 and 32-bit integers,
+floats).
+
+The cost is memory: about 50 bytes a node on the CPU and as much on the GPU, against 4 bytes a
+pixel for a texture. So a whole image larger than the budget is sampled more coarsely, and a tiled
+one-band image plans mosaics of at most 1024² (a colour one, 2048²). A tiled image's own range
+comes from GDAL's statistics if the file has them, otherwise from its coarsest overview.
+
+Later, for pyramids: tiles of one size could share one triangle list (the largest part of a
+node's cost), or a view could keep one mesh and only move its nodes and values.
 
 ### Image pyramids
 
@@ -100,7 +118,7 @@ only less network traffic.
   CRS and bands, and `tile(level, x, y, signal)`. It is all the rest needs, so any pyramid format
   can feed it. `openGeoTiff` (`src/geo/geotiff.ts`) reads a Cloud-Optimized GeoTIFF this way by
   HTTP range requests: opening reads the headers, each tile one range. A GeoTIFF in strips is read
-  whole as before. Tiled sources must have 8-bit samples for now.
+  whole as before. Tiled colour images must have 8-bit samples; one-band ones may have any.
 - Range requests: the dev server's dataset middleware and dropped folders (`droppedFetch`, via
   `blobResponse` in `src/data/range.ts`) answer `Range` with 206.
 - Plan (`src/scene/tilePlan.ts`): from the view footprint on a plane at the drape height, the
@@ -118,7 +136,8 @@ only less network traffic.
   change, and uploads arriving tiles together at most every 60 ms. The texture is resizable, so a
   mosaic of a new size reallocates the GPU copy.
 - Synthetic data: `images/synthetic_map_tiled.tif` is a COG at 0.0001° (256-pixel tiles, deflate,
-  overviews down to one tile).
+  overviews down to one tile); `images/synthetic_anomaly_tiled.tif` is a one-band int16 COG with
+  nodata, and `images/synthetic_anomaly.tif` a float32 one read whole.
 
 Pregenerated caches on disk: a COG written ahead of time is one, and loads now from a dataset or a
 dropped folder. Other formats (PMTiles, MBTiles, a directory of `z/x/y` tiles) need only a reader
@@ -128,8 +147,7 @@ pyramid ahead of time with open tools: a GDAL VRT (`gdalbuildvrt`) mosaics them 
 overviews. Tiles can stay in their own CRS, since draping places them by taking mesh nodes into
 it. This belongs in the desktop app or Python, not the browser.
 
-Not yet: tiled height fields (DEMs), samples other than 8-bit in tiled images, mipmaps, and other
-cache formats.
+Not yet: tiled height fields (DEMs), mipmaps, and other cache formats.
 
 ### Draping or flat
 

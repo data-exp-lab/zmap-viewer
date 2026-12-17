@@ -35,6 +35,7 @@ import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
+import { rasterValueRange } from './imageDrape';
 import { ImageLayer } from './imageLayer';
 import { TiledImageLayer } from './tiledImageLayer';
 import { LineLayer } from './lineLayer';
@@ -60,6 +61,14 @@ export interface LayerStatus extends LayerInfo {
   /** Whether its data is there: bundled lines load the first time they are shown; remote layers fetch on request. */
   data: 'none' | 'loading' | 'ready' | 'error';
   error: string;
+  /** An image's bands and, drawn by value (1 or 2 bands), the range of its values; once its data is in. */
+  image?: ImageStatus;
+}
+
+export interface ImageStatus {
+  bands: number;
+  /** For a tiled image, as far as is known at opening (its statistics, or its coarsest overview). */
+  valueRange: [number, number] | null;
 }
 
 /** What {@link SceneEngine.pick} found: scene CRS coordinates of the hit, and its elevation in feet. */
@@ -121,6 +130,7 @@ interface LayerEntry {
   remote?: { controller: RemoteLayerController<object>; outline: FetchOutlineLayer; source: RemoteSource<object> };
   data: LayerStatus['data'];
   error: string;
+  image?: ImageStatus;
 }
 
 /**
@@ -517,6 +527,7 @@ export class SceneEngine {
             onChange: () => this.render(),
             onError: (message) => console.warn(`${entry.info.id}: ${message}`),
           });
+          entry.image = { bands: data.tiles.bands, valueRange: data.tiles.valueRange };
           view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
           this.attachView(entry, view);
           view.setView(this.tileView(entry.info.id));
@@ -532,8 +543,10 @@ export class SceneEngine {
           if (fresh) view.dispose();
           throw err;
         }
+        entry.image = { bands: data.raster.bands.length, valueRange: data.raster.bands.length <= 2 ? rasterValueRange(data.raster) : null };
         view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
         if (fresh) this.attachView(entry, view);
+        else this.applyColoring(entry);
         break;
       }
     }
@@ -760,6 +773,7 @@ export class SceneEngine {
         if ((has('visible') || has('drapeTarget') || has('elevation')) && view instanceof TiledImageLayer) view.setView(this.tileView(entry.info.id));
         if (has('opacity')) view.setOpacity(s.opacity);
         if (has('drapeTarget') || has('elevation')) view.setDrapeTarget(this.drapeTargetFor(s));
+        if (has('colormap') || has('range')) this.applyColoring(entry);
         return;
     }
   }
@@ -825,6 +839,15 @@ export class SceneEngine {
   private drapeTargets(): DrapeTarget[] {
     const surfaces = this.surfaces();
     return this.flatTarget ? [this.flatTarget, ...surfaces] : surfaces;
+  }
+
+  /** Colours an image drawn by value: its colormap over its range, or the image's own range. */
+  private applyColoring(entry: LayerEntry): void {
+    const view = entry.view;
+    const s = this.store.doc.layers[entry.info.id];
+    if (!(view instanceof ImageLayer || view instanceof TiledImageLayer) || !view.byValue || s?.kind !== 'image') return;
+    view.setColoring(s.colormap, s.range ?? entry.image?.valueRange ?? [0, 255]);
+    this.render();
   }
 
   private drapeTargetFor(s: LayerSettings | undefined): DrapeTarget | null {
@@ -1063,7 +1086,7 @@ export class SceneEngine {
     const layers = [...this.entries.values()]
       .map((e, at) => ({ e, at }))
       .sort((a, b) => KIND_ORDER[a.e.info.kind] - KIND_ORDER[b.e.info.kind] || a.at - b.at)
-      .map(({ e }): LayerStatus => ({ ...e.info, data: e.data, error: e.error }));
+      .map(({ e }): LayerStatus => ({ ...e.info, data: e.data, error: e.error, ...(e.image ? { image: e.image } : {}) }));
     this.update({ layers });
   }
 

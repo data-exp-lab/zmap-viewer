@@ -223,3 +223,68 @@ export function drapeImage(
   }
   return { points, tcoords, polys: out };
 }
+
+/** Most mesh nodes for an image drawn by value (about 50 bytes each, on the CPU and the GPU). */
+export const MAX_VALUE_NODES = 1_000_000;
+
+/**
+ * An image's first band as values, top row first: NaN where any band is nodata or NaN, or where a
+ * second band (an alpha) is 0.
+ */
+export function rasterValues(r: GeoRaster): Float32Array {
+  const out = Float32Array.from(r.bands[0]);
+  for (let p = 0; p < out.length; p++) {
+    if (out[p] === r.nodata || (r.bands.length === 2 && (r.bands[1][p] === 0 || r.bands[1][p] === r.nodata))) out[p] = NaN;
+  }
+  return out;
+}
+
+/**
+ * The values under texture coordinates from {@link drapeImage} (into the image with its one-pixel
+ * border), bilinear between pixel centres, or the nearest pixel's where a neighbour is empty; NaN
+ * off the image. Into `out`, which it returns.
+ */
+export function sampleValues(
+  tcoords: Float32Array<ArrayBufferLike>,
+  width: number,
+  height: number,
+  values: Float32Array<ArrayBufferLike>,
+  out: Float32Array<ArrayBufferLike> = new Float32Array(tcoords.length / 2),
+): Float32Array<ArrayBufferLike> {
+  const tw = width + 2;
+  const th = height + 2;
+  const at = (c: number, r: number): number => values[Math.min(height - 1, Math.max(0, r)) * width + Math.min(width - 1, Math.max(0, c))];
+  for (let q = 0; q < out.length; q++) {
+    const col = tcoords[2 * q] * tw - 1;
+    const row = (1 - tcoords[2 * q + 1]) * th - 1;
+    if (!(col >= 0 && col <= width && row >= 0 && row <= height)) {
+      out[q] = NaN;
+      continue;
+    }
+    const fx = col - 0.5;
+    const fy = row - 0.5;
+    const c0 = Math.floor(fx);
+    const r0 = Math.floor(fy);
+    const u = fx - c0;
+    const v = fy - r0;
+    const a = at(c0, r0);
+    const b = at(c0 + 1, r0);
+    const c = at(c0, r0 + 1);
+    const d = at(c0 + 1, r0 + 1);
+    const bilinear = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
+    out[q] = Number.isNaN(bilinear) ? at(Math.round(fx), Math.round(fy)) : bilinear;
+  }
+  return out;
+}
+
+/** The range of {@link rasterValues}, or null when every pixel is empty. */
+export function rasterValueRange(r: GeoRaster): [number, number] | null {
+  const values = rasterValues(r);
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo <= hi ? [lo, hi] : null;
+}

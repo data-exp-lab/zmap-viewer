@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { writeRgbCog, writeRgbGeoTiff } from '../../scripts/lib/tiff.ts';
+import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from '../../scripts/lib/tiff.ts';
 import type { Fetch } from '../data/dataset';
 import { blobResponse } from '../data/range';
 import { openGeoTiff } from './geotiff';
@@ -59,5 +59,33 @@ describe('openGeoTiff', () => {
     if (opened.kind !== 'whole') throw new Error('not whole');
     expect([opened.raster.width, opened.raster.height, opened.raster.bands.length]).toEqual([600, 500, 3]);
     expect(opened.raster.bands[2][W + 1]).toBe(2);
+  });
+
+  it('opens a one-band int16 COG with nodata, and a range from its coarsest overview', async () => {
+    const values = Int16Array.from({ length: W * H }, (_, k) => (k % W < 50 ? -32768 : (k % W) - 300));
+    const { fetchFn } = served(writeBandCog({ width: W, height: H, values, nodata: -32768, resolution: 0.001, west: -88.5, north: 39.5 }, 128));
+    const opened = await openGeoTiff('x.tif', fetchFn);
+    if (opened.kind !== 'tiled') throw new Error('not tiled');
+    const { tiles } = opened;
+    expect([tiles.bands, tiles.nodata]).toEqual([1, -32768]);
+    // Overviews average pixels, so the coarsest range is a little inside the full one (-250 to 299).
+    const [lo, hi] = tiles.valueRange!;
+    expect(lo).toBeGreaterThanOrEqual(-250);
+    expect(lo).toBeLessThan(-240);
+    expect(hi).toBeLessThanOrEqual(299);
+    expect(hi).toBeGreaterThan(290);
+    const t = await tiles.tile(0, 0, 0);
+    expect(t.data).toBeInstanceOf(Int16Array);
+    expect([t.data[0], t.data[60], t.data[128 + 60]]).toEqual([-32768, -240, -240]);
+  });
+
+  it('reads a one-band float32 image in strips whole', async () => {
+    const values = Float32Array.from({ length: W * H }, (_, k) => (k === 7 ? NaN : k / 1000));
+    const { fetchFn } = served(writeBandGeoTiff({ width: W, height: H, values, resolution: 0.001, west: -88.5, north: 39.5 }));
+    const opened = await openGeoTiff('x.tif', fetchFn);
+    if (opened.kind !== 'whole') throw new Error('not whole');
+    expect(opened.raster.bands).toHaveLength(1);
+    expect(opened.raster.bands[0][8]).toBeCloseTo(0.008, 6);
+    expect(opened.raster.bands[0][7]).toBeNaN();
   });
 });

@@ -1,10 +1,11 @@
 /**
- * A minimal GeoTIFF writer for synthetic data: 8-bit RGB in WGS84 lon/lat, either one uncompressed
- * strip or a Cloud-Optimized GeoTIFF (tiles, deflate, overviews). geotiff.js's writer takes seconds
+ * A minimal GeoTIFF writer for synthetic data in WGS84 lon/lat: 8-bit RGB or one band of int16 or
+ * float32, either one uncompressed strip or a Cloud-Optimized GeoTIFF (tiles, deflate, overviews). geotiff.js's writer takes seconds
  * for a megapixel image and writes neither tiles nor overviews.
  */
 import { deflateSync } from 'node:zlib';
 
+const ASCII = 2;
 const SHORT = 3;
 const LONG = 4;
 const DOUBLE = 12;
@@ -21,6 +22,17 @@ export interface RgbGeoTiff {
   north: number;
 }
 
+/** One band: int16 or float32 samples, top row first, `nodata` where empty. */
+export interface BandGeoTiff {
+  width: number;
+  height: number;
+  values: Int16Array | Float32Array;
+  nodata?: number;
+  resolution: number;
+  west: number;
+  north: number;
+}
+
 type Entry = { tag: number; type: number; values: number[] };
 
 interface Ifd {
@@ -30,7 +42,7 @@ interface Ifd {
   offsetsTag: number;
 }
 
-function geoEntries(t: RgbGeoTiff): Entry[] {
+function geoEntries(t: Pick<RgbGeoTiff, 'resolution' | 'west' | 'north'>): Entry[] {
   // GeoKeyDirectory: version 1.1.0, 3 keys: model type geographic, raster pixel-is-area, EPSG:4326.
   const geoKeys = [1, 1, 0, 3, 1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4326];
   return [
@@ -40,7 +52,7 @@ function geoEntries(t: RgbGeoTiff): Entry[] {
   ];
 }
 
-const entrySize = (e: Entry): number => e.values.length * (e.type === DOUBLE ? 8 : e.type === LONG ? 4 : 2);
+const entrySize = (e: Entry): number => e.values.length * (e.type === DOUBLE ? 8 : e.type === LONG ? 4 : e.type === ASCII ? 1 : 2);
 
 /**
  * Writes the IFDs first, each followed by its out-of-line values, then the blocks, the smallest
@@ -83,6 +95,7 @@ function writeTiff(ifds: Ifd[]): Uint8Array {
     values.forEach((v, k) => {
       if (type === DOUBLE) view.setFloat64(at + 8 * k, v, true);
       else if (type === LONG) view.setUint32(at + 4 * k, v, true);
+      else if (type === ASCII) view.setUint8(at + k, v);
       else view.setUint16(at + 2 * k, v, true);
     });
   };
@@ -205,6 +218,114 @@ export function writeRgbCog(t: RgbGeoTiff, tile = 256): Uint8Array {
     ifds.push({ entries, blocks, offsetsTag: 324 });
     if (level.width <= tile && level.height <= tile) break;
     level = halve(level.rgb, level.width, level.height);
+  }
+  return writeTiff(ifds);
+}
+
+const ascii = (text: string): number[] => [...text].map((c) => c.charCodeAt(0)).concat(0);
+
+function bandEntries(t: BandGeoTiff, width: number, height: number): Entry[] {
+  const float = t.values instanceof Float32Array;
+  const entries: Entry[] = [
+    { tag: 256, type: LONG, values: [width] },
+    { tag: 257, type: LONG, values: [height] },
+    { tag: 258, type: SHORT, values: [float ? 32 : 16] },
+    { tag: 262, type: SHORT, values: [1] },
+    { tag: 277, type: SHORT, values: [1] },
+    { tag: 284, type: SHORT, values: [1] },
+    // SampleFormat: 2 signed integer, 3 floating point.
+    { tag: 339, type: SHORT, values: [float ? 3 : 2] },
+  ];
+  // GDAL_NODATA, as text.
+  if (t.nodata !== undefined) entries.push({ tag: 42113, type: ASCII, values: ascii(String(t.nodata)) });
+  return entries;
+}
+
+const bytesOf = (a: Int16Array | Float32Array): Uint8Array => new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength));
+
+/** One band in one uncompressed strip. */
+export function writeBandGeoTiff(t: BandGeoTiff): Uint8Array {
+  if (t.values.length !== t.width * t.height) throw new Error('values must hold width × height samples');
+  const data = bytesOf(t.values);
+  const entries = [
+    ...bandEntries(t, t.width, t.height),
+    { tag: 259, type: SHORT, values: [1] },
+    { tag: 278, type: LONG, values: [t.height] },
+    { tag: 279, type: LONG, values: [data.length] },
+    ...geoEntries(t),
+  ];
+  return writeTiff([{ entries, blocks: [data], offsetsTag: 273 }]);
+}
+
+/** Half the size, each sample the mean of the up to 2 × 2 that are not nodata (nodata if none are). */
+export function halveBand<T extends Int16Array | Float32Array>(values: T, width: number, height: number, nodata?: number): { values: T; width: number; height: number } {
+  const w = Math.ceil(width / 2);
+  const h = Math.ceil(height / 2);
+  const out = new (values.constructor as new (n: number) => T)(w * h);
+  const round = values instanceof Int16Array;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let sum = 0;
+      let n = 0;
+      for (let dy = 0; dy < 2; dy++) {
+        for (let dx = 0; dx < 2; dx++) {
+          const sx = 2 * x + dx;
+          const sy = 2 * y + dy;
+          if (sx >= width || sy >= height) continue;
+          const v = values[sy * width + sx];
+          if (v === nodata || Number.isNaN(v)) continue;
+          sum += v;
+          n++;
+        }
+      }
+      out[y * w + x] = n === 0 ? (nodata ?? NaN) : round ? Math.round(sum / n) : sum / n;
+    }
+  }
+  return { values: out, width: w, height: h };
+}
+
+/** Tiles of one band, edge tiles padded with nodata; int16 with a horizontal predictor; deflate. */
+function bandTiles(values: Int16Array | Float32Array, width: number, height: number, tile: number, nodata: number | undefined): Uint8Array[] {
+  const out: Uint8Array[] = [];
+  const int = values instanceof Int16Array;
+  const buf = int ? new Int16Array(tile * tile) : new Float32Array(tile * tile);
+  for (let ty = 0; ty < Math.ceil(height / tile); ty++) {
+    for (let tx = 0; tx < Math.ceil(width / tile); tx++) {
+      buf.fill(nodata ?? 0);
+      for (let y = 0; y < tile && ty * tile + y < height; y++) {
+        const x0 = tx * tile;
+        const n = Math.min(tile, width - x0);
+        buf.set(values.subarray((ty * tile + y) * width + x0, (ty * tile + y) * width + x0 + n), y * tile);
+      }
+      if (int) {
+        for (let y = 0; y < tile; y++) for (let i = tile - 1; i >= 1; i--) buf[y * tile + i] -= buf[y * tile + i - 1];
+      }
+      out.push(deflateSync(bytesOf(buf), { level: 1 }));
+    }
+  }
+  return out;
+}
+
+/** One band as a Cloud-Optimized GeoTIFF: tiles, deflate, and 2× overviews down to one tile. */
+export function writeBandCog(t: BandGeoTiff, tile = 256): Uint8Array {
+  if (t.values.length !== t.width * t.height) throw new Error('values must hold width × height samples');
+  const ifds: Ifd[] = [];
+  let level: { values: Int16Array | Float32Array; width: number; height: number } = t;
+  for (let k = 0; ; k++) {
+    const entries: Entry[] = [
+      { tag: 254, type: LONG, values: [k === 0 ? 0 : 1] },
+      ...bandEntries(t, level.width, level.height),
+      { tag: 259, type: SHORT, values: [8] },
+      { tag: 317, type: SHORT, values: [t.values instanceof Int16Array ? 2 : 1] },
+      { tag: 322, type: SHORT, values: [tile] },
+      { tag: 323, type: SHORT, values: [tile] },
+    ];
+    const blocks = bandTiles(level.values, level.width, level.height, tile, t.nodata);
+    entries.push({ tag: 325, type: LONG, values: blocks.map((b) => b.length) });
+    if (k === 0) entries.push(...geoEntries(t));
+    ifds.push({ entries, blocks, offsetsTag: 324 });
+    if (level.width <= tile && level.height <= tile) break;
+    level = halveBand(level.values, level.width, level.height, t.nodata);
   }
   return writeTiff(ifds);
 }

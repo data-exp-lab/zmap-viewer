@@ -1,9 +1,9 @@
 import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient, type GeoTIFF, type GeoTIFFImage } from 'geotiff';
 import type { Fetch } from '../data/dataset';
 import type { GeoRaster, GeoTransform, RasterCrs } from './raster';
-import type { TileLevel, TileSource } from './tiles';
+import type { TileArray, TileLevel, TileSource } from './tiles';
 
-export type { TileData, TileLevel, TileSource } from './tiles';
+export type { TileArray, TileData, TileLevel, TileSource } from './tiles';
 
 /** Pixels a whole-image read may hold: 4096 × 4096, the size of one texture on most GPUs. */
 export const MAX_RASTER_PIXELS = 4096 * 4096;
@@ -35,8 +35,12 @@ export async function openGeoTiff(url: string, fetchFn: Fetch, opts: { maxPixels
 
 async function tileSource(tiff: GeoTIFF, base: GeoTIFFImage): Promise<TileSource> {
   const bands = base.getSamplesPerPixel();
-  for (let b = 0; b < bands; b++) {
-    if (base.getBitsPerSample(b) !== 8 || base.getSampleFormat(b) !== 1) throw new Error('tiled images must have 8-bit unsigned samples for now');
+  // One band (or a value and an alpha) holds values for a colormap, in any sample type; colour
+  // images must be 8-bit.
+  if (bands > 2) {
+    for (let b = 0; b < bands; b++) {
+      if (base.getBitsPerSample(b) !== 8 || base.getSampleFormat(b) !== 1) throw new Error('tiled colour images must have 8-bit unsigned samples');
+    }
   }
   const count = await tiff.getImageCount();
   const images: GeoTIFFImage[] = [];
@@ -60,10 +64,12 @@ async function tileSource(tiff: GeoTIFF, base: GeoTIFFImage): Promise<TileSource
       transform: { x0: t.x0, a: t.a * sx, b: t.b * sy, y0: t.y0, d: t.d * sx, e: t.e * sy },
     };
   });
+  const nodata = base.getGDALNoData();
   return {
     crs: rasterCrs(base.getGeoKeys() ?? {}),
     bands,
-    nodata: base.getGDALNoData(),
+    nodata,
+    valueRange: bands <= 2 ? await openingRange(base, images[images.length - 1], bands, nodata) : null,
     levels,
     async tile(level, tx, ty, signal) {
       const image = images[level];
@@ -73,10 +79,36 @@ async function tileSource(tiff: GeoTIFF, base: GeoTIFFImage): Promise<TileSource
       const y0 = ty * l.tileHeight;
       const x1 = Math.min(x0 + l.tileWidth, l.width);
       const y1 = Math.min(y0 + l.tileHeight, l.height);
-      const data = (await image.readRasters({ window: [x0, y0, x1, y1], interleave: true, signal })) as unknown as Uint8Array;
+      const data = (await image.readRasters({ window: [x0, y0, x1, y1], interleave: true, signal })) as unknown as TileArray;
       return { width: x1 - x0, height: y1 - y0, data };
     },
   };
+}
+
+/**
+ * The first band's range: GDAL's statistics if the file has them, otherwise the coarsest overview's
+ * values (a tile or a few), which are near enough for a starting colormap range.
+ */
+async function openingRange(base: GeoTIFFImage, coarsest: GeoTIFFImage, bands: number, nodata: number | null): Promise<[number, number] | null> {
+  const meta = await base.getGDALMetadata(0);
+  const lo = Number(meta?.STATISTICS_MINIMUM);
+  const hi = Number(meta?.STATISTICS_MAXIMUM);
+  if (Number.isFinite(lo) && Number.isFinite(hi) && hi >= lo) return [lo, hi];
+  const data = (await coarsest.readRasters({ interleave: true })) as unknown as TileArray;
+  return valueRange(data, bands, nodata);
+}
+
+/** Range of the first of `bands` interleaved bands, skipping nodata, NaN, and pixels whose alpha (a second band) is 0. */
+export function valueRange(data: ArrayLike<number>, bands: number, nodata: number | null): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (let p = 0; p < data.length; p += bands) {
+    const v = data[p];
+    if (v === nodata || Number.isNaN(v) || (bands === 2 && data[p + 1] === 0)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return lo <= hi ? [lo, hi] : null;
 }
 
 async function rasterFromImage(image: GeoTIFFImage, opts: { maxPixels?: number; signal?: AbortSignal }): Promise<GeoRaster> {

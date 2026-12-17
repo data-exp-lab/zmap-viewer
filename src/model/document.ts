@@ -80,6 +80,10 @@ export interface ImageSettings {
   drapeTarget: string | null;
   /** As for lines: the flat plane's height, feet, or null for the top of the data. */
   elevation: number | null;
+  /** For a one-band image (or a value and an alpha): the colormap its values are drawn with. */
+  colormap: ColormapName;
+  /** The values the colormap spans, low to high; null for the image's own range. */
+  range: [number, number] | null;
 }
 
 export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings;
@@ -121,7 +125,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     surface: { kind: 'surface', visible: true, opacity: 1 },
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
-    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null },
+    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -233,8 +237,14 @@ function checkLayer(x: unknown, path: string): void {
       check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
     case 'image':
-      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation'], path);
+      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation', 'colormap', 'range'], path);
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
+      check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
+      check(
+        o.range === null || (Array.isArray(o.range) && o.range.length === 2 && o.range.every((v) => typeof v === 'number' && Number.isFinite(v)) && o.range[0] < o.range[1]),
+        `${path}.range`,
+        'not null or [low, high] with low < high',
+      );
       check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
       check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;

@@ -10,6 +10,7 @@ function source() {
     crs: {},
     bands: 1,
     nodata: null,
+    valueRange: null,
     levels: [],
     tile: (l, x, y, signal) =>
       new Promise((resolve, reject) => {

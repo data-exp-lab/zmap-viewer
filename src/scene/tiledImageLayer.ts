@@ -8,9 +8,15 @@ import type { Vec3 } from './layers';
 import { TileLoader, type TileKey } from './tileLoader';
 import { TileMosaic } from './tileMosaic';
 import { planTiles, type TilePlan } from './tilePlan';
+import type { ColormapName } from '../model/colormaps';
 
 /** Tiles of the coarsest level are always wanted, as a fallback, when there are at most this many. */
 const FALLBACK_TILES = 16;
+/**
+ * Largest mosaic side for images drawn by value: a node per pixel, so 1024² is about a million
+ * nodes, the same budget as a whole image (`MAX_VALUE_NODES`).
+ */
+const VALUE_MOSAIC_MAX_SIZE = 1024;
 /** Arriving tiles are uploaded together, at most this often. */
 const UPLOAD_MS = 60;
 
@@ -60,9 +66,13 @@ export class TiledImageLayer {
     return this.mosaic?.plan ?? null;
   }
 
-  /** Bytes held: the mosaic's pixels (the GPU holds about as much again) and cached tiles. */
+  /**
+   * Bytes held: the mosaic (texture pixels or values; the GPU holds about as much again, and a mesh
+   * by value about 50 bytes a node more) and cached tiles.
+   */
   get bytes(): { mosaic: number; tiles: number } {
-    return { mosaic: this.mosaic?.texture.rgba.byteLength ?? 0, tiles: this.loader.bytes };
+    const m = this.mosaic;
+    return { mosaic: (m?.texture?.rgba.byteLength ?? 0) + (m?.values?.byteLength ?? 0), tiles: this.loader.bytes };
   }
 
   get pendingTiles(): number {
@@ -76,7 +86,13 @@ export class TiledImageLayer {
   /** The view changed: plan for it, and load what it needs. */
   setView(view: { footprint: Footprint; linearUnitMeters: number } | null): void {
     if (!this.visible || !view) return;
-    const plan = planTiles({ levels: this.source.levels, toRaster: this.toRaster, footprint: view.footprint, linearUnitMeters: view.linearUnitMeters });
+    const plan = planTiles({
+      levels: this.source.levels,
+      toRaster: this.toRaster,
+      footprint: view.footprint,
+      linearUnitMeters: view.linearUnitMeters,
+      maxTexture: this.byValue ? VALUE_MOSAIC_MAX_SIZE : undefined,
+    });
     if (!plan) {
       this.loader.want(this.fallback());
       return;
@@ -88,7 +104,8 @@ export class TiledImageLayer {
       const mosaic = new TileMosaic(this.source.levels, this.source.bands, this.source.nodata, plan);
       mosaic.fillAll((l, x, y) => this.loader.get(l, x, y));
       this.mosaic = mosaic;
-      this.inner.setTexture(mosaic.texture, mosaic.geometry, this.toRaster);
+      if (mosaic.values) this.inner.setValues(mosaic.values, mosaic.geometry, this.toRaster);
+      else this.inner.setTexture(mosaic.texture!, mosaic.geometry, this.toRaster);
       this.opts.onChange();
     }
     const missing = plan.order.filter(([tx, ty]) => !this.mosaic!.complete(tx, ty)).map(([tx, ty]): TileKey => [plan.level, tx, ty]);
@@ -100,6 +117,15 @@ export class TiledImageLayer {
     this.inner.setVisible(visible);
     // Hidden, it loads nothing more; what it has stays cached.
     if (!visible) this.loader.want([]);
+  }
+
+  /** Whether the image is drawn by value, through a colormap: one band, or a value and an alpha. */
+  get byValue(): boolean {
+    return this.source.bands <= 2;
+  }
+
+  setColoring(colormap: ColormapName, range: [number, number]): void {
+    this.inner.setColoring(colormap, range);
   }
 
   setOpacity(opacity: number): void {
@@ -153,7 +179,8 @@ export class TiledImageLayer {
     if (this.uploadTimer) return;
     this.uploadTimer = setTimeout(() => {
       this.uploadTimer = null;
-      this.inner.textureChanged();
+      if (this.mosaic?.values) this.inner.valuesChanged();
+      else this.inner.textureChanged();
       this.opts.onChange();
     }, UPLOAD_MS);
   }

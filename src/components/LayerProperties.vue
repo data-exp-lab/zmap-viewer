@@ -6,7 +6,7 @@ import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
 import { coerceSetting } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
 import { FLAT_TARGET_ID } from '../scene/boundaries/drape';
-import { COLORMAPS } from '../scene/colorMap';
+import { buildElevationLut, COLORMAPS, cssGradient, type ColormapName } from '../scene/colorMap';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
 import type { PanelActions } from './ViewerPanel.vue';
@@ -30,7 +30,11 @@ const selected = computed(() =>
 );
 const ids = computed(() => selected.value.map((s) => s.layer.id));
 const single = computed<{ layer: LayerStatus; settings: LayerSettings } | null>(() => (selected.value.length === 1 ? selected.value[0] : null));
-const fields = computed(() => sharedFields(selected.value.map((s) => s.settings)));
+/** Colour images (3 or 4 bands) have no colormap: their bands are their colours. */
+const colourImage = computed(() => selected.value.some((s) => (s.layer.image?.bands ?? 0) > 2));
+const fields = computed(() =>
+  sharedFields(selected.value.map((s) => s.settings)).filter((f) => !(colourImage.value && (f.key === 'colormap' || f.key === 'range'))),
+);
 
 const title = computed(() => single.value?.layer.label ?? `${selected.value.length} layers`);
 const subtitle = computed(() => {
@@ -67,6 +71,36 @@ function setElevation(text: string): void {
 function setDraped(on: boolean): void {
   setAll('drapeTarget', on ? (surfaceTargets.value[0]?.id ?? null) : null);
 }
+
+/** Values compactly: 4 significant digits, no trailing zeros. */
+const formatValue = (v: number): string => String(Number(v.toPrecision(4)));
+
+/** One image's own value range, shown where its range is left to the image. */
+const ownRange = computed(() => (single.value?.layer.image?.valueRange ?? null));
+
+/** Sets the range's low (0) or high (1) end; the other end, if unset, starts from the image's own. */
+function setRangeEnd(end: 0 | 1, text: string, current: unknown): void {
+  const set = Array.isArray(current) ? (current as [number, number]) : null;
+  if (text.trim() === '') {
+    // Clearing either end hands the range back to the image.
+    setAll('range', null);
+    return;
+  }
+  const v = Number(text);
+  const base = set ?? ownRange.value ?? [0, 255];
+  if (!Number.isFinite(v)) return;
+  const range: [number, number] = end === 0 ? [v, base[1]] : [base[0], v];
+  if (range[0] < range[1]) setAll('range', range);
+}
+
+/** The legend of a single image drawn by value. */
+const legend = computed(() => {
+  const s = single.value;
+  if (!s || s.settings.kind !== 'image' || !s.layer.image || s.layer.image.bands > 2) return null;
+  const [lo, hi] = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
+  const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
+  return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
+});
 
 const remoteRow = computed<RemoteRow | null>(() => {
   const s = single.value;
@@ -149,6 +183,32 @@ const dataNote = computed(() => {
           <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
         </select>
       </label>
+      <template v-else-if="f.key === 'range'">
+        <div class="row range">
+          <span>Range</span>
+          <input
+            type="number"
+            step="any"
+            aria-label="Low end of the colormap"
+            :value="Array.isArray(f.value) ? f.value[0] : ''"
+            :placeholder="mixed(f.value) ? '(mixed)' : ownRange ? formatValue(ownRange[0]) : 'auto'"
+            @change="setRangeEnd(0, el($event).value, f.value)"
+          />
+          <span>to</span>
+          <input
+            type="number"
+            step="any"
+            aria-label="High end of the colormap"
+            :value="Array.isArray(f.value) ? f.value[1] : ''"
+            :placeholder="mixed(f.value) ? '(mixed)' : ownRange ? formatValue(ownRange[1]) : 'auto'"
+            @change="setRangeEnd(1, el($event).value, f.value)"
+          />
+        </div>
+        <div v-if="legend" class="legend">
+          <div class="bar" :style="{ background: legend.gradient }"></div>
+          <div class="ends"><span>{{ legend.lo }}</span><span>{{ legend.hi }}</span></div>
+        </div>
+      </template>
       <template v-else-if="f.key === 'drapeTarget' && surfaceTargets.length">
         <label class="row">
           <input type="checkbox" :checked="draped(f.value)" :indeterminate="mixed(f.value)" @change="setDraped(el($event).checked)" />
@@ -249,6 +309,23 @@ button.link {
   display: flex;
   align-items: center;
   gap: 0.4rem;
+}
+
+.range input {
+  width: 5.5em;
+  min-width: 0;
+}
+
+.legend .bar {
+  height: 10px;
+  border-radius: 2px;
+}
+
+.legend .ends {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  opacity: 0.8;
 }
 
 .row select {

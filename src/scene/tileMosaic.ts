@@ -1,4 +1,4 @@
-import type { TileData, TileLevel } from '../geo/geotiff';
+import type { TileArray, TileData, TileLevel } from '../geo/geotiff';
 import type { GeoRaster } from '../geo/raster';
 import type { ImageTexture } from './imageDrape';
 import type { TilePlan } from './tilePlan';
@@ -10,14 +10,18 @@ export type TileLookup = (level: number, tx: number, ty: number) => TileData | u
 export type MosaicGeometry = Pick<GeoRaster, 'width' | 'height' | 'transform'>;
 
 /**
- * The tiles of one plan as one texture, with the one-pixel transparent border `drapeImage` expects.
- * A slot shows its own tile once loaded and, until then, the finest coarser level that has its
+ * The tiles of one plan as one image: for colour images a texture with the one-pixel transparent
+ * border `drapeImage` expects; for one band (or a value and an alpha) the values, NaN where empty,
+ * for a colormap to colour. A slot shows its own tile once loaded and, until then, the finest coarser level that has its
  * pixels, so the view is never blank where something coarser is known.
  */
 export class TileMosaic {
   readonly plan: TilePlan;
   readonly geometry: MosaicGeometry;
-  readonly texture: ImageTexture;
+  /** Colour images only. */
+  readonly texture: ImageTexture | null;
+  /** One-band images only: `geometry.width × height` values, top row first. */
+  readonly values: Float32Array | null;
   private readonly levels: readonly TileLevel[];
   private readonly bands: number;
   private readonly nodata: number | null;
@@ -43,7 +47,9 @@ export class TileMosaic {
       height,
       transform: { ...t, x0: t.x0 + this.px0 * t.a + this.py0 * t.b, y0: t.y0 + this.px0 * t.d + this.py0 * t.e },
     };
-    this.texture = { width: width + 2, height: height + 2, rgba: new Uint8Array((width + 2) * (height + 2) * 4) };
+    const valued = bands <= 2;
+    this.texture = valued ? null : { width: width + 2, height: height + 2, rgba: new Uint8Array((width + 2) * (height + 2) * 4) };
+    this.values = valued ? new Float32Array(width * height).fill(NaN) : null;
     this.shown = new Int32Array((plan.tx1 - plan.tx0 + 1) * (plan.ty1 - plan.ty0 + 1)).fill(-1);
   }
 
@@ -99,14 +105,13 @@ export class TileMosaic {
         const sy = sampleY(y);
         const ty2 = Math.floor(sy / src.tileHeight) - sty0;
         const ry = sy - (ty2 + sty0) * src.tileHeight;
-        // Texture rows run bottom up, under a one-pixel border.
-        const row = this.texture.height - 2 - (y - this.py0);
+        const my = y - this.py0;
         for (let x = x0; x < x1; x++) {
           const sx = sampleX(x);
           const tx2 = Math.floor(sx / src.tileWidth) - stx0;
           const t = tiles[ty2 * across + tx2];
           const p = (ry * t.width + (sx - (tx2 + stx0) * src.tileWidth)) * this.bands;
-          this.writePixel(t.data, p, (row * this.texture.width + (x - this.px0) + 1) * 4);
+          this.writePixel(t.data, p, x - this.px0, my);
         }
       }
       this.shown[slot] = k;
@@ -119,22 +124,29 @@ export class TileMosaic {
     return (ty - this.plan.ty0) * (this.plan.tx1 - this.plan.tx0 + 1) + (tx - this.plan.tx0);
   }
 
-  /** 1 band is gray, 2 gray and alpha, 3 RGB, 4 RGBA; a pixel with a band at the nodata value is clear. */
-  private writePixel(data: Uint8Array, p: number, o: number): void {
-    const out = this.texture.rgba;
+  /**
+   * Pixel (mx, my) of the mosaic from sample `p` of `data`. One band is a value, two a value and an
+   * alpha; 3 bands are RGB, 4 RGBA. Nodata (in any band) and zero alpha are empty.
+   */
+  private writePixel(data: TileArray, p: number, mx: number, my: number): void {
     const n = this.bands;
-    if (this.nodata !== null) {
-      for (let b = 0; b < n; b++) {
-        if (data[p + b] === this.nodata) {
-          out[o + 3] = 0;
-          return;
-        }
-      }
+    let empty = false;
+    if (this.nodata !== null) for (let b = 0; b < n; b++) if (data[p + b] === this.nodata) empty = true;
+    if (this.values) {
+      this.values[my * this.geometry.width + mx] = empty || (n === 2 && data[p + 1] === 0) ? NaN : data[p];
+      return;
     }
-    const gray = n <= 2;
+    const t = this.texture!;
+    // Texture rows run bottom up, under a one-pixel border.
+    const o = ((t.height - 2 - my) * t.width + mx + 1) * 4;
+    const out = t.rgba;
+    if (empty) {
+      out[o + 3] = 0;
+      return;
+    }
     out[o] = data[p];
-    out[o + 1] = gray ? data[p] : data[p + 1];
-    out[o + 2] = gray ? data[p] : data[p + 2];
-    out[o + 3] = n === 2 ? data[p + 1] : n === 4 ? data[p + 3] : 255;
+    out[o + 1] = data[p + 1];
+    out[o + 2] = data[p + 2];
+    out[o + 3] = n === 4 ? data[p + 3] : 255;
   }
 }

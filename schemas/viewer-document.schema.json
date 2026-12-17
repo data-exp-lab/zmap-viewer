@@ -216,7 +216,7 @@
     "imageLayer": {
       "type": "object",
       "description": "A geo-registered image draped on a surface.",
-      "required": ["kind", "visible", "opacity", "drapeTarget", "elevation"],
+      "required": ["kind", "visible", "opacity", "drapeTarget", "elevation", "colormap", "range"],
       "additionalProperties": false,
       "properties": {
         "kind": {
@@ -237,6 +237,17 @@
         "elevation": {
           "type": ["number", "null"],
           "description": "When not draped on a surface, the height of the flat plane in feet (negative below datum); null for the top of the data."
+        },
+        "colormap": {
+          "$ref": "#/$defs/colormap",
+          "description": "For a one-band image (or a value and an alpha): the colormap its values are drawn with."
+        },
+        "range": {
+          "description": "The values the colormap spans, low to high (low < high); null for the image's own range.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          ]
         }
       }
     }
