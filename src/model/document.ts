@@ -67,6 +67,8 @@ export interface LinesSettings {
   width: number;
   /** A surface layer's id, or the flat plane's id; null for the default (the flat plane). */
   drapeTarget: string | null;
+  /** Not draped, the height of the flat plane, feet (negative below datum); null for the top of the data. */
+  elevation: number | null;
 }
 
 /** A geo-registered image draped on a surface. */
@@ -76,6 +78,8 @@ export interface ImageSettings {
   opacity: number;
   /** As for lines: a surface layer's id, the flat plane's id, or null for the flat plane. */
   drapeTarget: string | null;
+  /** As for lines: the flat plane's height, feet, or null for the top of the data. */
+  elevation: number | null;
 }
 
 export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings;
@@ -107,8 +111,8 @@ export const STATE_LINES = 'census-state';
 export const COUNTY_LINES = 'census-county';
 
 export const DEFAULT_LINES: Readonly<Record<typeof STATE_LINES | typeof COUNTY_LINES, Readonly<LinesSettings>>> = {
-  [STATE_LINES]: { kind: 'lines', visible: false, color: '#0d0d0d', width: 3, drapeTarget: null },
-  [COUNTY_LINES]: { kind: 'lines', visible: false, color: '#e6e6e6', width: 1, drapeTarget: null },
+  [STATE_LINES]: { kind: 'lines', visible: false, color: '#0d0d0d', width: 3, drapeTarget: null, elevation: null },
+  [COUNTY_LINES]: { kind: 'lines', visible: false, color: '#e6e6e6', width: 1, drapeTarget: null, elevation: null },
 };
 
 /** Settings for a new layer of `kind`; `overrides` come from the layer's source (a line color, say). */
@@ -116,8 +120,8 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
   const base: Record<LayerKind, LayerSettings> = {
     surface: { kind: 'surface', visible: true, opacity: 1 },
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP },
-    lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null },
-    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null },
+    lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
+    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -222,15 +226,17 @@ function checkLayer(x: unknown, path: string): void {
       check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
       return;
     case 'lines':
-      exactKeys(o, ['kind', 'visible', 'color', 'width', 'drapeTarget'], path);
+      exactKeys(o, ['kind', 'visible', 'color', 'width', 'drapeTarget', 'elevation'], path);
       check(typeof o.color === 'string' && HEX.test(o.color), `${path}.color`, 'not a #rrggbb color');
       check(inRange(o.width, LINE_WIDTH_RANGE), `${path}.width`, `not a number in ${LINE_WIDTH_RANGE.join('–')}`);
       check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
+      check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
     case 'image':
-      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget'], path);
+      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation'], path);
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
+      check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
     default:
       check(false, `${path}.kind`, 'not "surface", "points", "lines" or "image"');
@@ -300,7 +306,7 @@ export function upgradeDocument(x: unknown): unknown {
   const b = isObject(d.boundaries) ? (d.boundaries as Record<string, unknown>) : {};
   for (const [kind, id] of [['state', STATE_LINES], ['county', COUNTY_LINES]] as const) {
     const lines = b[kind];
-    if (isObject(lines)) layers[id] = { kind: 'lines', ...lines, drapeTarget: b.drapeTarget ?? null };
+    if (isObject(lines)) layers[id] = { kind: 'lines', ...lines, drapeTarget: b.drapeTarget ?? null, elevation: null };
   }
   if (isObject(d.remote)) {
     for (const [id, r] of Object.entries(d.remote as Record<string, unknown>)) {

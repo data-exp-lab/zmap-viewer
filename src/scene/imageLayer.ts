@@ -7,12 +7,14 @@ import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import type { GeoRaster, ToRasterCrs } from '../geo/raster';
 import type { DrapeTarget } from './boundaries/drape';
-import { drapeImage, rasterTexture } from './imageDrape';
+import { drapeImage, rasterTexture, type ImageTexture } from './imageDrape';
 import type { Vec3 } from './layers';
 
 /**
  * One geo-registered image draped on one surface: a copy of the surface's mesh under the image,
- * with texture coordinates into it. The image is one texture, so it must fit one (tiles come later).
+ * with texture coordinates into it. The image is one texture, so it must fit one; tiled images
+ * ({@link TiledImageLayer}) give it one texture per view. The texture is resizable: a new size
+ * reallocates its GPU storage rather than failing on storage fixed at the first size.
  */
 export class ImageLayer {
   readonly id: string;
@@ -22,7 +24,7 @@ export class ImageLayer {
   private readonly polyData = vtkPolyData.newInstance();
   private readonly mapper = vtkMapper.newInstance({ scalarVisibility: false });
   private readonly actor = vtkActor.newInstance();
-  private readonly texture = vtkTexture.newInstance({ interpolate: true, edgeClamp: true });
+  private readonly texture = vtkTexture.newInstance({ interpolate: true, edgeClamp: true, resizable: true });
   private readonly image = vtkImageData.newInstance();
   private raster: Pick<GeoRaster, 'width' | 'height' | 'transform'> | null = null;
   private toRaster: ToRasterCrs | null = null;
@@ -55,15 +57,36 @@ export class ImageLayer {
 
   /** `toRaster` takes scene x/y into the raster's CRS. */
   setImage(raster: GeoRaster, toRaster: ToRasterCrs): void {
-    const t = rasterTexture(raster);
+    this.setTexture(rasterTexture(raster), raster, toRaster);
+  }
+
+  /**
+   * A texture made elsewhere (a tile mosaic, say), bordered as {@link rasterTexture} makes them,
+   * lying where `geometry` says. The mesh is rebuilt only when the geometry or mapping change.
+   */
+  setTexture(t: ImageTexture, geometry: Pick<GeoRaster, 'width' | 'height' | 'transform'>, toRaster: ToRasterCrs): void {
     this.image.setDimensions(t.width, t.height, 1);
     this.image.getPointData().setScalars(vtkDataArray.newInstance({ name: 'rgba', numberOfComponents: 4, values: t.rgba }));
     this.image.modified();
     this.texture.setInputData(this.image);
     this.texture.modified();
-    this.raster = { width: raster.width, height: raster.height, transform: raster.transform };
+    const g = this.raster;
+    const same =
+      g !== null &&
+      this.toRaster === toRaster &&
+      g.width === geometry.width &&
+      g.height === geometry.height &&
+      JSON.stringify(g.transform) === JSON.stringify(geometry.transform);
+    this.raster = { width: geometry.width, height: geometry.height, transform: geometry.transform };
     this.toRaster = toRaster;
-    this.rebuild();
+    if (!same) this.rebuild();
+  }
+
+  /** The texture's pixels were changed in place: upload them again. */
+  textureChanged(): void {
+    this.image.getPointData().getScalars().modified();
+    this.image.modified();
+    this.texture.modified();
   }
 
   setDrapeTarget(target: DrapeTarget | null): void {

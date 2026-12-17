@@ -185,7 +185,7 @@
     },
     "linesLayer": {
       "type": "object",
-      "required": ["kind", "visible", "color", "width", "drapeTarget"],
+      "required": ["kind", "visible", "color", "width", "drapeTarget", "elevation"],
       "additionalProperties": false,
       "properties": {
         "kind": {
@@ -206,13 +206,17 @@
         "drapeTarget": {
           "type": ["string", "null"],
           "description": "A surface layer's id, or \"__flat-top__\" for the flat plane above the data; null for the default (the flat plane)."
+        },
+        "elevation": {
+          "type": ["number", "null"],
+          "description": "When not draped on a surface, the height of the flat plane in feet (negative below datum); null for the top of the data."
         }
       }
     },
     "imageLayer": {
       "type": "object",
       "description": "A geo-registered image draped on a surface.",
-      "required": ["kind", "visible", "opacity", "drapeTarget"],
+      "required": ["kind", "visible", "opacity", "drapeTarget", "elevation"],
       "additionalProperties": false,
       "properties": {
         "kind": {
@@ -229,6 +233,10 @@
         "drapeTarget": {
           "type": ["string", "null"],
           "description": "A surface layer's id, or \"__flat-top__\" for the flat plane above the data; null for the default (the flat plane)."
+        },
+        "elevation": {
+          "type": ["number", "null"],
+          "description": "When not draped on a surface, the height of the flat plane in feet (negative below datum); null for the top of the data."
         }
       }
     }

@@ -5,6 +5,7 @@ import { LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocu
 import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
 import { coerceSetting } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
+import { FLAT_TARGET_ID } from '../scene/boundaries/drape';
 import { COLORMAPS } from '../scene/colorMap';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
@@ -54,7 +55,18 @@ function setAll(key: string, value: unknown): void {
 
 const mixed = (v: unknown): v is typeof MIXED => v === MIXED;
 const el = (e: Event) => e.target as HTMLInputElement;
-const drapeValue = (v: unknown): string => (mixed(v) ? '' : ((v as string | null) ?? props.status.drapeTargets[0]?.id ?? ''));
+/** Surfaces a layer can be draped on; not draped, it lies flat at the top of the data. */
+const surfaceTargets = computed(() => props.status.drapeTargets.filter((t) => t.id !== FLAT_TARGET_ID));
+const draped = (v: unknown): boolean => typeof v === 'string' && v !== FLAT_TARGET_ID;
+const drapeField = computed(() => fields.value.find((f) => f.key === 'drapeTarget'));
+/** Blank is the top of the data; negative is below datum, as in the grids. */
+function setElevation(text: string): void {
+  const v = text.trim() === '' ? null : Number(text);
+  if (v === null || Number.isFinite(v)) setAll('elevation', v);
+}
+function setDraped(on: boolean): void {
+  setAll('drapeTarget', on ? (surfaceTargets.value[0]?.id ?? null) : null);
+}
 
 const remoteRow = computed<RemoteRow | null>(() => {
   const s = single.value;
@@ -137,12 +149,28 @@ const dataNote = computed(() => {
           <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
         </select>
       </label>
-      <label v-else-if="f.key === 'drapeTarget' && status.drapeTargets.length" class="row">
-        <span>{{ LABELS.drapeTarget }}</span>
-        <select :value="drapeValue(f.value)" @change="setAll('drapeTarget', ($event.target as HTMLSelectElement).value)">
-          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
-          <option v-for="t in status.drapeTargets" :key="t.id" :value="t.id">{{ t.label }}</option>
-        </select>
+      <template v-else-if="f.key === 'drapeTarget' && surfaceTargets.length">
+        <label class="row">
+          <input type="checkbox" :checked="draped(f.value)" :indeterminate="mixed(f.value)" @change="setDraped(el($event).checked)" />
+          <span>Drape on a surface</span>
+        </label>
+        <label v-if="mixed(f.value) || draped(f.value)" class="row">
+          <span>{{ LABELS.drapeTarget }}</span>
+          <select :value="mixed(f.value) ? '' : f.value" @change="setAll('drapeTarget', ($event.target as HTMLSelectElement).value)">
+            <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+            <option v-for="t in surfaceTargets" :key="t.id" :value="t.id">{{ t.label }}</option>
+          </select>
+        </label>
+      </template>
+      <label v-else-if="f.key === 'elevation' && !draped(drapeField?.value)" class="row">
+        <span>Elevation, ft</span>
+        <input
+          type="number"
+          step="any"
+          :value="mixed(f.value) || f.value === null ? '' : f.value"
+          :placeholder="mixed(f.value) ? '(mixed)' : 'top of data'"
+          @change="setElevation(el($event).value)"
+        />
       </label>
     </template>
 

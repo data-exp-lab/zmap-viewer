@@ -92,28 +92,51 @@ images in other CRSs.
 
 ### Image pyramids
 
-Large imagery (and large height fields) cannot be loaded whole. The plan for them is a tiled
-source: a pyramid of levels, each cut into tiles, loaded for the current view only.
+Large imagery cannot be loaded whole: it is read as a pyramid of levels, each cut into tiles, and
+only the tiles the view needs are fetched. The aims are bounded memory and texture sizes, not
+only less network traffic.
 
-- Format: Cloud-Optimized GeoTIFFs (internal tiles and overviews, read by HTTP range request
-  with `geotiff`, already a dependency), or a tile service (XYZ/WMTS). An enormous dataset is
-  converted once (e.g. `gdal_translate -of COG`) and served as static files.
-- `LayerData` gains a variant holding a tile source (levels, tile size, CRS, `tile(level, x, y,
-  signal)`), not arrays.
-- Loading follows the view, as the remote point sources do: `viewFootprint` gives the ground in
-  view; the level comes from the pixels per ground unit there; tiles outside the view or past a
-  budget are not fetched; an LRU cache keeps recent ones. `RemoteLayerController` already plans,
-  budgets, debounces and cancels by view, so a tiled source can reuse it.
-- Drawing: one draped mesh piece per tile, with its texture; coarser tiles show until finer ones
-  arrive.
-- Steps: tile one image at one level (one `ImageLayer`-like actor per tile, each a piece of the
-  draped mesh); then levels chosen by view; then a synthetic COG with overviews served with range
-  requests (the dev server's dataset middleware would need to answer `Range`).
-- Preparing data: many images, possibly in different CRSs, become one pyramid ahead of time with
-  open tools: a GDAL VRT (`gdalbuildvrt`) mosaics them without copying, `gdalwarp` reprojects
-  where inputs differ, and `gdal_translate -of COG` writes tiles and overviews (PMTiles or MBTiles
-  are single-file alternatives). Tiles can stay in their own CRS, since draping places them by
-  taking mesh nodes into it. This belongs in the desktop app or Python, not the browser.
+- Source (`src/geo/tiles.ts`): a `TileSource` gives the levels (size, tile size, placement), the
+  CRS and bands, and `tile(level, x, y, signal)`. It is all the rest needs, so any pyramid format
+  can feed it. `openGeoTiff` (`src/geo/geotiff.ts`) reads a Cloud-Optimized GeoTIFF this way by
+  HTTP range requests: opening reads the headers, each tile one range. A GeoTIFF in strips is read
+  whole as before. Tiled sources must have 8-bit samples for now.
+- Range requests: the dev server's dataset middleware and dropped folders (`droppedFetch`, via
+  `blobResponse` in `src/data/range.ts`) answer `Range` with 206.
+- Plan (`src/scene/tilePlan.ts`): from the view footprint on a plane at the drape height, the
+  coarsest level at least as sharp as the screen at the view's center, and the tiles of it in
+  view, nearest the center first. A level that would need more than 64 tiles or a mosaic over
+  2048 pixels a side (`MOSAIC_MAX_SIZE`, 16 MB) gives way to the next coarser one.
+- Mosaic (`src/scene/tileMosaic.ts`): the plan's tiles go into one texture on one draped mesh, so
+  tiles meet without seams and translucency does not double where they overlap. A slot shows the
+  finest coarser level loaded until its own tile arrives; the coarsest level is always loaded
+  when it is a few tiles. A plan inside the current mosaic keeps it, so small moves allocate
+  nothing.
+- Loader (`src/scene/tileLoader.ts`): six requests at a time in the plan's order, requests the
+  view stops wanting aborted, and an LRU cache of 64 MB of tile data.
+- Layer (`src/scene/tiledImageLayer.ts`): wraps `ImageLayer` (`setTexture`), plans on every view
+  change, and uploads arriving tiles together at most every 60 ms. The texture is resizable, so a
+  mosaic of a new size reallocates the GPU copy.
+- Synthetic data: `images/synthetic_map_tiled.tif` is a COG at 0.0001° (256-pixel tiles, deflate,
+  overviews down to one tile).
+
+Pregenerated caches on disk: a COG written ahead of time is one, and loads now from a dataset or a
+dropped folder. Other formats (PMTiles, MBTiles, a directory of `z/x/y` tiles) need only a reader
+that returns a `TileSource`. Preparing data: many images, possibly in different CRSs, become one
+pyramid ahead of time with open tools: a GDAL VRT (`gdalbuildvrt`) mosaics them without copying,
+`gdalwarp` reprojects where inputs differ, and `gdal_translate -of COG` writes tiles and
+overviews. Tiles can stay in their own CRS, since draping places them by taking mesh nodes into
+it. This belongs in the desktop app or Python, not the browser.
+
+Not yet: tiled height fields (DEMs), samples other than 8-bit in tiled images, mipmaps, and other
+cache formats.
+
+### Draping or flat
+
+Image and line layers are draped on a surface or lie flat. Flat, they sit on a plane at
+`elevation` feet (negative below datum, as the grids are), or at the top of the data when it is
+null, so a map of a subsurface horizon can sit at its depth. Draped, `drapeTarget` names the
+surface. Remote point layers (a DEM, say) are not drape targets yet.
 
 ## Selection
 

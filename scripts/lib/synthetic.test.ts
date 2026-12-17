@@ -8,7 +8,7 @@ import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
 import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
 import { SYNTHETIC_CEILING_FT, SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
 
-const OPTS = { nx: 48, ny: 36, spacing: 45000 };
+const OPTS = { nx: 48, ny: 36, spacing: 45000, maxImageSize: 300 };
 
 let root: string;
 let src: string;

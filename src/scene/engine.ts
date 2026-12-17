@@ -10,7 +10,7 @@ import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Datas
 import { gridStats } from '../data/grid';
 import type { LayerData, LayerInfo } from '../data/layerData';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
-import { readGeoTiff } from '../geo/geotiff';
+import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs } from '../geo/raster';
 import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
@@ -29,13 +29,14 @@ import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
 import type { RemoteSource } from '../remote/types';
-import { flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget, type Line2 } from './boundaries/drape';
+import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget, type Line2 } from './boundaries/drape';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } from './colorMap';
 import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { ImageLayer } from './imageLayer';
+import { TiledImageLayer } from './tiledImageLayer';
 import { LineLayer } from './lineLayer';
 import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
@@ -110,7 +111,7 @@ const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
 interface LayerEntry {
   info: LayerInfo;
   /** Null until a surface or lines layer has data (a surface is built from its grid). */
-  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | null;
+  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | TiledImageLayer | null;
   /** A surface's grid and statistics. */
   surface?: Surface;
   /** Lines in scene x/y. */
@@ -166,6 +167,8 @@ export class SceneEngine {
   /** Top of the shown point layers without stray spikes, for the flat drape plane. */
   private pointsTop: number | null = null;
   private flatTarget: DrapeTarget | null = null;
+  /** Flat planes at layers' elevations, by elevation. */
+  private readonly flatTargets = new Map<number, DrapeTarget>();
   private bundledLines: Promise<BoundaryData> | null = null;
   /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
   private crsSettled = false;
@@ -179,7 +182,7 @@ export class SceneEngine {
     this.container = container;
     this.store = opts.store;
     this.baseUrl = opts.baseUrl ?? DATA_BASE_URL;
-    this.fetchFn = opts.fetch ?? ((url) => fetch(url));
+    this.fetchFn = opts.fetch ?? ((url, init) => fetch(url, init));
     this.initialView = opts.initialView;
     this.sources = opts.sources ?? remoteSources;
 
@@ -508,6 +511,17 @@ export class SceneEngine {
       }
       case 'image': {
         if (!this.transform) throw new Error('images need the coordinate system');
+        if ('tiles' in data) {
+          // A new tile source starts a new view: its cache and plan belong to the old one.
+          const view = new TiledImageLayer(entry.info.id, this.sceneOrigin, data.tiles, sceneToRasterCrs(data.tiles.crs, this.transform), {
+            onChange: () => this.render(),
+            onError: (message) => console.warn(`${entry.info.id}: ${message}`),
+          });
+          view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
+          this.attachView(entry, view);
+          view.setView(this.tileView(entry.info.id));
+          break;
+        }
         const toRaster = sceneToRasterCrs(data.raster.crs, this.transform);
         let view = entry.view;
         const fresh = !(view instanceof ImageLayer);
@@ -571,9 +585,11 @@ export class SceneEngine {
       const entry = this.register({ id: im.id, label: im.label, kind: 'image', origin: 'dataset' });
       const url = `${this.baseUrl}${encodePath(im.file)}`;
       entry.load = async () => {
-        const res = await this.fetchFn(url);
-        if (!res.ok) throw new Error(`${im.file}: HTTP ${res.status}`);
-        return { kind: 'image', raster: await readGeoTiff(await res.arrayBuffer()) };
+        // Range requests: a tiled image reads only its headers here, and tiles as views need them.
+        const opened = await openGeoTiff(url, this.fetchFn).catch((err: unknown) => {
+          throw new Error(`${im.file}: ${err instanceof Error ? err.message : String(err)}`);
+        });
+        return opened.kind === 'tiled' ? { kind: 'image', tiles: opened.tiles } : { kind: 'image', raster: opened.raster };
       };
     }
     const surfaces = dataset.surfaces;
@@ -589,6 +605,7 @@ export class SceneEngine {
     const b = this.sceneBounds(1);
     this.sceneOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
     this.flatTarget = flatDrapeTarget(surfaces, null);
+    this.flatTargets.clear();
 
     this.update({
       phase: 'ready',
@@ -734,14 +751,15 @@ export class SceneEngine {
         if (!(view instanceof LineLayer)) return;
         if (has('color') || has('width')) view.setStyle({ color: s.color, width: s.width });
         if (has('visible')) view.setVisible(s.visible);
-        if (has('drapeTarget')) view.setDrapeTarget(this.drapeTargetFor(s));
+        if (has('drapeTarget') || has('elevation')) view.setDrapeTarget(this.drapeTargetFor(s));
         return;
       case 'image':
         if (has('visible') && s.visible) void this.ensureData(entry);
-        if (!(view instanceof ImageLayer)) return;
+        if (!(view instanceof ImageLayer || view instanceof TiledImageLayer)) return;
         if (has('visible')) view.setVisible(s.visible);
+        if ((has('visible') || has('drapeTarget') || has('elevation')) && view instanceof TiledImageLayer) view.setView(this.tileView(entry.info.id));
         if (has('opacity')) view.setOpacity(s.opacity);
-        if (has('drapeTarget')) view.setDrapeTarget(this.drapeTargetFor(s));
+        if (has('drapeTarget') || has('elevation')) view.setDrapeTarget(this.drapeTargetFor(s));
         return;
     }
   }
@@ -812,12 +830,28 @@ export class SceneEngine {
   private drapeTargetFor(s: LayerSettings | undefined): DrapeTarget | null {
     const targets = this.drapeTargets();
     const id = s?.kind === 'lines' || s?.kind === 'image' ? s.drapeTarget : null;
-    return (id === null ? targets[0] : targets.find((t) => t.id === id)) ?? targets[0] ?? null;
+    const surface = id === null || id === FLAT_TARGET_ID ? undefined : targets.find((t) => t.id === id);
+    if (surface) return surface;
+    const elevation = s?.kind === 'lines' || s?.kind === 'image' ? s.elevation : null;
+    return elevation === null ? (this.flatTarget ?? targets[0] ?? null) : this.flatAt(elevation);
+  }
+
+  /** The flat plane at `elevation` feet; the same object for the same height, so layers keep their meshes. */
+  private flatAt(elevation: number): DrapeTarget | null {
+    const flat = this.flatTarget;
+    if (!flat) return null;
+    let target = this.flatTargets.get(elevation);
+    if (!target) {
+      target = { ...flat, label: `Flat, ${elevation} ft`, grid: { ...flat.grid, values: new Float32Array(4).fill(elevation) } };
+      this.flatTargets.set(elevation, target);
+    }
+    return target;
   }
 
   /** Surfaces were added, replaced or removed: the flat plane, the target list and the lines follow. */
   private surfacesChanged(): void {
     this.flatTarget = flatDrapeTarget(this.datasetSurfaces(), this.pointsTop);
+    this.flatTargets.clear();
     this.publishDrapeTargets();
     this.redrape();
   }
@@ -826,7 +860,7 @@ export class SceneEngine {
   private redrape(): void {
     const doc = this.store.doc;
     for (const entry of this.entries.values()) {
-      if (entry.view instanceof LineLayer || entry.view instanceof ImageLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
+      if (entry.view instanceof LineLayer || entry.view instanceof ImageLayer || entry.view instanceof TiledImageLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
     }
   }
 
@@ -978,6 +1012,20 @@ export class SceneEngine {
   private viewChanged(): void {
     for (const entry of this.entries.values()) entry.remote?.controller.viewChanged();
     this.updateOutlines();
+    for (const entry of this.entries.values()) {
+      if (entry.view instanceof TiledImageLayer) entry.view.setView(this.tileView(entry.info.id));
+    }
+  }
+
+  /**
+   * What a tiled image plans its tiles from: the view on a plane at the height of the surface it is
+   * draped on (its median), so a close view of a deep surface still finds ground.
+   */
+  private tileView(id: string): { footprint: Footprint; linearUnitMeters: number } | null {
+    if (!this.transform) return null;
+    const target = this.drapeTargetFor(this.store.doc.layers[id]);
+    const footprint = this.viewFootprint(undefined, target ? medianHeight(target.grid.values) : undefined);
+    return footprint && { footprint, linearUnitMeters: this.transform.linearUnitMeters };
   }
 
   /** Recomputes the shown fetch-area outlines from the current view; needs no data or requests. */
@@ -1029,4 +1077,14 @@ export class SceneEngine {
     if (!prev && !patch.state) return;
     this.update({ remote: { ...this.current.remote, [id]: { ...(prev ?? { legend: null }), ...patch } as RemoteRuntime } });
   }
+}
+
+/** Median of the finite values, sampled to at most about 4096 of them. */
+function medianHeight(values: ArrayLike<number>): number | undefined {
+  const step = Math.max(1, Math.floor(values.length / 4096));
+  const sample: number[] = [];
+  for (let k = 0; k < values.length; k += step) if (Number.isFinite(values[k])) sample.push(values[k]);
+  if (sample.length === 0) return undefined;
+  sample.sort((a, b) => a - b);
+  return sample[sample.length >> 1];
 }

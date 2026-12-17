@@ -23,6 +23,7 @@ describe('sharedFields', () => {
     expect(sharedFields([lines, image])).toEqual([
       { key: 'visible', value: true },
       { key: 'drapeTarget', value: null },
+      { key: 'elevation', value: null },
     ]);
     const surfaces = [defaultLayerSettings('surface'), defaultLayerSettings('surface', { opacity: 0.2 })];
     expect(sharedFields(surfaces)).toEqual([
