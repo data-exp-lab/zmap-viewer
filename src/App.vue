@@ -15,8 +15,10 @@ import {
 import { resolveDatasetLayout } from './data/resolveDataset';
 
 /** A follower link opens the follower view, which loads no dataset. */
-const joinKey = parseJoinHash(location.hash);
-const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
+/** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
+const SHARING = import.meta.env.VITE_SHARING === '1';
+const joinKey = SHARING ? parseJoinHash(location.hash) : null;
+const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/FollowerView.vue')) : null;
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
@@ -88,7 +90,7 @@ function onPick(e: Event): void {
 </script>
 
 <template>
-  <FollowerView v-if="joinKey" :room-key="joinKey" />
+  <component :is="FollowerView" v-if="FollowerView && joinKey" :room-key="joinKey" />
   <main
     v-else
     class="app"
