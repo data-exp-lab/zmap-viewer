@@ -1,4 +1,4 @@
-import type { LineSettings, RemoteSettings, ViewerDocument } from './document';
+import type { ViewerDocument } from './document';
 
 /** What differs between two documents, by the part of the scene each value drives. */
 export interface DocumentDiff {
@@ -6,14 +6,13 @@ export interface DocumentDiff {
   colorMode: boolean;
   colormap: boolean;
   surfacesShareScale: boolean;
-  /** Ids whose visibility or opacity differ, including ids only in one document. */
-  surfaces: string[];
-  lines: ('state' | 'county')[];
-  /** Which of each line kind's values differ. */
-  lineFields: Partial<Record<'state' | 'county', (keyof LineSettings)[]>>;
-  drapeTarget: boolean;
+  /**
+   * By layer id: the settings that differ. A layer in only one of the documents lists all its
+   * keys, `kind` included.
+   */
+  layers: Record<string, string[]>;
   /** By remote id: the top-level fields that differ, and the keys of `settings` that differ. */
-  remote: Record<string, { fields: (keyof RemoteSettings)[]; settings: string[] }>;
+  remote: Record<string, { fields: string[]; settings: string[] }>;
   camera: boolean;
 }
 
@@ -26,17 +25,14 @@ function changedKeys<T extends object>(a: T | undefined, b: T | undefined): stri
 }
 
 export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): DocumentDiff {
-  const lineFields: DocumentDiff['lineFields'] = {};
-  for (const kind of ['state', 'county'] as const) {
-    const fields = changedKeys(prev.boundaries[kind], next.boundaries[kind]) as (keyof LineSettings)[];
-    if (fields.length) lineFields[kind] = fields;
-  }
+  const layers: DocumentDiff['layers'] = {};
+  for (const id of changedKeys(prev.layers, next.layers)) layers[id] = changedKeys(prev.layers[id], next.layers[id]);
   const remote: DocumentDiff['remote'] = {};
   for (const id of changedKeys(prev.remote, next.remote)) {
     const a = prev.remote[id];
     const b = next.remote[id];
     remote[id] = {
-      fields: changedKeys(a, b).filter((k) => k !== 'settings') as (keyof RemoteSettings)[],
+      fields: changedKeys(a, b).filter((k) => k !== 'settings'),
       settings: changedKeys(a?.settings, b?.settings),
     };
   }
@@ -45,10 +41,7 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
     colorMode: prev.scene.colorMode !== next.scene.colorMode,
     colormap: prev.scene.colormap !== next.scene.colormap,
     surfacesShareScale: prev.scene.surfacesShareScale !== next.scene.surfacesShareScale,
-    surfaces: changedKeys(prev.surfaces, next.surfaces),
-    lines: Object.keys(lineFields) as ('state' | 'county')[],
-    lineFields,
-    drapeTarget: prev.boundaries.drapeTarget !== next.boundaries.drapeTarget,
+    layers,
     remote,
     camera: !same(prev.camera, next.camera),
   };
@@ -56,22 +49,16 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
 
 /** A diff that marks everything in `doc`, for applying a document from scratch. */
 export function everything(doc: ViewerDocument): DocumentDiff {
+  const layers: DocumentDiff['layers'] = {};
+  for (const [id, l] of Object.entries(doc.layers)) layers[id] = Object.keys(l);
   const remote: DocumentDiff['remote'] = {};
-  for (const [id, r] of Object.entries(doc.remote)) {
-    remote[id] = {
-      fields: ['visible', 'outline', 'pointSize', 'opacity', 'colormap'],
-      settings: Object.keys(r.settings),
-    };
-  }
+  for (const [id, r] of Object.entries(doc.remote)) remote[id] = { fields: ['outline'], settings: Object.keys(r.settings) };
   return {
     verticalExaggeration: true,
     colorMode: true,
     colormap: true,
     surfacesShareScale: true,
-    surfaces: Object.keys(doc.surfaces),
-    lines: ['state', 'county'],
-    lineFields: { state: ['visible', 'color', 'width'], county: ['visible', 'color', 'width'] },
-    drapeTarget: true,
+    layers,
     remote,
     camera: true,
   };

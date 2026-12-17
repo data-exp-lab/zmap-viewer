@@ -95,7 +95,8 @@ const actions: PanelActions = {
 
 function publishInfo(s: EngineStatus): void {
   if (!shareHost || s.phase !== 'ready' || !s.extent) return;
-  shareHost.setInfo({ surfaces: s.surfaces, legend: s.legend.range, extent: s.extent });
+  const surfaces = s.layers.filter((l) => l.kind === 'surface').map(({ id, label, color }) => ({ id, label, color: color ?? '#9a9a9a' }));
+  shareHost.setInfo({ surfaces, legend: s.legend.range, extent: s.extent });
 }
 
 async function startSharing(): Promise<void> {

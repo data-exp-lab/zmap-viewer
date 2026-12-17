@@ -3,6 +3,32 @@
 This note covers what is in place for adding geo-registered rasters (GeoTIFFs as height fields or as
 images), GeoJSON, selection, and analysis, and how each is meant to be finished. Nothing here is visible yet.
 
+## Layers
+
+Every layer goes through one model, whatever its data's origin:
+
+- **Kind** decides how it is drawn and what its document entry holds: `surface` (visible,
+  opacity), `points` (visible, point size, opacity, colormap) or `lines` (visible, color, width,
+  drape target). The document (version 2) has one `layers` map, by id; `remote` keeps only the
+  remote sources' fetch settings (outline, and the source's own settings). Version 1 documents,
+  views and links are upgraded when read (`upgradeDocument`): the state and county lines become
+  the layers `census-state` and `census-county`.
+- **Origin** (`src/data/layerData.ts`) only says where the data came from: `dataset`, `remote`,
+  `bundled` (the Census lines) or `put`. It is not in the document, so a saved view applies to
+  whatever layers a viewer has.
+- **Data** (`LayerData`) is per kind: a `RegularGrid`, a point cloud, or polylines in lon/lat or
+  scene x/y. `SceneEngine.setLayerData` is the one way data reaches a layer; remote sources
+  (which now declare their `kind` and return `LayerData`) and `SceneEngine.putLayer` both use it.
+- **Run-time layers**: `putLayer(info, data)` adds a layer (or replaces the data of one added this
+  way) with a document entry of its kind's defaults; `removeLayer(id)` takes it away. This is the
+  entry point for Python (#49's `put_grid`), files (GeoJSON lines, GeoTIFF surfaces) and analysis
+  results. Ids of the dataset, remote sources and bundled lines cannot be overwritten.
+- The domain (the camera frame and the default view) stays the dataset's surfaces, so a layer
+  added later cannot shift saved cameras.
+
+To add a kind (an `image` layer, say): its settings in `document.ts` and the schema, a variant of
+`LayerData`, a view class, and a case in `SceneEngine.setLayerData` and `applyLayer`.
+
 ## What is in place
 
 | Piece | Where | Status |
@@ -47,13 +73,30 @@ are now.
   transform knows is placed correctly without being warped first. Nodes outside the image are
   transparent.
 - Layout: a separate `images` list (id, label, file, format), since images are not surfaces.
-- Document: an `images` map like `surfaces` (visible, opacity, drape target), and a schema version
-  bump to 2 with `documentFor` filling defaults, as it does for surfaces now.
+- Layer model: a new `image` kind (visible, opacity, drape target), added as described under
+  Layers.
+
+### Image pyramids
+
+Large imagery (and large height fields) cannot be loaded whole. The plan for them is a tiled
+source: a pyramid of levels, each cut into tiles, loaded for the current view only.
+
+- Format: Cloud-Optimized GeoTIFFs (internal tiles and overviews, read by HTTP range request
+  with `geotiff`, already a dependency), or a tile service (XYZ/WMTS). An enormous dataset is
+  converted once (e.g. `gdal_translate -of COG`) and served as static files.
+- `LayerData` gains a variant holding a tile source (levels, tile size, CRS, `tile(level, x, y,
+  signal)`), not arrays.
+- Loading follows the view, as the remote point sources do: `viewFootprint` gives the ground in
+  view; the level comes from the pixels per ground unit there; tiles outside the view or past a
+  budget are not fetched; an LRU cache keeps recent ones. `RemoteLayerController` already plans,
+  budgets, debounces and cancels by view, so a tiled source can reuse it.
+- Drawing: one draped mesh piece per tile, with its texture; coarser tiles show until finer ones
+  arrive.
 
 ## Selection
 
 - The current selection is something a person sets, so it goes in the viewer document (as
-  `selection: Selection | null`, in the same schema bump) and is checked by `validateSelection`.
+  `selection: Selection | null`, in a schema bump) and is checked by `validateSelection`.
   Followers then see it too.
 - Making one: a click on the scene calls `SceneEngine.pick` (surfaces and remote points alike) for a point. A box or polygon is drawn
   over the scene and its vertices picked, or projected onto the flat plane at the top of the data
@@ -68,10 +111,11 @@ GeoJSON is WGS84 lon/lat, so the scene transform is its only CRS step.
   ignored) and rejects anything malformed, out of range, nested too deep, or over the vertex cap.
   `projectLines` then `drapeLines` put its lines on a surface or the flat plane, exactly as the
   state and county lines are, so they follow the surface as drawn. `selectionFromGeoJson` turns a
-  polygon (outer ring) or a point into a `Selection`. To expose it: a file picker, and a document
-  entry for each imported set's settings (visible, colour, width, drape target). The file's
-  contents are data and stay out of the document, so a saved view remembers the settings but not
-  the shapes. Add the input to `data-sources.yaml` then.
+  polygon (outer ring) or a point into a `Selection`. To expose it: a file picker that calls
+  `putLayer(info, { kind: 'lines', lines: shapes.lines, coordinates: 'lonlat' })`; the layer then
+  gets its document entry and a row under Lines like the boundary lines. The file's contents are
+  data and stay out of the document, so a saved view remembers the settings but not the shapes.
+  Add the input to `data-sources.yaml` then.
 - Export: draped lines (`drapedPolylines` → `linesFeature`), contours (`contourGrid` →
   `contoursToGeoJson`, one feature per level with `elevation_ft` and `elevation_m`) and selections
   (`selectionToGeoJson`; a box's edges are sampled, since they curve in lon/lat). A third
