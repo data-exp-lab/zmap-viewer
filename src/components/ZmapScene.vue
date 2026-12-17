@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
@@ -8,8 +8,11 @@ import { remoteSources } from '../remote/sources';
 import { SceneEngine, type EngineStatus } from '../scene/engine';
 import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
-import ShareControls from './ShareControls.vue';
 import ViewerPanel, { type PanelActions } from './ViewerPanel.vue';
+
+/** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
+const SHARING = import.meta.env.VITE_SHARING === '1';
+const ShareControls = SHARING ? defineAsyncComponent(() => import('./ShareControls.vue')) : null;
 
 const props = defineProps<{ source?: DataSource; initialView?: ViewerDocument }>();
 const emit = defineEmits<{ browse: [] }>();
@@ -100,7 +103,7 @@ function publishInfo(s: EngineStatus): void {
 }
 
 async function startSharing(): Promise<void> {
-  if (shareHost || !engine) return;
+  if (!SHARING || shareHost || !engine) return;
   const generation = ++shareGeneration;
   // Loaded on demand, so a viewer that never shares never contacts the signalling relays.
   const { trysteroTransport } = await import('../sync/trysteroTransport');
@@ -171,8 +174,9 @@ onBeforeUnmount(() => {
       :view-message="viewMessage"
       :actions="actions"
     />
-    <ShareControls
-      v-if="phase === 'ready'"
+    <component
+      :is="ShareControls"
+      v-if="ShareControls && phase === 'ready'"
       :link="shareLink"
       :peers="sharePeers"
       :active="shareActive"
