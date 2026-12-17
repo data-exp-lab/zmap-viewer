@@ -148,7 +148,7 @@ const compassWord = (h: number) => COMPASS[Math.round(h / 45) % 8];
       </template>
       <template v-else>
         <button type="button" @click="connectDevice">Connect…</button>
-        <p class="hint">Push to fly, twist to turn, tilt to look up or down. Left button faces north; right button resets.</p>
+        <p class="hint">Push to fly, twist to turn, tilt to look up or down; hold Shift to fly faster. Left button faces north; right button resets.</p>
       </template>
       <p v-if="deviceError" class="error">{{ deviceError }}</p>
     </div>
@@ -166,7 +166,7 @@ const compassWord = (h: number) => COMPASS[Math.round(h / 45) % 8];
         <dt>Double-click</dt>
         <dd>Fly toward a point</dd>
         <dt>W A S D, Q E</dt>
-        <dd>Fly; Shift for faster</dd>
+        <dd>Fly; hold Shift for faster</dd>
         <dt>Arrows</dt>
         <dd>Turn and tilt</dd>
         <dt>Two fingers</dt>

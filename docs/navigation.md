@@ -24,7 +24,7 @@ Read with WebHID (`src/scene/spacemouse.ts`), which Chrome, Edge and the desktop
 have; Firefox and Safari do not. Push or pull the cap to fly level, slide it sideways to move
 sideways, lift or press it to rise or sink, twist it to turn, and tilt it forward or back to look
 down or up. Roll is ignored. Speed follows the eye's distance from the data plus a twentieth of its
-width (`pace`), so flying slows as the data comes near but not to a crawl. The left button faces north and the right button resets the camera. "3D mouse" at the top
+width (`pace`), so flying slows as the data comes near but not to a crawl. Holding Shift flies four times faster (`BOOST`), with the keys or the device; turns keep their pace. The left button faces north and the right button resets the camera. "3D mouse" at the top
 right connects it (once; it reconnects after that), sets the speed, and reverses any direction
 that feels wrong. Its raw values are shown there.
 

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CameraState } from '../model/camera';
 import { aimed, orientation, range } from '../model/navigation';
 import type { Vec3 } from './layers';
-import { dragModeFor, keyRates, NavigationController, NO_RATES, type NavigationHost } from './navigator';
+import { BOOST, dragModeFor, keyRates, NavigationController, NO_RATES, type NavigationHost } from './navigator';
 
 /**
  * A fake viewport: 100 x 100 CSS pixels, orthographic-ish rays straight down the view direction
@@ -139,6 +139,11 @@ describe('NavigationController', () => {
     nav.tick(0.5);
     expect(camera().position[1]).toBeCloseTo(-90, 4);
     expect(orientation(camera()).heading).toBeCloseTo(3, 4);
+    // Shift speeds moves from every source, but not turns.
+    nav.boosted = true;
+    nav.tick(0.1);
+    expect(camera().position[1]).toBeCloseTo(-90 + 10 * BOOST * Math.cos((3 * Math.PI) / 180), 4);
+    expect(orientation(camera()).heading).toBeCloseTo(6, 4);
     nav.setRates('keys', NO_RATES);
     nav.setRates('device', NO_RATES);
     nav.tick(0.016);
@@ -158,9 +163,8 @@ describe('input mapping', () => {
     expect(dragModeFor({ ...e, button: 3 })).toBeNull();
   });
 
-  it('adds up held keys; Shift speeds moves but not turns', () => {
-    expect(keyRates(new Set(['KeyW', 'KeyD', 'ArrowLeft']), false)).toMatchObject({ forward: 1, right: 1, turn: -1 });
-    expect(keyRates(new Set(['KeyW', 'KeyS']), false).forward).toBe(0);
-    expect(keyRates(new Set(['KeyW', 'ArrowRight']), true)).toMatchObject({ forward: 3, turn: 1 });
+  it('adds up held keys', () => {
+    expect(keyRates(new Set(['KeyW', 'KeyD', 'ArrowLeft']))).toMatchObject({ forward: 1, right: 1, turn: -1 });
+    expect(keyRates(new Set(['KeyW', 'KeyS'])).forward).toBe(0);
   });
 });

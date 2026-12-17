@@ -7,7 +7,7 @@
  * cursor; middle- or Shift-drag to look around from where the camera is; wheel to zoom toward the
  * cursor; double-click to fly toward a point. Touch: one finger moves the ground; two pinch to
  * zoom, twist to turn and move up or down together to tilt. Keys: W A S D to move, Q E down and
- * up, arrows to turn and tilt, + and - to zoom; Shift goes faster.
+ * up, arrows to turn and tilt, + and - to zoom. Holding Shift speeds up moves from keys and devices.
  */
 import type { CameraState } from '../model/camera';
 import { dragGround, fly, look, orbit, range, rayAtHeight, zoomToward, type Ray } from '../model/navigation';
@@ -48,6 +48,9 @@ export interface Rates {
 }
 
 export const NO_RATES: Rates = { forward: 0, right: 0, up: 0, turn: 0, tilt: 0, zoom: 0 };
+
+/** How much faster continuous moves (not turns) go while Shift is held. */
+export const BOOST = 4;
 
 export interface NavigationOptions {
   /** Degrees of orbit per pixel dragged. */
@@ -217,6 +220,9 @@ export class NavigationController {
     this.requestTicks?.();
   }
 
+  /** Continuous moves (not turns) go `BOOST` times faster while set; `attachNavigation` follows Shift. */
+  boosted = false;
+
   /** Set by whatever runs `tick` (see `attachNavigation`), to be told when to start. */
   requestTicks: (() => void) | null = null;
 
@@ -241,12 +247,12 @@ export class NavigationController {
       this.host.begin();
     }
     const step = Math.min(dt, 0.1);
-    const speed = this.host.speedScale() * step;
+    const speed = this.host.speedScale() * step * (this.boosted ? BOOST : 1);
     const deg = this.opts.turnRate * step;
     let c = this.host.camera();
     c = fly(c, r.forward * speed, r.right * speed, r.up * speed);
     c = look(c, r.turn * deg, r.tilt * deg);
-    if (r.zoom) c = zoomToward(c, c.focalPoint, Math.exp(-r.zoom * step * 1.5), range(c) * 1e-3);
+    if (r.zoom) c = zoomToward(c, c.focalPoint, Math.exp(-r.zoom * step * 1.5 * (this.boosted ? BOOST : 1)), range(c) * 1e-3);
     this.host.setCamera(c);
   }
 
@@ -283,12 +289,12 @@ const KEY_RATES: Record<string, [keyof Rates, number]> = {
   NumpadSubtract: ['zoom', -1],
 };
 
-/** Rates from the keys held; Shift triples the pace of moves (not of turns). */
-export function keyRates(held: ReadonlySet<string>, fast: boolean): Rates {
+/** Rates from the keys held. */
+export function keyRates(held: ReadonlySet<string>): Rates {
   const r = { ...NO_RATES };
   for (const code of held) {
     const entry = KEY_RATES[code];
-    if (entry) r[entry[0]] += entry[1] * (fast && entry[0] !== 'turn' && entry[0] !== 'tilt' ? 3 : 1);
+    if (entry) r[entry[0]] += entry[1];
   }
   return r;
 }
@@ -304,7 +310,6 @@ export function isNavigationKey(code: string): boolean {
 export function attachNavigation(element: HTMLElement, controller: NavigationController): () => void {
   const touches = new Map<number, [number, number]>();
   const held = new Set<string>();
-  let shift = false;
   let frame: number | null = null;
   let last = 0;
   if (!element.hasAttribute('tabindex')) element.tabIndex = 0;
@@ -376,19 +381,22 @@ export function attachNavigation(element: HTMLElement, controller: NavigationCon
   };
   controller.requestTicks = kick;
   const keyChange = (e: KeyboardEvent, isDown: boolean) => {
-    shift = e.shiftKey;
-    if (!isNavigationKey(e.code)) {
-      if (e.key === 'Shift') controller.setRates('keys', keyRates(held, shift));
-      return;
-    }
+    if (!isNavigationKey(e.code)) return;
     if (isDown && (e.ctrlKey || e.metaKey || e.altKey)) return;
     e.preventDefault();
     if (isDown) held.add(e.code);
     else held.delete(e.code);
-    controller.setRates('keys', keyRates(held, shift));
+    controller.setRates('keys', keyRates(held));
+  };
+  // Shift is followed on the whole window, so it boosts a SpaceMouse whatever has focus.
+  const shiftChange = (e: KeyboardEvent) => {
+    controller.boosted = e.shiftKey;
   };
   const keydown = (e: KeyboardEvent) => keyChange(e, true);
   const keyup = (e: KeyboardEvent) => keyChange(e, false);
+  const windowBlur = () => {
+    controller.boosted = false;
+  };
   const blur = () => {
     held.clear();
     controller.setRates('keys', NO_RATES);
@@ -405,6 +413,9 @@ export function attachNavigation(element: HTMLElement, controller: NavigationCon
   element.addEventListener('keyup', keyup);
   element.addEventListener('blur', blur);
   element.addEventListener('contextmenu', noMenu);
+  window.addEventListener('keydown', shiftChange);
+  window.addEventListener('keyup', shiftChange);
+  window.addEventListener('blur', windowBlur);
   element.style.touchAction = 'none';
 
   const unbind = () => {
@@ -418,6 +429,10 @@ export function attachNavigation(element: HTMLElement, controller: NavigationCon
     element.removeEventListener('keyup', keyup);
     element.removeEventListener('blur', blur);
     element.removeEventListener('contextmenu', noMenu);
+    window.removeEventListener('keydown', shiftChange);
+    window.removeEventListener('keyup', shiftChange);
+    window.removeEventListener('blur', windowBlur);
+    controller.boosted = false;
     if (frame !== null) cancelAnimationFrame(frame);
     frame = null;
     controller.requestTicks = null;
