@@ -1,3 +1,4 @@
+import vtkLookupTable from '@kitware/vtk.js/Common/Core/LookupTable';
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
 
@@ -44,8 +45,8 @@ export function formatFeet(z: number): string {
   return `${Math.round(z).toLocaleString()} ft`;
 }
 
-/** CSS gradient for a vertical legend bar, `zmin` at the bottom. */
-export function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: number): string {
+/** CSS gradient for a legend bar, `zmin` at the bottom (or left). */
+export function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: number, direction: 'to top' | 'to right' = 'to top'): string {
   const rgb = [0, 0, 0];
   const stops: string[] = [];
   for (let k = 0; k < LEGEND_STOPS; k++) {
@@ -54,5 +55,40 @@ export function cssGradient(lut: vtkColorTransferFunction, zmin: number, zmax: n
     const [r, g, b] = rgb.map((c) => Math.round(c * 255));
     stops.push(`rgb(${r}, ${g}, ${b}) ${(t * 100).toFixed(1)}%`);
   }
-  return `linear-gradient(to top, ${stops.join(', ')})`;
+  return `linear-gradient(${direction}, ${stops.join(', ')})`;
+}
+
+const IMAGE_LUT_COLORS = 1024;
+const imageTables = new Map<ColormapName, number[][]>();
+
+/** A preset as {@link IMAGE_LUT_COLORS} RGBA colors, 0–255: enough that a smooth field shows no steps. */
+function imageTable(name: ColormapName): number[][] {
+  let table = imageTables.get(name);
+  if (!table) {
+    const ctf = buildElevationLut(0, 1, name);
+    const rgb = [0, 0, 0];
+    table = Array.from({ length: IMAGE_LUT_COLORS }, (_, k) => {
+      ctf.getColor(k / (IMAGE_LUT_COLORS - 1), rgb);
+      return [...rgb.map((c) => Math.round(c * 255)), 255];
+    });
+    imageTables.set(name, table);
+  }
+  return table;
+}
+
+/**
+ * Colors an image's values (single-band images drawn as meshes): the preset over `range`, values
+ * past it clamped to its ends, and NaN (nodata, or tiles not loaded yet) transparent.
+ */
+export function buildImageLut(name: ColormapName, range: [number, number]): vtkLookupTable {
+  const lut = vtkLookupTable.newInstance();
+  lut.setNanColor([0, 0, 0, 0]);
+  applyImageLut(lut, name, range);
+  return lut;
+}
+
+export function applyImageLut(lut: vtkLookupTable, name: ColormapName, [lo, hi]: [number, number]): void {
+  lut.setTable(imageTable(name));
+  // A flat image still needs a range that is not empty.
+  lut.setMappingRange(lo, hi > lo ? hi : lo + 1);
 }

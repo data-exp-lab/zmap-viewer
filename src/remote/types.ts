@@ -1,7 +1,8 @@
 import type { SceneTransform } from '../geo/crs';
 import type { Footprint, Point2 } from '../scene/footprint';
 import type { Vec3 } from '../scene/layers';
-import type { PointCloudData } from '../scene/pointCloud';
+import type { LayerData } from '../data/layerData';
+import type { LayerKind } from '../model/document';
 
 interface SettingBase {
   /** Property of the source's settings object. */
@@ -83,6 +84,8 @@ export interface RemotePlan {
 export interface RemoteSource<S extends object> {
   id: string;
   label: string;
+  /** The kind of layer it fills: `fetch` returns data of this kind. */
+  kind: LayerKind;
   settingsSchema: SettingField[];
   defaultSettings: S;
   attribution: string;
@@ -100,5 +103,5 @@ export interface RemoteSource<S extends object> {
     ctx: RemoteContext,
     signal: AbortSignal,
     onProgress: (p: Progress) => void,
-  ): Promise<PointCloudData>;
+  ): Promise<LayerData>;
 }

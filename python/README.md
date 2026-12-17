@@ -23,7 +23,7 @@ v = ZmapViewer(".synthetic/")          # a dataset folder, same layout rules as 
 v                                      # show it (last line of a cell)
 
 v.set("scene.verticalExaggeration", 40)
-v.set(["surfaces", "layer_1_top", "opacity"], 0.4)
+v.set(["layers", "layer_1_top", "opacity"], 0.4)
 v.document["camera"]                   # follows the browser; v.camera = {...} moves it
 v.on_change(lambda changes: print(changes))
 v.save_view("view.json"); v.open_view("view.json")
@@ -42,14 +42,19 @@ v = ZmapViewer(grids=[g], crs=wkt)
 ### Layers out of the view and back in
 
 ```python
-req = v.request_layer("layer_2_top")     # a surface -> Grid; a remote layer such as the DEM -> Points
+req = v.request_layer("layer_2_top")     # a surface -> Grid; points (the DEM) -> Points; lines -> Lines
 # next cell: the browser answers once the asking cell has finished
 g = req.result()
 
 from scipy.ndimage import uniform_filter
-v.put_grid(g.with_values(uniform_filter(g.values, 5)))                # replaces it in place, keeps its settings and the camera
-v.put_grid(g.with_values(g.values - 200, id="base", label="Base"))   # a new surface
-v.remove_surface("layer_8_top")
+v.put_grid(g.with_values(uniform_filter(g.values, 5), id="smooth", label="Smoothed"))  # a new surface
+v.put_grid(g.with_values(uniform_filter(g.values, 9), id="smooth"))   # replaces it in place, keeps its settings and the camera
+v.set(["layers", "layer_2_top", "visible"], False)                    # the dataset's own layers are hidden, not replaced
+v.remove_layer("smooth")                                              # only layers put from Python
+
+from zmap_viewer import Lines, Points
+v.put_points(Points("wells", "Wells", "", x, y, z))                   # x, y in the scene CRS, z in feet
+v.put_lines(Lines("faults", [np.array([[lon0, lat0], [lon1, lat1]])]))  # lon/lat; coordinates="scene" for x, y
 
 dem = v.request_layer("isgs-statewide-dem")   # after fetching it in the panel
 # next cell
@@ -57,7 +62,7 @@ pts = dem.result()                            # x, y in the scene CRS, z in feet
 v.put_grid(pts.to_grid("dem_on_top", like=g)) # binned (mean per node) onto a surface's nodes
 ```
 
-The kernel reads widget messages only between cells, so `result()` in the cell that asked raises; read it in the next cell, or pass `callback=`. Surfaces put from Python come back when the widget is shown again. Remote layers come back as the points the viewer last fetched: the DEM is reprojected from its own raster, so it is points, not a grid; `Points.to_grid` bins them.
+The kernel reads widget messages only between cells, so `result()` in the cell that asked raises; read it in the next cell, or pass `callback=`. Layers put from Python come back when the widget is shown again. Remote layers come back as the points the viewer last fetched: the DEM is reprojected from its own raster, so it is points, not a grid; `Points.to_grid` bins them.
 
 ### Theme
 

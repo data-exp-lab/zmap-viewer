@@ -1,6 +1,6 @@
 import { PALETTE } from '../data/palette';
 import { isCameraState, isNum, isObject, isVec3, type CameraState } from '../model/camera';
-import { DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
+import { DocumentError, upgradeDocument, validateDocument, type Change, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import type { Vec3 } from '../scene/layers';
 import type { Transport } from './transport';
@@ -328,7 +328,8 @@ export class ShareGuest {
     this.addPrimary(id);
     let doc: ViewerDocument;
     try {
-      doc = validateDocument(data.doc);
+      // A primary on an older build may still send version 1.
+      doc = validateDocument(upgradeDocument(data.doc));
     } catch (err) {
       console.warn('share: ignored an invalid document', err);
       return;

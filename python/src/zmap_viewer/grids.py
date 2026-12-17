@@ -213,3 +213,20 @@ class Points:
             values = np.where(count > 0, total / count, np.nan).reshape(ny, nx)
         kwargs.setdefault("label", f"{self.label} (gridded)")
         return Grid(id, values, xmin=xmin, ymin=ymin, dx=gdx, dy=gdy, **kwargs)
+
+
+@dataclass
+class Lines:
+    """Polylines, each an ``(n, 2)`` array of x, y with ``n >= 2``.
+
+    From :meth:`ZmapViewer.request_layer` they are in the scene's projected CRS; for
+    :meth:`ZmapViewer.put_lines` they are WGS84 longitude, latitude or the scene's CRS, as its
+    ``coordinates`` says.
+    """
+
+    id: str
+    lines: list[np.ndarray]
+    label: str = ""
+
+    def __len__(self) -> int:
+        return len(self.lines)

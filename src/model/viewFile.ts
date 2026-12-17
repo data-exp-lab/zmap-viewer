@@ -1,4 +1,4 @@
-import { DocumentError, validateDocument, type ViewerDocument } from './document';
+import { DocumentError, upgradeDocument, validateDocument, type ViewerDocument } from './document';
 
 /** Largest saved view accepted, as JSON text, from a file, a link or a peer. */
 export const MAX_VIEW_BYTES = 1_000_000;
@@ -13,7 +13,8 @@ export class ViewTooLargeError extends DocumentError {
 }
 
 export function serializeView(doc: ViewerDocument): string {
-  const text = JSON.stringify(validateDocument(doc), null, 2) + '\n';
+  // A selection is a working state, not part of a view.
+  const text = JSON.stringify(validateDocument({ ...doc, selectedLayers: [] }), null, 2) + '\n';
   if (new TextEncoder().encode(text).length > MAX_VIEW_BYTES) throw new ViewTooLargeError('This view');
   return text;
 }
@@ -26,7 +27,7 @@ export function parseView(text: string): ViewerDocument {
   } catch (err) {
     throw new DocumentError(`not JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return validateDocument(json);
+  return validateDocument(upgradeDocument(json));
 }
 
 /** Checks the size before reading the file. */

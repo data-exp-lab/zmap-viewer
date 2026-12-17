@@ -1,7 +1,8 @@
 import { copyFileSync, createReadStream, existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
-import { DEFAULT_DATASET_DIR, LAYOUT_FILE, gridPath, readLayout, type ResolvedDataset } from './surfaces.config.ts';
+import { parseRange } from '../src/data/range.ts';
+import { DEFAULT_DATASET_DIR, LAYOUT_FILE, datasetFiles, readLayout, type ResolvedDataset } from './surfaces.config.ts';
 
 /** URL path, under the app's base, at which the dataset directory is served. */
 export const DATA_URL_DIR = 'data';
@@ -50,7 +51,26 @@ export function datasetPlugin(): Plugin {
           res.end();
           return;
         }
-        res.setHeader('Content-Type', extname(file) === '.json' ? 'application/json' : 'text/plain; charset=utf-8');
+        const ext = extname(file).toLowerCase();
+        res.setHeader('Content-Type', ext === '.json' ? 'application/json' : ext === '.tif' || ext === '.tiff' ? 'image/tiff' : ext === '.csv' ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8');
+        // Range requests let image tiles be read from a large file without fetching all of it.
+        const size = statSync(file).size;
+        const range = parseRange(req.headers.range, size);
+        res.setHeader('Accept-Ranges', 'bytes');
+        if (range === 'unsatisfiable') {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${size}`);
+          res.end();
+          return;
+        }
+        if (range) {
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${range.start}-${range.end}/${size}`);
+          res.setHeader('Content-Length', String(range.end - range.start + 1));
+          createReadStream(file, { start: range.start, end: range.end }).pipe(res);
+          return;
+        }
+        res.setHeader('Content-Length', String(size));
         createReadStream(file).pipe(res);
       });
     },
@@ -64,7 +84,7 @@ export function datasetPlugin(): Plugin {
       const dest = join(outDir, DATA_URL_DIR);
       mkdirSync(dest, { recursive: true });
       writeFileSync(join(dest, LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
-      for (const rel of [layout.prjPath, ...layout.surfaces.map((s) => gridPath(layout, s))]) {
+      for (const rel of datasetFiles(layout)) {
         mkdirSync(dirname(join(dest, rel)), { recursive: true });
         copyFileSync(join(dir, rel), join(dest, rel));
       }

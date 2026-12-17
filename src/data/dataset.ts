@@ -1,11 +1,12 @@
 import { displayOrder, gridPath, LAYOUT_FILE, parseLayout, type DatasetLayout } from './layout.ts';
-import { parseZmap, type ZmapGrid } from './zmap.ts';
+import { gridStats, type RegularGrid } from './grid.ts';
+import { gridReader } from './readers.ts';
 
 export interface Surface {
   id: string;
   label: string;
   color: string;
-  grid: ZmapGrid;
+  grid: RegularGrid;
   zmin: number;
   zmax: number;
   nullCount: number;
@@ -26,28 +27,15 @@ export class DatasetMissingError extends Error {
   }
 }
 
-export type Fetch =(url: string) => Promise<Response>;
+/** What the viewer reads files with: `fetch`, or a stand-in for files given another way. */
+export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
 
 export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');
 }
 
-export function gridStats(grid: ZmapGrid): Pick<Surface, 'zmin' | 'zmax' | 'nullCount'> {
-  let zmin = Infinity;
-  let zmax = -Infinity;
-  let nullCount = 0;
-  for (const v of grid.values) {
-    if (Number.isNaN(v)) {
-      nullCount++;
-      continue;
-    }
-    if (v < zmin) zmin = v;
-    if (v > zmax) zmax = v;
-  }
-  return { zmin, zmax, nullCount };
-}
 
-/** Reads `layout.json` and every ZMAP grid it lists from the dataset served at `baseUrl`. */
+/** Reads `layout.json` and every grid it lists from the dataset served at `baseUrl`. */
 export async function loadDataset(baseUrl: string = DATA_BASE_URL, fetchFn: Fetch = fetch): Promise<Dataset> {
   const layoutUrl = `${baseUrl}${LAYOUT_FILE}`;
   const res = await fetchFn(layoutUrl);
@@ -60,9 +48,9 @@ export async function loadDataset(baseUrl: string = DATA_BASE_URL, fetchFn: Fetc
       const url = `${baseUrl}${encodePath(gridPath(layout, s))}`;
       const r = await fetchFn(url);
       if (!r.ok) throw new Error(`Failed to load ${url}: HTTP ${r.status}`);
-      let grid: ZmapGrid;
+      let grid: RegularGrid;
       try {
-        grid = parseZmap(await r.text());
+        grid = await gridReader(s.format).read(await r.arrayBuffer(), { name: s.file });
       } catch (err) {
         throw new Error(`${url}: ${err instanceof Error ? err.message : String(err)}`);
       }

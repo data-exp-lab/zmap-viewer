@@ -19,15 +19,16 @@ import { resolveDatasetLayout } from './data/resolveDataset';
 import { remoteSources } from './remote/sources';
 
 /** A follower link opens the follower view, which loads no dataset. */
-const joinKey = parseJoinHash(location.hash);
-
+/** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
+const SHARING = import.meta.env.VITE_SHARING === '1';
+const joinKey = SHARING ? parseJoinHash(location.hash) : null;
 const THEME_KEY = 'zmap-viewer:theme';
 const storedTheme = localStorage.getItem(THEME_KEY);
 const themeChoice = ref<ThemeChoice>(isThemeChoice(storedTheme) ? storedTheme : 'auto');
 watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
 const theme = useTheme(() => themeChoice.value);
 watchEffect(() => (document.documentElement.dataset.theme = theme.value));
-const FollowerView = defineAsyncComponent(() => import('./components/FollowerView.vue'));
+const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/FollowerView.vue')) : null;
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
@@ -99,7 +100,7 @@ function onPick(e: Event): void {
 </script>
 
 <template>
-  <FollowerView v-if="joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
+  <component :is="FollowerView" v-if="FollowerView && joinKey" :room-key="joinKey" :theme-choice="themeChoice" />
   <main
     v-else
     class="app"

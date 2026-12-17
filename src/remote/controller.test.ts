@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Footprint } from '../scene/footprint';
-import type { PointCloudData } from '../scene/pointCloud';
+import { layerDataSize, type LayerData } from '../data/layerData';
 import { coerceSetting, RemoteLayerController, type RemoteView } from './controller';
 import { POINT_MEMORY_BYTES, type Progress, type RemotePlan, type RemoteSource, type SettingField } from './types';
 
@@ -43,7 +43,8 @@ class FakeSource implements RemoteSource<Settings> {
   holdPlans = false;
   readonly plans: Deferred<RemotePlan>[] = [];
   readonly planSettings: Settings[] = [];
-  readonly fetches: (Deferred<PointCloudData> & { onProgress: (p: Progress) => void })[] = [];
+  readonly kind = 'points' as const;
+  readonly fetches: (Deferred<LayerData> & { onProgress: (p: Progress) => void })[] = [];
 
   planResult(): RemotePlan {
     return {
@@ -68,15 +69,15 @@ class FakeSource implements RemoteSource<Settings> {
     _ctx: unknown,
     signal: AbortSignal,
     onProgress: (p: Progress) => void,
-  ): Promise<PointCloudData> {
-    const d = deferred<PointCloudData>(signal);
+  ): Promise<LayerData> {
+    const d = deferred<LayerData>(signal);
     this.fetches.push({ ...d, onProgress });
     return d.promise;
   }
 }
 
-function cloud(n: number): PointCloudData {
-  return { positions: new Float32Array(3 * n), elevations: new Float32Array(n), origin: [0, 0, 0] };
+function cloud(n: number): LayerData {
+  return { kind: 'points', points: { positions: new Float32Array(3 * n), elevations: new Float32Array(n), origin: [0, 0, 0] } };
 }
 
 const flush = () => vi.advanceTimersByTimeAsync(0);
@@ -85,7 +86,7 @@ const debounce = () => vi.advanceTimersByTimeAsync(300);
 function setup({ livePlanning = true } = {}) {
   const source = new FakeSource();
   source.livePlanning = livePlanning;
-  const setData = vi.fn<(data: PointCloudData) => void>();
+  const setData = vi.fn<(data: LayerData) => void>();
   const view = { footprint: {}, ctx: {} } as RemoteView;
   const getView = vi.fn<() => RemoteView | null>(() => view);
   const controller = new RemoteLayerController({ source, layer: { setData }, getView });
@@ -190,7 +191,7 @@ describe('fetch', () => {
     expect(controller.state.progress).toEqual({ loaded: 1, total: 2 });
     source.fetches[1].resolve(cloud(7));
     await done;
-    expect(setData.mock.calls.map(([d]) => d.elevations.length)).toEqual([3, 7]);
+    expect(setData.mock.calls.map(([d]) => layerDataSize(d))).toEqual([3, 7]);
     expect(controller.state.loaded?.points).toBe(7);
     expect(controller.state.progress).toBeNull();
   });

@@ -40,8 +40,8 @@ const params = computed(() => {
     zRange: i.legend,
     domainBox: [i.extent[0], i.extent[1], i.extent[2] * ve] as const,
     surfaces: i.surfaces.flatMap((s) => {
-      const settings = d.surfaces[s.id];
-      return settings ? [{ ...s, ...settings }] : [];
+      const settings = d.layers[s.id];
+      return settings?.kind === 'surface' ? [{ ...s, visible: settings.visible, opacity: settings.opacity }] : [];
     }),
   };
 });

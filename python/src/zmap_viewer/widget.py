@@ -18,17 +18,20 @@ import traitlets
 from .dataset import dataset_files
 import numpy as np
 
-from .grids import Grid, Points, grids_dataset
+from .grids import Grid, Lines, Points, grids_dataset
 
 STATIC = Path(__file__).parent / "static"
-PROTOCOL_VERSION = 2
+PROTOCOL_VERSION = 3
 #: Largest document accepted from the browser, as JSON, matching the viewer's limit for saved views.
 MAX_DOCUMENT_BYTES = 1_000_000
 #: Largest part of a layer the browser sends (it splits larger ones), and most parts in one layer.
 MAX_PART_BYTES = 4 * 1024 * 1024
 MAX_PARTS = 256
-#: Largest surface sent to the viewer, matching its limit.
+#: Largest layers sent to the viewer, matching its limits.
 MAX_SURFACE_NODES = 25_000_000
+MAX_POINTS = 20_000_000
+MAX_LINE_VERTICES = 5_000_000
+MAX_LINES = 1_000_000
 
 _ID = re.compile(r"^[a-z0-9_]+$")
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -52,6 +55,11 @@ def _path(path: str | Sequence[str]) -> list[str]:
     return keys
 
 
+def _check_id(id: Any) -> None:
+    if not (isinstance(id, str) and _ID.match(id) and len(id) <= 200):
+        raise ValueError(f"layer id {id!r} must be [a-z0-9_]+")
+
+
 def _set_in(doc: dict, keys: list[str], value: Any) -> None:
     node = doc
     for k in keys[:-1]:
@@ -71,15 +79,16 @@ class LayerRequest:
     def __init__(self, id: str) -> None:
         self.id = id
         self._done = False
-        self._value: Grid | Points | None = None
+        self._value: Grid | Points | Lines | None = None
         self._error = ""
         self._callbacks: list[Callable[[LayerRequest], None]] = []
 
     def done(self) -> bool:
         return self._done
 
-    def result(self) -> Grid | Points:
-        """The surface as a :class:`Grid`, or the remote layer's points as :class:`Points`."""
+    def result(self) -> Grid | Points | Lines:
+        """A surface as a :class:`Grid`, points (such as a remote layer's) as :class:`Points`, or
+        lines as :class:`Lines`."""
         if not self._done:
             raise RuntimeError(
                 f"layer {self.id!r} has not arrived yet: the viewer answers after this cell finishes; "
@@ -96,7 +105,7 @@ class LayerRequest:
         else:
             self._callbacks.append(fn)
 
-    def _finish(self, value: Grid | Points | None, error: str = "") -> None:
+    def _finish(self, value: Grid | Points | Lines | None, error: str = "") -> None:
         self._done, self._value, self._error = True, value, error
         for fn in self._callbacks:
             try:
@@ -157,15 +166,15 @@ class ZmapViewer(anywidget.AnyWidget):
         self._requests: dict[int, LayerRequest] = {}
         #: Parts received so far, by request and by the view that sent them.
         self._parts: dict[tuple[int, str], dict] = {}
-        #: Surfaces put or removed (None) since the dataset; every view that loads gets them too.
-        self._overlay: dict[str, Grid | None] = {}
+        #: Layers put since the dataset, as the messages that put them; every view that loads gets them too.
+        self._overlay: dict[str, tuple[dict, list[bytes]]] = {}
         self.on_msg(self._on_msg)
 
     # Changing the view
 
     def set(self, path: str | Sequence[str], value: Any) -> None:
         """Set one value, e.g. ``set("scene.verticalExaggeration", 40)`` or
-        ``set(["surfaces", "layer_1_top", "opacity"], 0.3)``. Use a list when an id has a dot."""
+        ``set(["layers", "layer_1_top", "opacity"], 0.3)``. Use a list when an id has a dot."""
         self.apply([{"path": _path(path), "value": value}])
 
     def apply(self, changes: list[Change]) -> None:
@@ -205,8 +214,9 @@ class ZmapViewer(anywidget.AnyWidget):
     # Layers
 
     def request_layer(self, id: str, callback: Callable[[LayerRequest], None] | None = None) -> LayerRequest:
-        """Ask the viewer for a surface (as a :class:`Grid`) or a remote layer's latest points (as
-        :class:`Points`). The answer arrives after the current cell finishes::
+        """Ask the viewer for a layer's data: a surface as a :class:`Grid`, points (a remote
+        layer's latest fetch) as :class:`Points`, lines as :class:`Lines`. Images and holes are not
+        sent. The answer arrives after the current cell finishes::
 
             req = v.request_layer("layer_1_top")
             # next cell
@@ -223,30 +233,75 @@ class ZmapViewer(anywidget.AnyWidget):
 
     def put_grid(self, grid: Grid) -> None:
         """Replace the surface with ``grid.id``, keeping how it is shown, or add it as a new one.
-        The scene updates in place and the camera stays."""
-        if self.document is not None and grid.id in self.document["remote"]:
-            raise ValueError(f"{grid.id!r} is a remote layer's id")
+        The scene updates in place and the camera stays. The dataset's own surfaces cannot be
+        replaced: give the grid another id."""
         if grid.values.size > MAX_SURFACE_NODES:
             raise ValueError(f"grid {grid.id!r} has more than {MAX_SURFACE_NODES} nodes")
-        self._overlay[grid.id] = grid
-        self._send_surface(grid)
-
-    def remove_surface(self, id: str) -> None:
-        """Take a surface out of the scene (the last one cannot be removed)."""
-        self._overlay[id] = None
-        self.send({"type": "removeSurface", "id": id})
-
-    def _send_surface(self, grid: Grid) -> None:
         ny, nx = grid.values.shape
         values = np.ascontiguousarray(grid.elevations(), dtype="<f4")
-        surface = {"id": grid.id, "label": grid.label or grid.id, "color": grid.color or self._color_for(grid.id)}
+        layer = {"id": grid.id, "label": grid.label or grid.id, "kind": "surface", "color": grid.color or self._color_for(grid.id)}
         meta = {"nx": nx, "ny": ny, "xmin": grid.xmin, "ymin": grid.ymin, "dx": grid.dx, "dy": grid.dy}
-        self.send({"type": "putSurface", "surface": surface, "grid": meta}, buffers=[values.tobytes()])
+        self._put({"type": "putLayer", "layer": layer, "grid": meta}, [values.tobytes()])
+
+    def put_points(self, points: Points) -> None:
+        """Add points as a layer, or replace the layer put with the same id. ``x`` and ``y`` are in
+        the scene's projected CRS and ``z`` is elevation in feet, as :meth:`request_layer` returns them."""
+        _check_id(points.id)
+        x, y, z = (np.asarray(a, dtype=np.float64) for a in (points.x, points.y, points.z))
+        if not (x.shape == y.shape == z.shape and x.ndim == 1 and 0 < x.size <= MAX_POINTS):
+            raise ValueError(f"points {points.id!r}: x, y and z must be 1-D, the same length, at most {MAX_POINTS}")
+        if not (np.isfinite(x).all() and np.isfinite(y).all() and np.isfinite(z).all()):
+            raise ValueError(f"points {points.id!r}: coordinates must be finite")
+        # Positions go as float32 relative to an origin, so they keep their precision.
+        origin = [float(x.min()), float(y.min()), 0.0]
+        positions = np.stack([x - origin[0], y - origin[1], z], axis=1).astype("<f4")
+        layer = {"id": points.id, "label": points.label or points.id, "kind": "points"}
+        msg = {"type": "putLayer", "layer": layer, "origin": origin, "count": int(x.size)}
+        self._put(msg, [positions.tobytes(), z.astype("<f4").tobytes()])
+
+    def put_lines(self, lines: Lines, coordinates: str = "lonlat") -> None:
+        """Add lines as a layer, or replace the layer put with the same id. ``coordinates`` is
+        ``"lonlat"`` (WGS84 longitude, latitude; the viewer projects them) or ``"scene"`` (the
+        scene's projected CRS, as :meth:`request_layer` returns them). Lines are draped on a surface
+        or drawn flat, as the layer's settings say."""
+        _check_id(lines.id)
+        if coordinates not in ("lonlat", "scene"):
+            raise ValueError('coordinates must be "lonlat" or "scene"')
+        parts = [np.asarray(line, dtype=np.float64) for line in lines.lines]
+        if not 0 < len(parts) <= MAX_LINES:
+            raise ValueError(f"lines {lines.id!r}: give 1 to {MAX_LINES} lines")
+        if any(p.ndim != 2 or p.shape[1] != 2 or p.shape[0] < 2 for p in parts):
+            raise ValueError(f"lines {lines.id!r}: each line must be an (n, 2) array with n >= 2")
+        xy = np.concatenate(parts)
+        if len(xy) > MAX_LINE_VERTICES or not np.isfinite(xy).all():
+            raise ValueError(f"lines {lines.id!r}: at most {MAX_LINE_VERTICES} finite vertices")
+        layer = {"id": lines.id, "label": lines.label or lines.id, "kind": "lines"}
+        msg = {"type": "putLayer", "layer": layer, "coordinates": coordinates, "counts": [len(p) for p in parts]}
+        self._put(msg, [xy.astype("<f8").tobytes()])
+
+    def remove_layer(self, id: str) -> None:
+        """Take out a layer put from Python. The dataset's own layers stay; hide them with
+        ``set(["layers", id, "visible"], False)``."""
+        if id not in self._overlay:
+            raise KeyError(f"no layer {id!r} was put from Python")
+        del self._overlay[id]
+        self.send({"type": "removeLayer", "id": id})
+
+    def _put(self, msg: dict, buffers: list[bytes]) -> None:
+        id = msg["layer"]["id"]
+        if self.document is not None and id in self.document["remote"]:
+            raise ValueError(f"{id!r} is a remote layer's id")
+        if self.document is not None and id in self.document["layers"] and id not in self._overlay:
+            raise ValueError(f"{id!r} is one of the dataset's layers: put it under another id and hide the original")
+        self._overlay.pop(id, None)
+        self._overlay[id] = (msg, buffers)
+        self.send(msg, buffers=buffers)
 
     def _color_for(self, id: str) -> str:
         from .grids import PALETTE
 
-        known = list(self.document["surfaces"]) if self.document else []
+        layers = self.document["layers"] if self.document else {}
+        known = [k for k, s in layers.items() if s.get("kind") == "surface"]
         index = known.index(id) if id in known else len(known)
         return PALETTE[index % len(PALETTE)]
 
@@ -261,11 +316,8 @@ class ZmapViewer(anywidget.AnyWidget):
                 self.status, self.error = "error", f"widget protocol {msg.get('protocol')!r}, expected {PROTOCOL_VERSION}: rebuild the widget"
                 return
             self._send_files()
-            for id, grid in self._overlay.items():
-                if grid is None:
-                    self.send({"type": "removeSurface", "id": id})
-                else:
-                    self._send_surface(grid)
+            for msg_, buffers in self._overlay.values():
+                self.send(msg_, buffers=buffers)
         elif kind == "layer":
             self._receive_layer(msg, _buffers)
         elif kind == "snapshot":
@@ -334,17 +386,29 @@ class ZmapViewer(anywidget.AnyWidget):
             return self._resolve(request, None, f"the viewer sent an invalid layer: {err}")
         self._resolve(request, value)
 
-    def _resolve(self, request: int, value: Grid | Points | None, error: str = "") -> None:
+    def _resolve(self, request: int, value: Grid | Points | Lines | None, error: str = "") -> None:
         req = self._requests.pop(request)
         for key in [k for k in self._parts if k[0] == request]:
             del self._parts[key]
         req._finish(value, error)
 
     @staticmethod
-    def _decode_layer(id: str, meta: dict, data: bytes) -> Grid | Points:
-        if meta.get("dtype") != "float32" or meta.get("id") != id:
+    def _decode_layer(id: str, meta: dict, data: bytes) -> Grid | Points | Lines:
+        if meta.get("id") != id:
             raise ValueError("not the layer asked for")
         label = str(meta.get("label", id))[:200]
+        if meta.get("kind") == "lines":
+            if meta.get("dtype") != "float64":
+                raise ValueError("lines must be float64")
+            counts = meta["counts"]
+            xy = np.frombuffer(data, dtype="<f8")
+            if not (isinstance(counts, list) and all(isinstance(c, int) and c >= 2 for c in counts) and 2 * sum(counts) == xy.size):
+                raise ValueError("line counts do not match the coordinates")
+            ends = np.cumsum([0, *counts])
+            pairs = xy.reshape(-1, 2)
+            return Lines(id, [pairs[a:b].copy() for a, b in zip(ends[:-1], ends[1:])], label=label)
+        if meta.get("dtype") != "float32":
+            raise ValueError("expected float32 values")
         array = np.frombuffer(data, dtype="<f4").astype(np.float64)
         if meta.get("kind") == "surface":
             g = meta["grid"]

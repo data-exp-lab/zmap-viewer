@@ -6,9 +6,11 @@ Instructions for AI coding agents working in this repository. Read `README.md` f
 
 A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vite and tested with vitest. Node v24 and npm 11.
 
-- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), ZMAP parsing (`zmap.ts`), fetching (`dataset.ts`).
+- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), the format-neutral grid (`grid.ts`), grid readers by format (`readers.ts`; ZMAP parsing in `zmap.ts`), fetching (`dataset.ts`).
 - `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), camera maths in the domain frame (`camera.ts`), and saved views and view links (`viewFile.ts`).
-- `src/scene/`: vtk.js scene layers (`layers.ts`) and `engine.ts`, which draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`.
+- `src/analysis/`: operations on data: selections applied as masks over grid nodes and points (`select.ts`), contour lines (`contours.ts`).
+- `src/geo/`: coordinate systems (`crs.ts`), geo-registered rasters (`raster.ts`), GeoJSON in and out (`geojson.ts`). See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
+- `src/scene/`: vtk.js views by layer kind (`layers.ts` for surfaces, `pointCloud.ts`, `lineLayer.ts`) and `engine.ts`, which keeps every layer in one registry (whatever the origin: dataset, remote, bundled, or `putLayer`), draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`. The layer model is described in `docs/data-types.md`.
 - `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
 - `src/widget/`: the Jupyter widget's entry (`index.ts`) and its message protocol with Python (`protocol.ts`). `vite.widget.config.ts` builds it into `python/src/zmap_viewer/static/` (never committed).
 - `python/`: the `zmap_viewer` package (anywidget): `widget.py` mirrors the document and validates every message from the browser against the schema; `dataset.py` picks a folder's files by the layout rules; `grids.py` writes NumPy arrays as ZMAP. Tests: `cd python && uv run --group dev pytest`.
