@@ -18,6 +18,10 @@ rotation. The camera may go below a surface and look up, since many layers are u
   interaction. The stored camera is unchanged (position, focal point, view-up), so saved views,
   links, sharing and the notebook widget work as before.
 
+## Minimap
+
+`src/components/Minimap.vue` draws the layers from above, north up, fitted to their extents (`src/scene/minimap.ts`). Bundled reference lines are drawn but the map is not fitted to them, nor to the camera, which would shrink the data to a speck from far away; an off-map camera is pinned to the edge. The engine supplies `layerExtents()` (actor bounds; a surface's grid extent with a coarse coverage mask, worked out once per grid; a hole's collar) and `viewOutline()` (the camera's ground position and heading, and the view's corners on a plane at the height of the focal point). `centerOn(x, y)` slides the camera so that it looks at the point, keeping its height and direction.
+
 ## SpaceMouse
 
 Read with WebHID (`src/scene/spacemouse.ts`), which Chrome, Edge and the desktop app (Electron)
