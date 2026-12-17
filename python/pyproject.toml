@@ -3,6 +3,7 @@ name = "zmap-viewer"
 version = "0.1.0"
 description = "The zmap-viewer structure-surface viewer as a Jupyter widget"
 readme = "README.md"
+license = "BSD-3-Clause"
 requires-python = ">=3.11"
 dependencies = ["anywidget>=0.9", "jsonschema>=4", "numpy>=1.24"]
 

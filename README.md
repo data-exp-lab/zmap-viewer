@@ -140,3 +140,7 @@ The repo is set up so that development and tests never need real data:
 - Tests generate synthetic data in a temp directory.
 - Commands default to `.synthetic/`. Run `DATASET=<dataset dir> npm run dev` (or `build`) on restricted data yourself, outside AI sessions.
 - Nothing derived from restricted data (file names, layout files, grid values, statistics) goes into the repo or into an AI session.
+
+## License
+
+BSD 3-Clause. See [LICENSE](LICENSE).
