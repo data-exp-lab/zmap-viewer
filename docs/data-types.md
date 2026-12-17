@@ -64,7 +64,7 @@ Mercator; it could move onto `GeoRaster` when the reader exists.
 ## GeoTIFF as an image
 
 In place: an `image` layer kind, one whole image draped on a surface or the flat plane, as lines
-are. The panel lists images under Images, each with opacity and its own drape target.
+are. Selected in the layer list, an image shows its opacity and its own drape target.
 
 - Layout: an `images` list (id, label, file) in `layout.json`; the file is a path inside the
   dataset directory. Dataset images start hidden and load the first time they are shown. The

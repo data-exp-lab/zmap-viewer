@@ -3,7 +3,7 @@
   "title": "ZMAP viewer document",
   "description": "What a person sets in the viewer: what is shown and how, and the camera. Holds no data. Saved views, view links and shared sessions use this shape. Saved views are limited to 1 MB of JSON. Every layer, wherever its data comes from, has one entry in layers, shaped by its kind; layer and remote ids that a viewer does not have are ignored when a view is opened. Version 1 documents (separate surfaces, boundaries and remote layers) are upgraded when read.",
   "type": "object",
-  "required": ["v", "scene", "layers", "remote", "camera"],
+  "required": ["v", "scene", "layers", "remote", "camera", "selectedLayers"],
   "additionalProperties": false,
   "properties": {
     "v": {
@@ -106,6 +106,15 @@
           }
         }
       ]
+    },
+    "selectedLayers": {
+      "type": "array",
+      "description": "Layers picked in the layer list, in the order picked; each must be a key of layers (only validateDocument checks that). Saved views and links leave it empty.",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true,
+      "maxItems": 1000
     }
   },
   "$defs": {

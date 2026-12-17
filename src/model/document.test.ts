@@ -52,6 +52,9 @@ const cases: [string, unknown, boolean][] = [
   ['point size out of range', mutate((d) => (d.layers.dem.pointSize = 0)), false],
   ['remote setting not a number', mutate((d) => (d.remote.dem.settings.budget = 'lots')), false],
   ['remote with a display key', mutate((d) => (d.remote.dem.visible = true)), false],
+  ['with selected layers', mutate((d) => (d.selectedLayers = ['b', 'photo'])), true],
+  ['selecting a layer twice', mutate((d) => (d.selectedLayers = ['a', 'a'])), false],
+  ['selection not a list', mutate((d) => (d.selectedLayers = 'a')), false],
   ['bad camera', mutate((d) => (d.camera = { ...camera, position: [0, 0] })), false],
   ['camera with extra key', mutate((d) => (d.camera = { ...camera, roll: 1 })), false],
 ];
@@ -61,6 +64,10 @@ describe('document schema and validateDocument', () => {
     expect(validateSchema(doc)).toBe(valid);
     if (valid) expect(() => validateDocument(doc)).not.toThrow();
     else expect(() => validateDocument(doc)).toThrow();
+  });
+
+  it('refuses a selection of a layer the document does not have', () => {
+    expect(() => validateDocument(mutate((d) => (d.selectedLayers = ['gone'])))).toThrow('"gone" is not a layer');
   });
 
   it('lists the same colormaps as the viewer', () => {
@@ -98,6 +105,28 @@ describe('documentFor', () => {
     const { doc, ignored } = documentFor(target, saved);
     expect(doc.layers.a).toEqual({ kind: 'surface', visible: true, opacity: 1 });
     expect(ignored).toEqual(['a']);
+  });
+});
+
+describe('selected layers', () => {
+  it('keeps the selected layers this viewer has', () => {
+    const saved = { ...base(), selectedLayers: ['b', 'a'] };
+    const layers = target.layers.filter((l) => l.id !== 'b');
+    expect(documentFor({ ...target, layers }, saved)).toMatchObject({ doc: { selectedLayers: ['a'] }, ignored: ['b'] });
+  });
+
+  it('are left out of saved views and links', async () => {
+    const doc = { ...base(), selectedLayers: ['a'] };
+    expect(parseView(serializeView(doc)).selectedLayers).toEqual([]);
+    expect((await parseViewHash(await viewHash(doc)))?.selectedLayers).toEqual([]);
+  });
+
+  it('change with the layers they name, in one step', () => {
+    const store = new DocumentStore({ ...base(), selectedLayers: ['a', 'b'] });
+    const { a: _a, ...layers } = store.doc.layers;
+    expect(() => store.set(['layers'], layers, 'x')).toThrow('not a layer');
+    store.apply([{ path: ['layers'], value: layers }, { path: ['selectedLayers'], value: ['b'] }], 'x');
+    expect(store.doc.selectedLayers).toEqual(['b']);
   });
 });
 

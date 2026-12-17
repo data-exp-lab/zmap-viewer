@@ -13,7 +13,8 @@ export class ViewTooLargeError extends DocumentError {
 }
 
 export function serializeView(doc: ViewerDocument): string {
-  const text = JSON.stringify(validateDocument(doc), null, 2) + '\n';
+  // A selection is a working state, not part of a view.
+  const text = JSON.stringify(validateDocument({ ...doc, selectedLayers: [] }), null, 2) + '\n';
   if (new TextEncoder().encode(text).length > MAX_VIEW_BYTES) throw new ViewTooLargeError('This view');
   return text;
 }
