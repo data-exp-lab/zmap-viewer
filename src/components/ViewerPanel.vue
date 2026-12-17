@@ -21,8 +21,10 @@ export interface PanelActions {
   /** Removes a layer added at run time. */
   removeLayer(id: string): void;
   browse(): void;
-  saveView(): void;
+  saveView(saveAs?: boolean): void;
   openView(file: File): void;
+  /** Opens a view with the app's own dialog (the desktop app's scenes) instead of the file picker. */
+  chooseView?(): void;
   copyViewLink(): Promise<void>;
   /** Opens the log view of the selected holes. */
   showLogs(): void;

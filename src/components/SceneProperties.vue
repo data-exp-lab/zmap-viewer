@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import type { ViewerDocument } from '../model/document';
 import { COLORMAPS, formatFeet } from '../scene/colorMap';
 import type { EngineStatus } from '../scene/engine';
+import { desktop } from '../desktop';
 import type { PanelActions } from './ViewerPanel.vue';
 import type { ThemeChoice } from '../theme';
 
@@ -20,6 +21,13 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
 
 const viewPicker = ref<HTMLInputElement | null>(null);
+/** The desktop app saves scenes: the view plus where its data is. */
+const viewWord = desktop ? 'scene' : 'view';
+
+function openViewClicked(): void {
+  if (props.actions.chooseView) props.actions.chooseView();
+  else viewPicker.value?.click();
+}
 const linkCopied = ref(false);
 
 const set = (path: string[], value: unknown) => props.actions.set(path, value);
@@ -117,8 +125,20 @@ async function copyLink(): Promise<void> {
     </label>
 
     <div class="view-file">
-      <button type="button" title="Download this view as a JSON file" @click="actions.saveView()">Save view</button>
-      <button type="button" title="Open a saved view (JSON, up to 1 MB)" @click="viewPicker?.click()">Open view…</button>
+      <button
+        type="button"
+        :title="desktop ? 'Save this scene: the view and where its data is' : 'Download this view as a JSON file'"
+        @click="actions.saveView()"
+      >
+        Save {{ viewWord }}
+      </button>
+      <button
+        type="button"
+        :title="desktop ? 'Open a saved scene or view' : 'Open a saved view (JSON, up to 1 MB)'"
+        @click="openViewClicked"
+      >
+        Open {{ viewWord }}…
+      </button>
       <button v-if="!embedded" type="button" title="Copy a link that opens this view" @click="copyLink">
         {{ linkCopied ? 'Copied' : 'Copy view link' }}
       </button>
