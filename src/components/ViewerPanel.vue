@@ -44,8 +44,10 @@ defineProps<{
   embedded?: boolean;
   /** The theme choice to offer, or null for none. */
   themeChoice?: ThemeChoice | null;
+  /** Whether the Python panel is open, or null when it is not offered. */
+  pythonOpen?: boolean | null;
 }>();
-const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice] }>();
+const emit = defineEmits<{ 'update:themeChoice': [choice: ThemeChoice]; 'update:pythonOpen': [open: boolean] }>();
 
 const panelOpen = ref(true);
 </script>
@@ -81,7 +83,9 @@ const panelOpen = ref(true);
         :actions="actions"
         :embedded="embedded"
         :theme-choice="themeChoice ?? null"
+        :python-open="pythonOpen ?? null"
         @update:theme-choice="emit('update:themeChoice', $event)"
+        @update:python-open="emit('update:pythonOpen', $event)"
       />
     </template>
   </aside>

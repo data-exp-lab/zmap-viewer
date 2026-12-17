@@ -20,11 +20,17 @@
     "check-synthetic-build": "tsx scripts/check-synthetic-build.ts"
   },
   "dependencies": {
+    "@codemirror/lang-python": "^6.2.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/theme-one-dark": "^6.1.3",
+    "@codemirror/view": "^6.44.3",
     "@kitware/vtk.js": "^38.2.17",
+    "codemirror": "^6.0.2",
     "d3-dsv": "^3.0.2",
     "geotiff": "^3.0.5",
     "laz-perf": "^0.0.7",
     "proj4": "^2.23.0",
+    "pyodide": "^314.0.8",
     "trystero": "^0.27.0",
     "uqr": "^0.1.3",
     "vega": "^6.4.3",

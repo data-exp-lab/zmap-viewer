@@ -3,11 +3,11 @@
  * Everything received is checked before it reaches the scene. See docs/widget-protocol.md.
  */
 import type { LayerData, LayerInfo } from '../data/layerData';
-import { gridStats, type RegularGrid } from '../data/grid';
+import type { RegularGrid } from '../data/grid';
+import { checkedGrid, checkGeometry, type GridGeometry } from '../data/gridSurface';
 import type { Line2 } from '../scene/boundaries/drape';
 
-/** Largest surface accepted from Python, in grid nodes (100 MB of Float32). */
-export const MAX_SURFACE_NODES = 25_000_000;
+export { MAX_SURFACE_NODES } from '../data/gridSurface';
 /** Largest point layer accepted from Python. */
 export const MAX_POINTS = 20_000_000;
 /** Most line vertices accepted from Python, over all lines of a layer. */
@@ -22,15 +22,6 @@ export const PART_BYTES = 4 * 1024 * 1024;
 
 const ID = /^[a-z0-9_]+$/;
 const COLOR = /^#[0-9a-fA-F]{6}$/;
-
-export interface GridGeometry {
-  nx: number;
-  ny: number;
-  xmin: number;
-  ymin: number;
-  dx: number;
-  dy: number;
-}
 
 /** A layer as sent to Python: metadata, and one typed array that goes as the message's buffer. */
 export type WireLayer =
@@ -144,17 +135,6 @@ export function layerFromMessage(msg: Record<string, unknown>, buffers: DataView
 /** A grid's geometry and values (row-major from ymin, NaN or non-finite when empty). */
 function gridFromMessage(g: unknown, buf: DataView | undefined, what: string): RegularGrid {
   if (!isObject(g)) throw new Error(`${what}: missing grid`);
-  const { nx, ny, xmin, ymin, dx, dy } = g;
-  if (!Number.isInteger(nx) || !Number.isInteger(ny) || (nx as number) < 2 || (ny as number) < 2) {
-    throw new Error(`${what}: nx and ny must be integers of at least 2`);
-  }
-  const n = (nx as number) * (ny as number);
-  if (n > MAX_SURFACE_NODES) throw new Error(`${what}: more than ${MAX_SURFACE_NODES} nodes`);
-  if (!finite(xmin) || !finite(ymin) || !finite(dx) || !finite(dy) || dx <= 0 || dy <= 0) {
-    throw new Error(`${what}: xmin and ymin must be finite and dx and dy positive`);
-  }
-  const values = typed(buf, Float32Array, n, what);
-  for (let k = 0; k < n; k++) if (!Number.isFinite(values[k])) values[k] = NaN;
-  if (gridStats({ values }).nullCount === n) throw new Error(`${what}: every node is empty`);
-  return { nx: nx as number, ny: ny as number, xmin, ymin, dx, dy, values };
+  const { nx, ny } = checkGeometry(what, g);
+  return checkedGrid(what, g, typed(buf, Float32Array, nx * ny, what));
 }
