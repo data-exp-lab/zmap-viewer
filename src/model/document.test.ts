@@ -3,7 +3,7 @@ import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it, vi } from 'vitest';
 import { COLORMAPS } from './colormaps';
 import { diffDocuments } from './diff';
-import { documentFor, emptyDocument, validateDocument, type ViewerDocument } from './document';
+import { COUNTY_LINES, documentFor, emptyDocument, STATE_LINES, upgradeDocument, validateDocument, type ViewerDocument } from './document';
 import { DocumentStore } from './store';
 import { MAX_VIEW_BYTES, parseView, parseViewHash, readViewFile, serializeView, viewHash, ViewTooLargeError } from './viewFile';
 
@@ -11,7 +11,12 @@ const schema = JSON.parse(readFileSync('schemas/viewer-document.schema.json', 'u
 const validateSchema = new Ajv2020({ strict: true, allowUnionTypes: true }).compile(schema);
 
 const target = {
-  surfaceIds: ['a', 'b'],
+  layers: [
+    { id: 'a', kind: 'surface' as const },
+    { id: 'b', kind: 'surface' as const },
+    { id: STATE_LINES, kind: 'lines' as const, defaults: { visible: false, color: '#0d0d0d', width: 3 } },
+    { id: 'dem', kind: 'points' as const },
+  ],
   remote: [{ id: 'dem', defaultSettings: { resolution: 1, budget: 1_000_000 } }],
 };
 const base = (): ViewerDocument => documentFor(target).doc;
@@ -27,18 +32,22 @@ const cases: [string, unknown, boolean][] = [
   ['empty', emptyDocument(), true],
   ['for a dataset', base(), true],
   ['with camera', mutate((d) => (d.camera = camera)), true],
-  ['drape on a surface', mutate((d) => (d.boundaries.drapeTarget = 'a')), true],
-  ['wrong version', mutate((d) => (d.v = 2)), false],
+  ['drape on a surface', mutate((d) => (d.layers[STATE_LINES].drapeTarget = 'a')), true],
+  ['wrong version', mutate((d) => (d.v = 1)), false],
+  ['unknown layer kind', mutate((d) => (d.layers.a.kind = 'image')), false],
+  ['surface with a points key', mutate((d) => (d.layers.a.pointSize = 2)), false],
   ['unknown key', mutate((d) => (d.extra = 1)), false],
   ['unknown scene key', mutate((d) => (d.scene.ve = 3)), false],
   ['VE out of range', mutate((d) => (d.scene.verticalExaggeration = 0)), false],
   ['bad color mode', mutate((d) => (d.scene.colorMode = 'rainbow')), false],
   ['bad colormap', mutate((d) => (d.scene.colormap = 'jet')), false],
-  ['opacity over 1', mutate((d) => (d.surfaces.a.opacity = 1.5)), false],
-  ['missing surface key', mutate((d) => delete d.surfaces.a.visible), false],
-  ['bad line color', mutate((d) => (d.boundaries.state.color = 'black')), false],
-  ['line width out of range', mutate((d) => (d.boundaries.county.width = 20)), false],
+  ['opacity over 1', mutate((d) => (d.layers.a.opacity = 1.5)), false],
+  ['missing surface key', mutate((d) => delete d.layers.a.visible), false],
+  ['bad line color', mutate((d) => (d.layers[STATE_LINES].color = 'black')), false],
+  ['line width out of range', mutate((d) => (d.layers[STATE_LINES].width = 20)), false],
+  ['point size out of range', mutate((d) => (d.layers.dem.pointSize = 0)), false],
   ['remote setting not a number', mutate((d) => (d.remote.dem.settings.budget = 'lots')), false],
+  ['remote with a display key', mutate((d) => (d.remote.dem.visible = true)), false],
   ['bad camera', mutate((d) => (d.camera = { ...camera, position: [0, 0] })), false],
   ['camera with extra key', mutate((d) => (d.camera = { ...camera, roll: 1 })), false],
 ];
@@ -58,18 +67,65 @@ describe('document schema and validateDocument', () => {
 describe('documentFor', () => {
   it('fills defaults and keeps matching values from a saved view', () => {
     const saved = mutate((d) => {
-      d.surfaces.a.opacity = 0.3;
-      d.surfaces.gone = { visible: true, opacity: 1 };
+      d.layers.a.opacity = 0.3;
+      d.layers.gone = { kind: 'surface', visible: true, opacity: 1 };
       d.remote.dem.settings = { resolution: 4 };
       d.remote.other = d.remote.dem;
-      d.boundaries.drapeTarget = 'gone';
+      d.layers[STATE_LINES].drapeTarget = 'gone';
     }) as ViewerDocument;
-    const { doc, ignored } = documentFor({ ...target, surfaceIds: ['a', 'c'] }, saved);
-    expect(doc.surfaces).toEqual({ a: { visible: true, opacity: 0.3 }, c: { visible: true, opacity: 1 } });
+    const layers = [{ id: 'a', kind: 'surface' as const }, { id: 'c', kind: 'surface' as const }, ...target.layers.slice(2)];
+    const { doc, ignored } = documentFor({ ...target, layers }, saved);
+    expect(doc.layers.a).toEqual({ kind: 'surface', visible: true, opacity: 0.3 });
+    expect(doc.layers.c).toEqual({ kind: 'surface', visible: true, opacity: 1 });
+    expect(Object.keys(doc.layers).sort()).toEqual(['a', 'c', STATE_LINES, 'dem'].sort());
     expect(doc.remote.dem.settings).toEqual({ resolution: 4, budget: 1_000_000 });
     expect(Object.keys(doc.remote)).toEqual(['dem']);
-    expect(doc.boundaries.drapeTarget).toBeNull();
+    expect(doc.layers[STATE_LINES]).toMatchObject({ drapeTarget: null, color: '#0d0d0d' });
     expect(ignored.sort()).toEqual(['b', 'gone', 'other']);
+  });
+
+  it("takes the source's defaults for a new layer and drops a saved layer of another kind", () => {
+    expect(base().layers[STATE_LINES]).toMatchObject({ visible: false, width: 3 });
+    expect(base().layers.dem).toMatchObject({ kind: 'points', visible: false, pointSize: 2 });
+    const saved = mutate((d) => (d.layers.a = { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null })) as ViewerDocument;
+    const { doc, ignored } = documentFor(target, saved);
+    expect(doc.layers.a).toEqual({ kind: 'surface', visible: true, opacity: 1 });
+    expect(ignored).toEqual(['a']);
+  });
+});
+
+describe('upgradeDocument', () => {
+  const v1 = {
+    v: 1,
+    scene: base().scene,
+    surfaces: { a: { visible: false, opacity: 0.5 } },
+    boundaries: {
+      state: { visible: true, color: '#111111', width: 4 },
+      county: { visible: false, color: '#eeeeee', width: 1 },
+      drapeTarget: 'a',
+    },
+    remote: { dem: { visible: true, outline: true, pointSize: 3, opacity: 0.7, colormap: 'Grayscale', settings: { resolution: 2 } } },
+    camera,
+  };
+
+  it('turns surfaces, boundary lines and remote layers into layers', () => {
+    const doc = validateDocument(upgradeDocument(v1));
+    expect(doc.v).toBe(2);
+    expect(doc.layers.a).toEqual({ kind: 'surface', visible: false, opacity: 0.5 });
+    expect(doc.layers[STATE_LINES]).toEqual({ kind: 'lines', visible: true, color: '#111111', width: 4, drapeTarget: 'a' });
+    expect(doc.layers[COUNTY_LINES]).toMatchObject({ visible: false, drapeTarget: 'a' });
+    expect(doc.layers.dem).toEqual({ kind: 'points', visible: true, pointSize: 3, opacity: 0.7, colormap: 'Grayscale' });
+    expect(doc.remote.dem).toEqual({ outline: true, settings: { resolution: 2 } });
+    expect(doc.camera).toEqual(camera);
+  });
+
+  it('opens version 1 saved views and links', async () => {
+    expect(parseView(JSON.stringify(v1)).layers.a.visible).toBe(false);
+  });
+
+  it('leaves other input for validation to judge', () => {
+    expect(upgradeDocument(null)).toBeNull();
+    expect(() => validateDocument(upgradeDocument({ v: 1, surfaces: 'x' }))).toThrow();
   });
 });
 
@@ -81,18 +137,18 @@ describe('DocumentStore', () => {
     const before = store.doc;
     const effective = store.apply(
       [
-        { path: ['surfaces', 'a', 'opacity'], value: 0.5 },
-        { path: ['surfaces', 'b', 'opacity'], value: 1 },
+        { path: ['layers', 'a', 'opacity'], value: 0.5 },
+        { path: ['layers', 'b', 'opacity'], value: 1 },
       ],
       'ui',
     );
-    expect(effective).toEqual([{ path: ['surfaces', 'a', 'opacity'], value: 0.5 }]);
-    expect(store.doc.surfaces.a.opacity).toBe(0.5);
-    expect(before.surfaces.a.opacity).toBe(1);
-    expect(store.doc.surfaces.b).toBe(before.surfaces.b);
+    expect(effective).toEqual([{ path: ['layers', 'a', 'opacity'], value: 0.5 }]);
+    expect(store.doc.layers.a).toMatchObject({ opacity: 0.5 });
+    expect(before.layers.a).toMatchObject({ opacity: 1 });
+    expect(store.doc.layers.b).toBe(before.layers.b);
     expect(store.doc.remote).toBe(before.remote);
     expect(listener).toHaveBeenCalledWith(store.doc, before, effective, 'ui');
-    store.apply([{ path: ['surfaces', 'a', 'opacity'], value: 0.5 }], 'ui');
+    store.apply([{ path: ['layers', 'a', 'opacity'], value: 0.5 }], 'ui');
     expect(listener).toHaveBeenCalledTimes(1);
   });
 
@@ -109,7 +165,7 @@ describe('DocumentStore', () => {
     const listener = vi.fn();
     store.subscribe(listener);
     store.replace(base(), 'load');
-    expect(Object.keys(store.doc.surfaces)).toEqual(['a', 'b']);
+    expect(Object.keys(store.doc.layers)).toEqual(['a', 'b', STATE_LINES, 'dem']);
     expect(listener.mock.calls[0][3]).toBe('load');
   });
 });
@@ -121,10 +177,10 @@ describe('diffDocuments', () => {
     store.apply(
       [
         { path: ['scene', 'verticalExaggeration'], value: 10 },
-        { path: ['surfaces', 'b', 'visible'], value: false },
-        { path: ['boundaries', 'county', 'width'], value: 2 },
+        { path: ['layers', 'b', 'visible'], value: false },
+        { path: ['layers', STATE_LINES, 'width'], value: 2 },
         { path: ['remote', 'dem', 'settings', 'resolution'], value: 3 },
-        { path: ['remote', 'dem', 'visible'], value: true },
+        { path: ['remote', 'dem', 'outline'], value: true },
         { path: ['camera'], value: camera },
       ],
       'ui',
@@ -132,19 +188,23 @@ describe('diffDocuments', () => {
     const d = diffDocuments(a, store.doc);
     expect(d.verticalExaggeration).toBe(true);
     expect(d.colorMode).toBe(false);
-    expect(d.surfaces).toEqual(['b']);
-    expect(d.lines).toEqual(['county']);
-    expect(d.lineFields).toEqual({ county: ['width'] });
-    expect(d.drapeTarget).toBe(false);
-    expect(d.remote).toEqual({ dem: { fields: ['visible'], settings: ['resolution'] } });
+    expect(d.layers).toEqual({ b: ['visible'], [STATE_LINES]: ['width'] });
+    expect(d.remote).toEqual({ dem: { fields: ['outline'], settings: ['resolution'] } });
     expect(d.camera).toBe(true);
   });
 
   it('finds nothing between equal documents', () => {
     const d = diffDocuments(base(), base());
-    expect(d.surfaces).toEqual([]);
+    expect(d.layers).toEqual({});
     expect(d.remote).toEqual({});
-    expect(d.camera || d.verticalExaggeration || d.drapeTarget).toBe(false);
+    expect(d.camera || d.verticalExaggeration).toBe(false);
+  });
+
+  it('lists every key of an added or removed layer', () => {
+    const a = base();
+    const b = { ...a, layers: { ...a.layers, extra: { kind: 'surface' as const, visible: true, opacity: 1 } } };
+    expect(diffDocuments(a, b).layers).toEqual({ extra: ['kind', 'visible', 'opacity'] });
+    expect(diffDocuments(b, a).layers).toEqual({ extra: ['kind', 'visible', 'opacity'] });
   });
 });
 
@@ -167,7 +227,7 @@ describe('saved views', () => {
     const big = 'x'.repeat(MAX_VIEW_BYTES + 1);
     expect(() => parseView(big)).toThrow(ViewTooLargeError);
     await expect(readViewFile(new Blob([big]))).rejects.toThrow(ViewTooLargeError);
-    const huge = { ...doc, surfaces: Object.fromEntries(Array.from({ length: 40_000 }, (_, i) => [`s${i}`, { visible: true, opacity: 1 }])) };
+    const huge = { ...doc, layers: Object.fromEntries(Array.from({ length: 40_000 }, (_, i) => [`s${i}`, { kind: 'surface' as const, visible: true, opacity: 1 }])) };
     expect(() => serializeView(huge)).toThrow(ViewTooLargeError);
   });
 
@@ -183,6 +243,6 @@ describe('saved views', () => {
     await expect(parseViewHash('#view=!!')).rejects.toThrow(/damaged/);
     await expect(parseViewHash('#view=AAAA')).rejects.toThrow();
     expect(() => parseView('{')).toThrow(/not JSON/);
-    expect(() => parseView('{"v":1}')).toThrow(/missing/);
+    expect(() => parseView('{"v":2}')).toThrow(/missing/);
   });
 });

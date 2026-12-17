@@ -2,35 +2,40 @@ import '@kitware/vtk.js/Rendering/Profiles/Geometry';
 import vtkGenericRenderWindow from '@kitware/vtk.js/Rendering/Misc/GenericRenderWindow';
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
+import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
+import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Constants';
+import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
+import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
+import { gridStats } from '../data/grid';
+import type { LayerData, LayerInfo } from '../data/layerData';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
-import {
-  domainExtent,
-  domainFrame,
-  fromDomainFrame,
-  toDomainFrame,
-  type CameraState,
-  type DomainFrame,
-} from '../model/camera';
+import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
-import { documentFor, type ViewerDocument } from '../model/document';
+import {
+  COUNTY_LINES,
+  DEFAULT_LINES,
+  defaultLayerSettings,
+  documentFor,
+  STATE_LINES,
+  type DocumentTarget,
+  type LayerSettings,
+  type LayerTarget,
+  type ViewerDocument,
+} from '../model/document';
 import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
 import { remoteSources } from '../remote/sources';
 import type { RemoteSource } from '../remote/types';
-import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget } from './boundaries/drape';
-import { BoundaryLayer, type BoundaryKind } from './boundaryLayer';
+import { flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget, type Line2 } from './boundaries/drape';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } from './colorMap';
 import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
+import { LineLayer } from './lineLayer';
 import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
-import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
-import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Constants';
-import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
-import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { PointCloudLayer } from './pointCloud';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
@@ -46,36 +51,35 @@ export interface RemoteRuntime {
   legend: Legend | null;
 }
 
+/** A layer as the UI lists it: what it is and where its data came from, and its loading state. */
+export interface LayerStatus extends LayerInfo {
+  /** Whether its data is there: bundled lines load the first time they are shown; remote layers fetch on request. */
+  data: 'none' | 'loading' | 'ready' | 'error';
+  error: string;
+}
+
 /** What {@link SceneEngine.pick} found: scene CRS coordinates of the hit, and its elevation in feet. */
 export type PickResult =
   /** On a surface's triangle, with the grid node nearest the hit and its value (NaN when empty). */
   | { kind: 'surface'; layer: string; x: number; y: number; z: number; node: { i: number; j: number }; value: number }
-  /** A remote layer's point, by its index in the layer's latest data. */
+  /** A point layer's point, by its index in the layer's latest data. */
   | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number };
-
-export interface BoundaryRuntime {
-  status: 'idle' | 'loading' | 'ready' | 'error';
-  error: string;
-  attribution: string;
-  /** Surfaces the lines can drape on, the flat plane first. */
-  targets: { id: string; label: string }[];
-}
 
 /** What the engine derives from the data and the document; the UI shows it but never sets it. */
 export interface EngineStatus {
   phase: 'loading' | 'ready' | 'missing' | 'error';
   error: string;
   datumWarning: string;
-  /** Ids of a saved view that the dataset does not have. */
+  /** Ids of a saved view that this viewer does not have. */
   ignoredIds: string[];
-  /** In display order. */
-  surfaces: { id: string; label: string; color: string }[];
+  /** Every layer, in display order: surfaces (the dataset's first), then lines, then points. */
+  layers: LayerStatus[];
+  /** Surfaces lines can drape on, the flat plane first; empty without a coordinate system. */
+  drapeTargets: { id: string; label: string }[];
   /** The range the surfaces' elevation colors span. */
   legend: Legend;
-  /** Empty without a coordinate system. */
+  /** By remote source id; empty without a coordinate system. */
   remote: Record<string, RemoteRuntime>;
-  /** Null without a coordinate system. */
-  boundaries: BoundaryRuntime | null;
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
 }
@@ -84,19 +88,44 @@ export interface EngineOptions {
   store: DocumentStore;
   baseUrl?: string;
   fetch?: Fetch;
-  /** Applied when the dataset loads, for the surfaces and sources it has. */
+  /** Applied when the dataset loads, for the layers and sources it has. */
   initialView?: ViewerDocument;
   sources?: RemoteSource<object>[];
 }
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
 const BACKGROUND: Vec3 = [0.12, 0.12, 0.14];
-const KINDS: BoundaryKind[] = ['state', 'county'];
+const KIND_ORDER = { surface: 0, lines: 1, points: 2 } as const;
+
+/** The bundled lines: one JSON file holds both. */
+const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
+  { info: { id: STATE_LINES, label: 'State lines', kind: 'lines', origin: 'bundled' }, key: 'state' },
+  { info: { id: COUNTY_LINES, label: 'County lines', kind: 'lines', origin: 'bundled' }, key: 'county' },
+];
+
+/** One layer: its description, its vtk.js view once it has one, and what its kind needs. */
+interface LayerEntry {
+  info: LayerInfo;
+  /** Null until a surface or lines layer has data (a surface is built from its grid). */
+  view: SurfaceLayer | PointCloudLayer | LineLayer | null;
+  /** A surface's grid and statistics. */
+  surface?: Surface;
+  /** Lines in scene x/y, and for bundled lines, how to load them the first time they are shown. */
+  lines?: Line2[];
+  loadLines?: () => Promise<Line2[]>;
+  remote?: { controller: RemoteLayerController<object>; outline: FetchOutlineLayer; source: RemoteSource<object> };
+  data: LayerStatus['data'];
+  error: string;
+}
 
 /**
  * The vtk.js scene. It draws what the document says, writes the camera back to it, and reports
  * what it derives (load state, legends, remote layer progress) through `status`. Nothing here
  * depends on Vue: any UI, or a remote peer through the store, can drive it.
+ *
+ * Every layer goes through one registry, whatever its origin: the dataset's surfaces, the remote
+ * sources, the bundled boundary lines, and layers put in at run time ({@link putLayer}). Each kind
+ * (surface, points, lines) has one way to be drawn and one shape of document entry.
  */
 export class SceneEngine {
   private readonly store: DocumentStore;
@@ -116,28 +145,24 @@ export class SceneEngine {
     error: '',
     datumWarning: '',
     ignoredIds: [],
-    surfaces: [],
+    layers: [],
+    drapeTargets: [],
     legend: { range: [0, 0], gradient: '' },
     remote: {},
-    boundaries: null,
     extent: null,
   };
 
   private ready = false;
   private disposed = false;
-  private layers: SurfaceLayer[] = [];
-  private surfaceEntries: Surface[] = [];
+  private readonly entries = new Map<string, LayerEntry>();
   private elevationLut: vtkColorTransferFunction | null = null;
-  /** zmin to zmax over all surfaces: their range when not sharing a scale. */
-  private surfaceRange: Range | null = null;
   private transform: SceneTransform | null = null;
-  private remotes = new Map<string, { layer: PointCloudLayer; controller: RemoteLayerController<object> }>();
-  private outlines = new Map<string, FetchOutlineLayer>();
-  private remoteOrigin: Vec3 = [0, 0, 0];
-  /** Top of the shown remote layers without stray spikes, for the flat drape plane. */
-  private remoteTop: number | null = null;
-  private boundaryLayer: BoundaryLayer | null = null;
-  private boundaryLoading: Promise<void> | null = null;
+  /** Origin for layers placed after loading (remote, lines, put): the center of the dataset. */
+  private sceneOrigin: Vec3 = [0, 0, 0];
+  /** Top of the shown point layers without stray spikes, for the flat drape plane. */
+  private pointsTop: number | null = null;
+  private flatTarget: DrapeTarget | null = null;
+  private bundledLines: Promise<BoundaryData> | null = null;
   private lastViewChanged = 0;
   readonly motion: CameraMotion;
 
@@ -214,7 +239,7 @@ export class SceneEngine {
     }
   }
 
-  /** Applies a saved view to this dataset; ids it does not have are reported in `status.ignoredIds`. */
+  /** Applies a saved view to these layers; ids it does not have are reported in `status.ignoredIds`. */
   openView(view: ViewerDocument, origin: Origin): void {
     const { doc, ignored } = documentFor(this.documentTarget(), view);
     this.update({ ignoredIds: ignored });
@@ -242,29 +267,69 @@ export class SceneEngine {
   };
 
   fetchRemote(id: string): void {
-    const remote = this.remotes.get(id);
+    const remote = this.entries.get(id)?.remote;
     if (!remote) return;
     const state = remote.controller.state;
     // Fetch first, so that showing the layer does not start a second plan.
     void remote.controller.fetch({ confirmed: state.status === 'over-budget' && state.planCurrent });
-    this.store.set(['remote', id, 'visible'], true, ENGINE);
+    this.store.set(['layers', id, 'visible'], true, ENGINE);
   }
 
   checkRemote(id: string): void {
-    void this.remotes.get(id)?.controller.check();
+    void this.entries.get(id)?.remote?.controller.check();
   }
 
   cancelRemote(id: string): void {
-    this.remotes.get(id)?.controller.cancel();
+    this.entries.get(id)?.remote?.controller.cancel();
   }
 
   /**
-   * Null until the CRS is loaded. The ground in view is clipped to the surfaces' extent. `maxDistance`
+   * Adds a layer, or replaces the data of one added this way, from Python, a file or an analysis.
+   * A new layer gets a document entry with its kind's defaults; a replaced one keeps its settings.
+   * Lines in lon/lat need the coordinate system. Throws if the id belongs to another origin or kind.
+   */
+  putLayer(info: Omit<LayerInfo, 'origin'>, data: LayerData): void {
+    if (!this.ready || this.disposed) throw new Error('the scene is not ready');
+    if (typeof info.id !== 'string' || info.id === '' || info.id.length > 200) throw new Error('a layer needs an id');
+    if (info.kind !== data.kind) throw new Error(`layer ${info.id}: data is ${data.kind}, not ${info.kind}`);
+    const existing = this.entries.get(info.id);
+    if (existing && (existing.info.origin !== 'put' || existing.info.kind !== info.kind)) {
+      throw new Error(`layer ${info.id} already exists as a ${existing.info.origin} ${existing.info.kind} layer`);
+    }
+    const entry = existing ?? this.register({ ...info, origin: 'put' });
+    entry.info = { ...info, origin: 'put' };
+    const settings = this.store.doc.layers[info.id];
+    if (settings?.kind !== info.kind) this.store.set(['layers', info.id], defaultLayerSettings(info.kind), ENGINE);
+    this.setLayerData(entry, data);
+  }
+
+  /** Removes a layer added with {@link putLayer}, and its document entry. */
+  removeLayer(id: string): void {
+    const entry = this.entries.get(id);
+    if (!entry || entry.info.origin !== 'put') throw new Error(`no layer ${id} to remove`);
+    this.removeView(entry);
+    this.entries.delete(id);
+    const { [id]: _removed, ...layers } = this.store.doc.layers;
+    this.store.set(['layers'], layers, ENGINE);
+    if (entry.info.kind === 'surface') this.surfacesChanged();
+    if (entry.info.kind === 'points') this.pointsTopChanged();
+    this.colorScalesChanged();
+    this.publishLayers();
+    this.render();
+  }
+
+  /** A surface layer's grid, for analysis and for sending to Python. */
+  surfaceGrid(id: string): Surface | null {
+    return this.entries.get(id)?.surface ?? null;
+  }
+
+  /**
+   * Null until the CRS is loaded. The ground in view is clipped to the dataset's extent. `maxDistance`
    * is in scene units; by default, corners past the horizon reach across the whole extent.
    */
   viewFootprint(maxDistance?: number, groundFt?: number): Footprint | null {
     const transform = this.transform;
-    if (!transform || this.layers.length === 0) return null;
+    if (!transform || this.datasetSurfaces().length === 0) return null;
     const b = this.sceneBounds(1);
     const domain: Box = [b[0], b[1], b[2], b[3]];
     const [width, height] = this.grw.getApiSpecificRenderWindow().getSize();
@@ -313,9 +378,10 @@ export class SceneEngine {
     const { prop, attributeID: cell } = node?.getProperties() ?? {};
     if (!prop || cell === undefined || this.disposed) return null;
 
-    const at = this.layers.findIndex((l) => l.actors.includes(prop as vtkActor));
-    if (at >= 0) {
-      const corners = this.layers[at].cellTriangle(cell);
+    const entry = [...this.entries.values()].find((e) => e.view?.actors.includes(prop as vtkActor));
+    if (!entry) return null;
+    if (entry.view instanceof SurfaceLayer && entry.surface) {
+      const corners = entry.view.cellTriangle(cell);
       if (!corners) return null;
       // The ray through the selected pixel's center, near to far plane, in scene coordinates
       // (exaggeration undone). The selector reports what is drawn at the center.
@@ -324,16 +390,15 @@ export class SceneEngine {
       const [cx, cy] = [x + 0.5, y + 0.5];
       const hit = lineTriangle(scene(view.displayToWorld(cx, cy, 0, renderer)), scene(view.displayToWorld(cx, cy, 1, renderer)), ...corners);
       if (!hit) return null;
-      const { grid, id } = this.surfaceEntries[at];
+      const { grid } = entry.surface;
       const i = Math.min(grid.nx - 1, Math.max(0, Math.round((hit.point[0] - grid.xmin) / grid.dx)));
       const j = Math.min(grid.ny - 1, Math.max(0, Math.round((hit.point[1] - grid.ymin) / grid.dy)));
       const [hx, hy, hz] = hit.point;
-      return { kind: 'surface', layer: id, x: hx, y: hy, z: hz, node: { i, j }, value: grid.values[j * grid.nx + i] };
+      return { kind: 'surface', layer: entry.info.id, x: hx, y: hy, z: hz, node: { i, j }, value: grid.values[j * grid.nx + i] };
     }
-    for (const [id, { layer }] of this.remotes) {
-      if (!layer.actors.includes(prop as vtkActor)) continue;
-      const p = layer.pointAt(cell);
-      return p && { kind: 'point', layer: id, x: p[0], y: p[1], z: p[2], index: cell };
+    if (entry.view instanceof PointCloudLayer) {
+      const p = entry.view.pointAt(cell);
+      return p && { kind: 'point', layer: entry.info.id, x: p[0], y: p[1], z: p[2], index: cell };
     }
     return null;
   }
@@ -347,17 +412,12 @@ export class SceneEngine {
     this.resizeObserver.disconnect();
     for (const s of this.subscriptions) s.unsubscribe();
     this.subscriptions = [];
-    for (const { layer, controller } of this.remotes.values()) {
-      controller.dispose();
-      layer.dispose();
+    for (const entry of this.entries.values()) {
+      entry.remote?.controller.dispose();
+      entry.remote?.outline.dispose();
+      entry.view?.dispose();
     }
-    this.remotes.clear();
-    for (const outline of this.outlines.values()) outline.dispose();
-    this.outlines.clear();
-    this.boundaryLayer?.dispose();
-    this.boundaryLayer = null;
-    for (const layer of this.layers) layer.dispose();
-    this.layers = [];
+    this.entries.clear();
     this.elevationLut?.delete();
     this.elevationLut = null;
     this.grw.delete();
@@ -365,45 +425,138 @@ export class SceneEngine {
     this.interactionListeners.clear();
   }
 
-  // Loading
+  // The registry
 
-  private documentTarget() {
-    return {
-      surfaceIds: this.surfaceEntries.map((s) => s.id),
-      remote: this.sources.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })),
-    };
+  /** Adds an entry with no data yet; its document entry is the caller's business. */
+  private register(info: LayerInfo): LayerEntry {
+    const entry: LayerEntry = { info, view: null, data: 'none', error: '' };
+    this.entries.set(info.id, entry);
+    this.publishLayers();
+    return entry;
   }
+
+  /** Puts `view` in the scene for `entry`, replacing any old one, and applies the entry's settings. */
+  private attachView(entry: LayerEntry, view: NonNullable<LayerEntry['view']>): void {
+    this.removeView(entry);
+    entry.view = view;
+    view.setZScale(this.store.doc.scene.verticalExaggeration);
+    const renderer = this.grw.getRenderer();
+    for (const actor of view.actors) renderer.addActor(actor);
+    const settings = this.store.doc.layers[entry.info.id];
+    if (settings) this.applyLayer(entry.info.id, Object.keys(settings), this.store.doc);
+  }
+
+  private removeView(entry: LayerEntry): void {
+    if (!entry.view) return;
+    const renderer = this.grw.getRenderer();
+    for (const actor of entry.view.actors) renderer.removeActor(actor);
+    entry.view.dispose();
+    entry.view = null;
+  }
+
+  /** The one way data reaches a layer, whatever its origin. */
+  private setLayerData(entry: LayerEntry, data: LayerData): void {
+    if (data.kind !== entry.info.kind) throw new Error(`layer ${entry.info.id}: data is ${data.kind}, not ${entry.info.kind}`);
+    switch (data.kind) {
+      case 'surface': {
+        const { id, label, color } = entry.info;
+        entry.surface = { id, label, color: color ?? '#9a9a9a', grid: data.grid, ...gridStats(data.grid) };
+        this.attachView(entry, new SurfaceLayer(entry.surface));
+        this.surfacesChanged();
+        break;
+      }
+      case 'points': {
+        let view = entry.view;
+        if (!(view instanceof PointCloudLayer)) {
+          view = new PointCloudLayer(entry.info.id, entry.info.label);
+          this.attachView(entry, view);
+        }
+        view.setData(data.points);
+        this.pointsTopChanged();
+        break;
+      }
+      case 'lines': {
+        if (data.coordinates === 'lonlat' && !this.transform) throw new Error('lines in lon/lat need the coordinate system');
+        entry.lines = data.coordinates === 'lonlat' ? projectLines(data.lines, this.transform!) : data.lines;
+        let view = entry.view;
+        if (!(view instanceof LineLayer)) {
+          const s = this.store.doc.layers[entry.info.id];
+          view = new LineLayer(entry.info.id, this.sceneOrigin, s?.kind === 'lines' ? s : defaultLayerSettings('lines'));
+          this.attachView(entry, view);
+        }
+        view.setLines(entry.lines);
+        view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
+        break;
+      }
+    }
+    entry.data = 'ready';
+    entry.error = '';
+    this.colorScalesChanged();
+    this.publishLayers();
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
+  }
+
+  private datasetSurfaces(): Surface[] {
+    const out: Surface[] = [];
+    for (const e of this.entries.values()) if (e.info.origin === 'dataset' && e.surface) out.push(e.surface);
+    return out;
+  }
+
+  private surfaces(): Surface[] {
+    const out: Surface[] = [];
+    for (const e of this.entries.values()) if (e.surface) out.push(e.surface);
+    return out;
+  }
+
+  /** The layers this viewer has, for documents: every registered one, and those that come later. */
+  private documentTarget(): DocumentTarget {
+    const layers: LayerTarget[] = [...this.entries.values()].map((e) => ({ id: e.info.id, kind: e.info.kind }));
+    const known = new Set(layers.map((l) => l.id));
+    for (const { info } of BUNDLED_LINES) {
+      if (!known.has(info.id)) layers.push({ id: info.id, kind: 'lines' });
+    }
+    for (const s of this.sources) if (!known.has(s.id)) layers.push({ id: s.id, kind: s.kind });
+    for (const l of layers) if (l.id in DEFAULT_LINES) l.defaults = DEFAULT_LINES[l.id as keyof typeof DEFAULT_LINES];
+    return { layers, remote: this.sources.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })) };
+  }
+
+  // Loading
 
   private async loadScene(): Promise<void> {
     const dataset = await loadDataset(this.baseUrl, this.fetchFn);
     if (this.disposed) return;
-    const entries = dataset.surfaces;
-    this.surfaceEntries = entries;
-    this.layers = entries.map((e) => new SurfaceLayer(e));
-    const zmin = Math.min(...entries.map((e) => e.zmin));
-    const zmax = Math.max(...entries.map((e) => e.zmax));
-    this.surfaceRange = [zmin, zmax];
+    for (const s of dataset.surfaces) {
+      const entry = this.register({ id: s.id, label: s.label, kind: 'surface', origin: 'dataset', color: s.color });
+      entry.surface = s;
+      entry.data = 'ready';
+    }
+    const surfaces = dataset.surfaces;
+    const zmin = Math.min(...surfaces.map((e) => e.zmin));
+    const zmax = Math.max(...surfaces.map((e) => e.zmax));
 
     const { doc, ignored } = documentFor(this.documentTarget(), this.initialView);
     this.store.replace(doc, LOAD);
     this.elevationLut = buildElevationLut(zmin, zmax, doc.scene.colormap);
-    const renderer = this.grw.getRenderer();
-    for (const layer of this.layers) for (const actor of layer.actors) renderer.addActor(actor);
-
+    // Views go in after the document, so each takes its settings from it.
     this.ready = true;
+    for (const s of surfaces) this.attachView(this.entries.get(s.id)!, new SurfaceLayer(s));
+    const b = this.sceneBounds(1);
+    this.sceneOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
+    this.flatTarget = flatDrapeTarget(surfaces, null);
+
     this.update({
       phase: 'ready',
       ignoredIds: ignored,
-      surfaces: entries.map(({ id, label, color }) => ({ id, label, color })),
       legend: { range: [zmin, zmax], gradient: cssGradient(this.elevationLut, zmin, zmax) },
-      extent: domainExtent(this.sceneBounds(1)),
+      extent: domainExtent(b),
     });
     this.applyDiff(everything(this.store.doc), this.store.doc, LOAD);
 
     await this.loadCrs(dataset);
     if (this.disposed) return;
     this.createRemoteLayers();
-    this.createBoundaryLayer();
+    this.createBundledLines();
   }
 
   /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
@@ -417,39 +570,24 @@ export class SceneEngine {
     }
   }
 
-  /** Layers start empty. They need the CRS, so there are none without it. */
+  /** Remote layers need the CRS, so there are none without it. Point layers start empty. */
   private createRemoteLayers(): void {
     if (!this.transform) return;
     const renderer = this.grw.getRenderer();
-    const b = this.sceneBounds(1);
-    this.remoteOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
-    const ve = this.store.doc.scene.verticalExaggeration;
     const runtime: Record<string, RemoteRuntime> = {};
-
     for (const source of this.sources) {
-      const layer = new PointCloudLayer(source.id, source.label);
-      layer.setZScale(ve);
-      for (const actor of layer.actors) renderer.addActor(actor);
-      const outline = new FetchOutlineLayer(source.id, this.remoteOrigin);
-      outline.setZScale(ve);
+      const entry = this.register({ id: source.id, label: source.label, kind: source.kind, origin: 'remote', attribution: source.attribution });
+      const outline = new FetchOutlineLayer(source.id, this.sceneOrigin);
+      outline.setZScale(this.store.doc.scene.verticalExaggeration);
       renderer.addActor(outline.actor);
-      this.outlines.set(source.id, outline);
-
       const controller = new RemoteLayerController<object>({
         source,
         getView: () => this.remoteView(),
         onChange: (state) => this.updateRemote(source.id, { state }),
-        layer: {
-          setData: (data) => {
-            layer.setData(data);
-            this.colorScalesChanged();
-            this.remoteTopChanged();
-            renderer.resetCameraClippingRange();
-            this.render();
-          },
-        },
+        layer: { setData: (data) => this.setLayerData(entry, data) },
       });
-      this.remotes.set(source.id, { layer, controller });
+      entry.remote = { controller, outline, source };
+      if (source.kind === 'points') this.attachView(entry, new PointCloudLayer(source.id, source.label));
       runtime[source.id] = { state: controller.state, legend: null };
     }
     this.update({ remote: runtime });
@@ -458,44 +596,104 @@ export class SceneEngine {
     this.render();
   }
 
-  /** Lines start hidden. They need the CRS, so there are none without it. */
-  private createBoundaryLayer(): void {
-    if (!this.transform) return;
-    const b = this.sceneBounds(1);
-    const layer = new BoundaryLayer([Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0]);
-    layer.setZScale(this.store.doc.scene.verticalExaggeration);
-    for (const actor of layer.actors) this.grw.getRenderer().addActor(actor);
-    this.boundaryLayer = layer;
-    this.update({ boundaries: { status: 'idle', error: '', attribution: '', targets: this.drapeTargets().map(({ id, label }) => ({ id, label })) } });
-    this.applyBoundaries(KINDS, { state: ['color', 'width'], county: ['color', 'width'] }, true, this.store.doc);
+  /** Bundled lines need the CRS. Their JSON is large, so it loads the first time either is shown. */
+  private createBundledLines(): void {
+    const transform = this.transform;
+    if (!transform) return;
+    for (const { info, key } of BUNDLED_LINES) {
+      const entry = this.register(info);
+      entry.loadLines = async () => {
+        this.bundledLines ??= import('./boundaries/il-boundaries.json').then((m) => m.default as unknown as BoundaryData);
+        const data = await this.bundledLines;
+        entry.info = { ...entry.info, attribution: `${data.source}, ${data.vintage}` };
+        return data[key];
+      };
+    }
+    this.publishDrapeTargets();
+    for (const { info } of BUNDLED_LINES) {
+      const s = this.store.doc.layers[info.id];
+      if (s?.visible) void this.ensureLines(this.entries.get(info.id)!);
+    }
+  }
+
+  /** Loads lines that load on demand; later calls wait for the same load. */
+  private async ensureLines(entry: LayerEntry): Promise<void> {
+    if (entry.data !== 'none' || !entry.loadLines) return;
+    entry.data = 'loading';
+    this.publishLayers();
+    try {
+      const lines = await entry.loadLines();
+      if (this.disposed) return;
+      this.setLayerData(entry, { kind: 'lines', lines, coordinates: 'lonlat' });
+    } catch (err) {
+      console.error(err);
+      entry.data = 'error';
+      entry.error = err instanceof Error ? err.message : String(err);
+      this.bundledLines = null;
+      this.publishLayers();
+    }
   }
 
   // Applying the document
 
   private applyDiff(d: DocumentDiff, doc: ViewerDocument, origin: Origin): void {
     if (d.verticalExaggeration) this.applyVerticalExaggeration(doc.scene.verticalExaggeration);
-    for (const id of d.surfaces) {
-      const layer = this.layers.find((l) => l.id === id);
-      const s = doc.surfaces[id];
-      if (!layer || !s) continue;
-      layer.setVisible(s.visible);
-      layer.setOpacity(s.opacity);
+    let colors = d.colorMode || d.colormap || d.surfacesShareScale;
+    for (const [id, fields] of Object.entries(d.layers)) {
+      const kind = this.entries.get(id)?.info.kind;
+      if (kind === 'surface' || kind === 'points') colors = true;
+      this.applyLayer(id, fields, doc);
     }
     if (d.colormap && this.elevationLut) applyColormap(this.elevationLut, doc.scene.colormap);
     for (const [id, r] of Object.entries(d.remote)) this.applyRemote(id, r, doc);
-    if (d.colorMode || d.colormap || d.surfacesShareScale || d.surfaces.length || Object.keys(d.remote).length) {
-      this.colorScalesChanged();
-    }
-    if (d.lines.length || d.drapeTarget) this.applyBoundaries(d.lines, d.lineFields, d.drapeTarget, doc);
+    if (colors) this.colorScalesChanged();
     if (d.camera && origin !== ENGINE) this.applyDocumentCamera(doc.camera, origin);
     this.render();
   }
 
+  /** Applies a layer's settings to its view: the one place each kind's settings take effect. */
+  private applyLayer(id: string, fields: string[], doc: ViewerDocument): void {
+    const entry = this.entries.get(id);
+    const s: LayerSettings | undefined = doc.layers[id];
+    if (!entry || !s || s.kind !== entry.info.kind) return;
+    const has = (f: string): boolean => fields.includes(f);
+    const view = entry.view;
+    switch (s.kind) {
+      case 'surface':
+        if (!(view instanceof SurfaceLayer)) return;
+        if (has('visible')) view.setVisible(s.visible);
+        if (has('opacity')) view.setOpacity(s.opacity);
+        return;
+      case 'points':
+        if (has('visible')) {
+          entry.remote?.controller.setActive(s.visible);
+          if (view) view.setVisible(s.visible);
+          this.pointsTopChanged();
+          this.grw.getRenderer().resetCameraClippingRange();
+        }
+        if (!(view instanceof PointCloudLayer)) return;
+        if (has('pointSize')) view.setPointSize(s.pointSize);
+        if (has('opacity')) view.setOpacity(s.opacity);
+        if (has('colormap')) {
+          view.setColormap(s.colormap);
+          this.updatePointsLegend(entry);
+        }
+        return;
+      case 'lines':
+        if (has('visible') && s.visible) void this.ensureLines(entry);
+        if (!(view instanceof LineLayer)) return;
+        if (has('color') || has('width')) view.setStyle({ color: s.color, width: s.width });
+        if (has('visible')) view.setVisible(s.visible);
+        if (has('drapeTarget')) view.setDrapeTarget(this.drapeTargetFor(s));
+        return;
+    }
+  }
+
   private applyVerticalExaggeration(ve: number): void {
-    for (const layer of this.layers) layer.setZScale(ve);
-    for (const { layer } of this.remotes.values()) layer.setZScale(ve);
-    this.boundaryLayer?.setZScale(ve);
-    for (const outline of this.outlines.values()) outline.setZScale(ve);
+    for (const entry of this.entries.values()) {
+      entry.view?.setZScale(ve);
+      entry.remote?.outline.setZScale(ve);
+    }
     this.grw.getRenderer().resetCameraClippingRange();
     this.viewChanged();
     // The camera stays put in the scene, which moves it in the domain frame.
@@ -520,34 +718,14 @@ export class SceneEngine {
   }
 
   private applyRemote(id: string, d: DocumentDiff['remote'][string], doc: ViewerDocument): void {
-    const remote = this.remotes.get(id);
+    const remote = this.entries.get(id)?.remote;
     const r = doc.remote[id];
     if (!remote || !r) return;
-    const { layer, controller } = remote;
-    for (const field of d.fields) {
-      switch (field) {
-        case 'visible':
-          layer.setVisible(r.visible);
-          controller.setActive(r.visible);
-          this.remoteTopChanged();
-          this.grw.getRenderer().resetCameraClippingRange();
-          break;
-        case 'outline':
-          this.outlines.get(id)?.setVisible(r.outline);
-          if (r.outline) this.updateOutlines();
-          break;
-        case 'pointSize':
-          layer.setPointSize(r.pointSize);
-          break;
-        case 'opacity':
-          layer.setOpacity(r.opacity);
-          break;
-        case 'colormap':
-          layer.setColormap(r.colormap);
-          this.updateRemoteLegend(id);
-          break;
-      }
+    if (d.fields.includes('outline')) {
+      remote.outline.setVisible(r.outline);
+      if (r.outline) this.updateOutlines();
     }
+    const { controller } = remote;
     const coerced: [string, unknown][] = [];
     for (const key of d.settings) {
       if (!(key in r.settings)) continue;
@@ -566,137 +744,95 @@ export class SceneEngine {
     }
   }
 
-  private applyBoundaries(
-    kinds: BoundaryKind[],
-    fields: DocumentDiff['lineFields'],
-    drape: boolean,
-    doc: ViewerDocument,
-  ): void {
-    const layer = this.boundaryLayer;
-    if (!layer) return;
-    let shownChanged = false;
-    for (const kind of kinds) {
-      const f = fields[kind] ?? [];
-      const s = doc.boundaries[kind];
-      if (f.includes('color') || f.includes('width')) layer.setStyle(kind, { color: s.color, width: s.width });
-      if (f.includes('visible')) shownChanged = true;
-    }
-    if (drape && this.current.boundaries?.status === 'ready') layer.setDrapeTarget(this.drapeTarget(doc));
-    if (shownChanged || (kinds.length === KINDS.length && drape)) void this.applyShownBoundaries();
-  }
+  // Draping
 
-  /** The JSON is large, so it is loaded the first time a line type is shown. */
-  private async applyShownBoundaries(): Promise<void> {
-    const layer = this.boundaryLayer;
-    if (!layer) return;
-    const wanted = () => this.store.doc.boundaries;
-    if (wanted().state.visible || wanted().county.visible) await this.ensureBoundariesLoaded();
-    if (this.disposed || layer !== this.boundaryLayer) return;
-    // Reads the document after loading, so lines hidden meanwhile stay hidden.
-    const ready = this.current.boundaries?.status === 'ready';
-    for (const kind of KINDS) layer.setKindVisible(kind, ready && wanted()[kind].visible);
-    this.render();
-  }
-
-  private ensureBoundariesLoaded(): Promise<void> {
-    const layer = this.boundaryLayer;
-    const transform = this.transform;
-    if (!layer || !transform || this.current.boundaries?.status === 'ready') return Promise.resolve();
-    this.boundaryLoading ??= (async () => {
-      this.updateBoundaries({ status: 'loading' });
-      try {
-        const data = (await import('./boundaries/il-boundaries.json')).default as unknown as BoundaryData;
-        layer.setLines('state', projectLines(data.state, transform));
-        layer.setLines('county', projectLines(data.county, transform));
-        layer.setDrapeTarget(this.drapeTarget(this.store.doc));
-        layer.attribution = `${data.source}, ${data.vintage}`;
-        this.updateBoundaries({ status: 'ready', attribution: layer.attribution });
-      } catch (err) {
-        console.error(err);
-        this.updateBoundaries({ status: 'error', error: err instanceof Error ? err.message : String(err) });
-        this.boundaryLoading = null;
-      }
-    })();
-    return this.boundaryLoading;
-  }
-
+  /** Surfaces lines can drape on: the flat plane over the data, then every surface layer. */
   private drapeTargets(): DrapeTarget[] {
-    const flat = flatDrapeTarget(this.surfaceEntries, this.remoteTop);
-    return flat ? [flat, ...this.surfaceEntries] : [...this.surfaceEntries];
+    const surfaces = this.surfaces();
+    return this.flatTarget ? [this.flatTarget, ...surfaces] : surfaces;
   }
 
-  private drapeTarget(doc: ViewerDocument): DrapeTarget | null {
+  private drapeTargetFor(s: LayerSettings | undefined): DrapeTarget | null {
     const targets = this.drapeTargets();
-    const id = doc.boundaries.drapeTarget;
+    const id = s?.kind === 'lines' ? s.drapeTarget : null;
     return (id === null ? targets[0] : targets.find((t) => t.id === id)) ?? targets[0] ?? null;
+  }
+
+  /** Surfaces were added, replaced or removed: the flat plane, the target list and the lines follow. */
+  private surfacesChanged(): void {
+    this.flatTarget = flatDrapeTarget(this.datasetSurfaces(), this.pointsTop);
+    this.publishDrapeTargets();
+    this.redrapeLines();
+  }
+
+  private redrapeLines(): void {
+    const doc = this.store.doc;
+    for (const entry of this.entries.values()) {
+      if (entry.view instanceof LineLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
+    }
+  }
+
+  /** The flat drape plane stays above the shown point layers, apart from their stray spikes. */
+  private pointsTopChanged(): void {
+    const doc = this.store.doc;
+    const tops: number[] = [];
+    for (const entry of this.entries.values()) {
+      const view = entry.view;
+      if (view instanceof PointCloudLayer && doc.layers[entry.info.id]?.visible && view.elevationRange && view.top !== null) tops.push(view.top);
+    }
+    const top = tops.length > 0 ? Math.max(...tops) : null;
+    if (top === this.pointsTop) return;
+    this.pointsTop = top;
+    if (this.datasetSurfaces().length) this.surfacesChanged();
   }
 
   // Colors
 
-  /** zmin to zmax of the shown surfaces, or null when none is shown or they are not colored by elevation. */
-  private shownSurfaceRange(doc: ViewerDocument): Range | null {
-    if (doc.scene.colorMode !== 'elevation') return null;
+  /** zmin to zmax of `surfaces`, or null if there are none. */
+  private static range(surfaces: Surface[]): Range | null {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const entry of this.surfaceEntries) {
-      if (!doc.surfaces[entry.id]?.visible) continue;
-      lo = Math.min(lo, entry.zmin);
-      hi = Math.max(hi, entry.zmax);
+    for (const s of surfaces) {
+      lo = Math.min(lo, s.zmin);
+      hi = Math.max(hi, s.zmax);
     }
     return lo <= hi ? [lo, hi] : null;
   }
 
-  /** Applies the shared or own color range to the surfaces and every remote layer, and updates the legends. */
+  /** Applies the shared or own color range to the surfaces and every point layer, and updates the legends. */
   private colorScalesChanged(): void {
     const doc = this.store.doc;
-    const remoteLayers = this.sources.map((s) => ({ id: s.id, layer: this.remotes.get(s.id)?.layer }));
+    const surfaces = this.surfaces();
+    const shown = doc.scene.colorMode === 'elevation' ? SceneEngine.range(surfaces.filter((s) => doc.layers[s.id]?.visible)) : null;
+    const points = [...this.entries.values()].filter((e): e is LayerEntry & { view: PointCloudLayer } => e.view instanceof PointCloudLayer);
     const members: ScaleMember[] = [
-      { own: this.surfaceRange, contributes: doc.scene.surfacesShareScale ? this.shownSurfaceRange(doc) : null },
-      ...remoteLayers.map(({ id, layer }) => ({
-        own: layer?.elevationRange ?? null,
-        contributes: doc.remote[id]?.visible ? (layer?.elevationRange ?? null) : null,
+      { own: SceneEngine.range(surfaces), contributes: doc.scene.surfacesShareScale ? shown : null },
+      ...points.map(({ info, view }) => ({
+        own: view.elevationRange ?? null,
+        contributes: doc.layers[info.id]?.visible ? (view.elevationRange ?? null) : null,
       })),
     ];
-    const [surfaces, ...remoteRanges] = colorRanges(members, true);
-    if (this.elevationLut && surfaces) {
-      const [lo, hi] = surfaces;
+    const [surfaceRange, ...pointRanges] = colorRanges(members, true);
+    if (surfaceRange) {
+      const [lo, hi] = surfaceRange;
+      this.elevationLut ??= buildElevationLut(lo, hi, doc.scene.colormap);
       // A zero-width mapping range cannot be sampled.
       applyElevationRange(this.elevationLut, lo, hi > lo ? hi : lo + 1);
       this.update({ legend: { range: [lo, hi], gradient: cssGradient(this.elevationLut, lo, hi) } });
     }
     const lut = doc.scene.colorMode === 'elevation' ? this.elevationLut : null;
-    for (const layer of this.layers) layer.setElevationColoring(lut);
-    for (const [i, { id, layer }] of remoteLayers.entries()) {
-      if (!layer) continue;
-      const range = remoteRanges[i];
-      layer.setColorRange(range && range !== layer.elevationRange ? range : null);
-      this.updateRemoteLegend(id);
+    for (const entry of this.entries.values()) if (entry.view instanceof SurfaceLayer) entry.view.setElevationColoring(lut);
+    for (const [i, entry] of points.entries()) {
+      const range = pointRanges[i];
+      entry.view.setColorRange(range && range !== entry.view.elevationRange ? range : null);
+      this.updatePointsLegend(entry);
     }
   }
 
-  private updateRemoteLegend(id: string): void {
-    const layer = this.remotes.get(id)?.layer;
-    if (!layer) return;
-    const range = layer.colorRange;
-    this.updateRemote(id, { legend: range && { range, gradient: cssGradient(layer.lut, ...range) } });
-  }
-
-  /** The flat drape plane stays above the shown remote layers, apart from their stray spikes. */
-  private remoteTopChanged(): void {
-    const doc = this.store.doc;
-    const tops: number[] = [];
-    for (const [id, { layer }] of this.remotes) {
-      if (doc.remote[id]?.visible && layer.elevationRange && layer.top !== null) tops.push(layer.top);
-    }
-    const top = tops.length > 0 ? Math.max(...tops) : null;
-    if (top === this.remoteTop) return;
-    this.remoteTop = top;
-    if (!this.current.boundaries) return;
-    this.updateBoundaries({ targets: this.drapeTargets().map(({ id, label }) => ({ id, label })) });
-    const target = doc.boundaries.drapeTarget ?? FLAT_TARGET_ID;
-    if (target === FLAT_TARGET_ID && this.current.boundaries.status === 'ready') {
-      this.boundaryLayer?.setDrapeTarget(this.drapeTarget(doc));
-    }
+  private updatePointsLegend(entry: LayerEntry): void {
+    if (!entry.remote || !(entry.view instanceof PointCloudLayer)) return;
+    const range = entry.view.colorRange;
+    this.updateRemote(entry.info.id, { legend: range && { range, gradient: cssGradient(entry.view.lut, ...range) } });
   }
 
   // View
@@ -709,11 +845,14 @@ export class SceneEngine {
     return domainFrame(this.sceneBounds(1), this.store.doc.scene.verticalExaggeration);
   }
 
+  /** The dataset's bounds: the domain, which the camera frame and the default view are built on. */
   private sceneBounds(zScale: number): Bounds {
     const b: Bounds = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
-    for (const layer of this.layers) {
-      const d = layer.dataBounds;
-      const [ox, oy, oz] = layer.origin;
+    for (const entry of this.entries.values()) {
+      const view = entry.view;
+      if (entry.info.origin !== 'dataset' || !(view instanceof SurfaceLayer)) continue;
+      const d = view.dataBounds;
+      const [ox, oy, oz] = view.origin;
       b[0] = Math.min(b[0], d[0] + ox);
       b[1] = Math.max(b[1], d[1] + ox);
       b[2] = Math.min(b[2], d[2] + oy);
@@ -726,7 +865,7 @@ export class SceneEngine {
 
   /** Oblique view from the SE, looking NW and down. */
   private applyDefaultCamera(): void {
-    if (this.layers.length === 0) return;
+    if (this.datasetSurfaces().length === 0) return;
     const renderer = this.grw.getRenderer();
     const camera = renderer.getActiveCamera();
     const b = this.sceneBounds(this.store.doc.scene.verticalExaggeration);
@@ -774,26 +913,26 @@ export class SceneEngine {
 
   private recordCamera(): void {
     // Mid-move cameras are not recorded; the move records its end when it settles.
-    if (!this.ready || this.disposed || this.layers.length === 0 || this.motion.moving) return;
+    if (!this.ready || this.disposed || this.datasetSurfaces().length === 0 || this.motion.moving) return;
     this.store.set(['camera'], toDomainFrame(this.worldCamera(), this.frame()), ENGINE);
   }
 
   private viewChanged(): void {
-    for (const { controller } of this.remotes.values()) controller.viewChanged();
+    for (const entry of this.entries.values()) entry.remote?.controller.viewChanged();
     this.updateOutlines();
   }
 
   /** Recomputes the shown fetch-area outlines from the current view; needs no data or requests. */
   private updateOutlines(): void {
     const transform = this.transform;
-    const z = flatDrapeTarget(this.surfaceEntries)?.grid.values[0];
+    const z = flatDrapeTarget(this.datasetSurfaces())?.grid.values[0];
     const footprint = this.viewFootprint();
     let any = false;
-    for (const source of this.sources) {
-      const outline = this.outlines.get(source.id);
-      if (!outline || !this.store.doc.remote[source.id]?.outline) continue;
-      const ring = transform && footprint && z !== undefined ? source.fetchArea?.(footprint, transform) : null;
-      outline.setOutline(ring && transform && z !== undefined ? outlineToScene(ring, transform, z, this.remoteOrigin) : null);
+    for (const entry of this.entries.values()) {
+      const remote = entry.remote;
+      if (!remote || !this.store.doc.remote[entry.info.id]?.outline) continue;
+      const ring = transform && footprint && z !== undefined ? remote.source.fetchArea?.(footprint, transform) : null;
+      remote.outline.setOutline(ring && transform && z !== undefined ? outlineToScene(ring, transform, z, this.sceneOrigin) : null);
       any = true;
     }
     if (any) this.render();
@@ -803,7 +942,7 @@ export class SceneEngine {
     const transform = this.transform;
     const footprint = this.viewFootprint();
     if (!transform || !footprint) return null;
-    return { footprint, ctx: { transform, origin: this.remoteOrigin, fetch: (url, init) => fetch(url, init) } };
+    return { footprint, ctx: { transform, origin: this.sceneOrigin, fetch: (url, init) => fetch(url, init) } };
   }
 
   // Status
@@ -814,14 +953,22 @@ export class SceneEngine {
     for (const l of this.statusListeners) l(this.current);
   }
 
+  private publishLayers(): void {
+    const layers = [...this.entries.values()]
+      .map((e, at) => ({ e, at }))
+      .sort((a, b) => KIND_ORDER[a.e.info.kind] - KIND_ORDER[b.e.info.kind] || a.at - b.at)
+      .map(({ e }): LayerStatus => ({ ...e.info, data: e.data, error: e.error }));
+    this.update({ layers });
+  }
+
+  private publishDrapeTargets(): void {
+    if (!this.transform) return;
+    this.update({ drapeTargets: this.drapeTargets().map(({ id, label }) => ({ id, label })) });
+  }
+
   private updateRemote(id: string, patch: Partial<RemoteRuntime>): void {
     const prev = this.current.remote[id];
     if (!prev && !patch.state) return;
     this.update({ remote: { ...this.current.remote, [id]: { ...(prev ?? { legend: null }), ...patch } as RemoteRuntime } });
-  }
-
-  private updateBoundaries(patch: Partial<BoundaryRuntime>): void {
-    if (!this.current.boundaries) return;
-    this.update({ boundaries: { ...this.current.boundaries, ...patch } });
   }
 }

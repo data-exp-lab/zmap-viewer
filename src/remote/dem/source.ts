@@ -6,6 +6,7 @@ import { demGridToPoints } from './points';
 
 export const demSource: RemoteSource<DemSettings> = {
   id: 'isgs-statewide-dem',
+  kind: 'points',
   label: 'ISGS statewide DEM',
   settingsSchema: [
     {
@@ -41,6 +42,6 @@ export const demSource: RemoteSource<DemSettings> = {
 
   async fetch(plan, ctx, signal) {
     const grid = await fetchDemGrid(plan as DemPlan, ctx.fetch, signal);
-    return demGridToPoints(grid, ctx.transform, ctx.origin);
+    return { kind: 'points', points: demGridToPoints(grid, ctx.transform, ctx.origin) };
   },
 };

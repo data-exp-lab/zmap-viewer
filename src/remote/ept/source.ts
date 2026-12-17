@@ -82,6 +82,7 @@ export function createEptSource(
 ): RemoteSource<EptSettings> {
   return {
     id: 'usgs-3dep-lidar',
+    kind: 'points',
     label: 'USGS 3DEP lidar',
     settingsSchema: [
       {
@@ -134,8 +135,8 @@ export function createEptSource(
       };
     },
 
-    fetch(plan, ctx, signal, onProgress) {
-      return fetchPoints(plan as EptPlan, ctx, signal, onProgress);
+    async fetch(plan, ctx, signal, onProgress) {
+      return { kind: 'points', points: await fetchPoints(plan as EptPlan, ctx, signal, onProgress) };
     },
   };
 }

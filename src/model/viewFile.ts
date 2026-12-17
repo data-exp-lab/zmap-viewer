@@ -1,4 +1,4 @@
-import { DocumentError, validateDocument, type ViewerDocument } from './document';
+import { DocumentError, upgradeDocument, validateDocument, type ViewerDocument } from './document';
 
 /** Largest saved view accepted, as JSON text, from a file, a link or a peer. */
 export const MAX_VIEW_BYTES = 1_000_000;
@@ -26,7 +26,7 @@ export function parseView(text: string): ViewerDocument {
   } catch (err) {
     throw new DocumentError(`not JSON: ${err instanceof Error ? err.message : String(err)}`);
   }
-  return validateDocument(json);
+  return validateDocument(upgradeDocument(json));
 }
 
 /** Checks the size before reading the file. */

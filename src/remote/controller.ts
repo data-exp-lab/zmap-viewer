@@ -1,5 +1,5 @@
 import type { Footprint } from '../scene/footprint';
-import type { PointCloudData } from '../scene/pointCloud';
+import { layerDataSize, type LayerData } from '../data/layerData';
 import {
   POINT_MEMORY_BYTES,
   type Progress,
@@ -42,7 +42,7 @@ export interface RemoteView {
 
 export interface RemoteControllerOptions<S extends object> {
   source: RemoteSource<S>;
-  layer: { setData(data: PointCloudData): void };
+  layer: { setData(data: LayerData): void };
   /** Null while the view or the coordinate system is not available. */
   getView: () => RemoteView | null;
   onChange?: (state: RemoteState<S>) => void;
@@ -169,7 +169,7 @@ export class RemoteLayerController<S extends object> {
       });
       if (job.signal.aborted) return;
       this.options.layer.setData(data);
-      const points = data.elevations.length;
+      const points = layerDataSize(data);
       const loaded: LoadedSummary = {
         points,
         memoryBytes: points * POINT_MEMORY_BYTES,

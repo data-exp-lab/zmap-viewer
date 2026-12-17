@@ -6,7 +6,7 @@ import { coerceSetting } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
 import { COLORMAPS, formatFeet } from '../scene/colorMap';
 import type { EngineStatus } from '../scene/engine';
-import BoundaryControls from './BoundaryControls.vue';
+import LineLayerControls from './LineLayerControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
 /** What the panel can ask for besides document changes. */
@@ -40,9 +40,9 @@ const set = (path: string[], value: unknown) => props.actions.set(path, value);
 const input = (e: Event) => e.target as HTMLInputElement;
 
 const surfaces = computed(() =>
-  props.status.surfaces.flatMap((s) => {
-    const settings = props.doc.surfaces[s.id];
-    return settings ? [{ ...s, ...settings }] : [];
+  props.status.layers.flatMap((layer) => {
+    const s = props.doc.layers[layer.id];
+    return layer.kind === 'surface' && s?.kind === 'surface' ? [{ ...layer, visible: s.visible, opacity: s.opacity }] : [];
   }),
 );
 const allSurfacesVisible = computed(() => surfaces.value.length > 0 && surfaces.value.every((s) => s.visible));
@@ -51,14 +51,18 @@ const someSurfacesVisible = computed(() => surfaces.value.some((s) => s.visible)
 /** Shows every surface, or hides them all if all are already shown. */
 function toggleAllSurfaces(): void {
   const visible = !allSurfacesVisible.value;
-  props.actions.set(['surfaces'], Object.fromEntries(surfaces.value.map((s) => [s.id, { visible, opacity: s.opacity }])));
+  const layers = { ...props.doc.layers };
+  for (const s of surfaces.value) layers[s.id] = { kind: 'surface', visible, opacity: s.opacity };
+  props.actions.set(['layers'], layers);
 }
 
 const remoteRows = computed<RemoteRow[]>(() =>
   props.sources.flatMap((source) => {
-    const settings = props.doc.remote[source.id];
+    const remote = props.doc.remote[source.id];
+    const settings = props.doc.layers[source.id];
     const runtime = props.status.remote[source.id];
-    if (!settings || !runtime) return [];
+    // The panel's rows show point layers; other remote kinds would list with their kind.
+    if (!remote || settings?.kind !== 'points' || !runtime) return [];
     return [
       {
         id: source.id,
@@ -67,7 +71,7 @@ const remoteRows = computed<RemoteRow[]>(() =>
         settingsSchema: source.settingsSchema,
         livePlanning: source.livePlanning,
         visible: settings.visible,
-        showOutline: settings.outline,
+        showOutline: remote.outline,
         pointSize: settings.pointSize,
         opacity: settings.opacity,
         colormap: settings.colormap,
@@ -129,7 +133,7 @@ async function copyLink(): Promise<void> {
       <ul class="layers">
         <li v-for="s in surfaces" :key="s.id" class="layer-row">
           <label class="layer-toggle">
-            <input type="checkbox" :checked="s.visible" @change="set(['surfaces', s.id, 'visible'], input($event).checked)" />
+            <input type="checkbox" :checked="s.visible" @change="set(['layers', s.id, 'visible'], input($event).checked)" />
             <span class="swatch" :style="{ background: s.color }"></span>
             <span class="layer-label">{{ s.label }}</span>
           </label>
@@ -141,7 +145,7 @@ async function copyLink(): Promise<void> {
             :value="s.opacity"
             :disabled="!s.visible"
             :title="`Opacity ${Math.round(s.opacity * 100)}%`"
-            @input="set(['surfaces', s.id, 'opacity'], input($event).valueAsNumber)"
+            @input="set(['layers', s.id, 'opacity'], input($event).valueAsNumber)"
           />
         </li>
       </ul>
@@ -222,12 +226,7 @@ async function copyLink(): Promise<void> {
       </div>
       <p v-if="viewMessage" class="view-message" role="alert">{{ viewMessage }}</p>
 
-      <BoundaryControls
-        v-if="status.boundaries"
-        :settings="doc.boundaries"
-        :runtime="status.boundaries"
-        @set="set"
-      />
+      <LineLayerControls :doc="doc" :status="status" @set="set" />
 
       <section v-if="remoteRows.length" class="remote">
         <h2>Remote layers</h2>
@@ -236,14 +235,14 @@ async function copyLink(): Promise<void> {
             v-for="row in remoteRows"
             :key="row.id"
             :row="row"
-            @visible="set(['remote', row.id, 'visible'], $event)"
+            @visible="set(['layers', row.id, 'visible'], $event)"
             @fetch="actions.fetchRemote(row.id)"
             @check="actions.checkRemote(row.id)"
             @cancel="actions.cancelRemote(row.id)"
             @setting="(key, value) => setRemoteSetting(row, key, value)"
-            @point-size="set(['remote', row.id, 'pointSize'], $event)"
-            @opacity="set(['remote', row.id, 'opacity'], $event)"
-            @colormap="set(['remote', row.id, 'colormap'], $event)"
+            @point-size="set(['layers', row.id, 'pointSize'], $event)"
+            @opacity="set(['layers', row.id, 'opacity'], $event)"
+            @colormap="set(['layers', row.id, 'colormap'], $event)"
             @outline="set(['remote', row.id, 'outline'], $event)"
           />
         </ul>

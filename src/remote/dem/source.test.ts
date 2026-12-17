@@ -41,7 +41,9 @@ describe('demSource', () => {
 
     const plan = await demSource.plan(footprint, demSource.defaultSettings, ctx, signal);
     expect(plan.overBudget).toBe(false);
-    const data = await demSource.fetch(plan, ctx, signal, () => {});
+    const result = await demSource.fetch(plan, ctx, signal, () => {});
+    if (result.kind !== 'points') throw new Error('expected points');
+    const data = result.points;
     expect(fetchFn).toHaveBeenCalledOnce();
     expect(Array.from(data.elevations)).toEqual([500, 502, 503]);
     expect(data.positions).toHaveLength(9);
