@@ -1,0 +1,53 @@
+name: Desktop app (unsigned)
+
+# Builds unsigned test packages for Linux, macOS and Windows and uploads them as workflow
+# artifacts; they contain no data. Runs on pull requests that touch the desktop app, and by hand
+# (Actions -> "Desktop app (unsigned)" -> Run workflow) once this file is on the default branch.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - desktop/**
+      - .env.desktop
+      - .github/workflows/desktop.yml
+
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - run: npm ci
+      - run: npm ci
+        working-directory: desktop
+      - run: npm run typecheck
+        working-directory: desktop
+      - run: npm run dist
+        working-directory: desktop
+        env:
+          # No signing certificates: never look for one.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - uses: actions/upload-artifact@v7
+        with:
+          name: zmap-viewer-${{ runner.os }}
+          path: |
+            desktop/release/*.AppImage
+            desktop/release/*.zip
+          if-no-files-found: error

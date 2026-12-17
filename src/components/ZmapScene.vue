@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { viewerUrl } from '../viewerUrl';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
@@ -86,7 +87,7 @@ const actions: PanelActions = {
     viewMessage.value = '';
     try {
       const hash = await viewHash(engine.snapshot());
-      await navigator.clipboard.writeText(`${location.origin}${location.pathname}${hash}`);
+      await navigator.clipboard.writeText(`${viewerUrl()}${hash}`);
     } catch (err) {
       viewMessage.value = message(err);
     }
@@ -116,7 +117,7 @@ async function startSharing(): Promise<void> {
     },
   });
   publishInfo(engine.status);
-  shareLink.value = `${location.origin}${location.pathname}${joinHash(key)}`;
+  shareLink.value = `${viewerUrl()}${joinHash(key)}`;
 }
 
 function selectView(source: ViewSource): void {

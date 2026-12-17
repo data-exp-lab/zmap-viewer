@@ -1,0 +1,61 @@
+{
+  "name": "zmap-viewer-desktop",
+  "private": true,
+  "version": "0.1.0",
+  "description": "ZMAP structure-surface viewer, desktop build",
+  "type": "module",
+  "main": "build/main.js",
+  "scripts": {
+    "build:renderer": "cd .. && vite build --mode desktop --base ./ --outDir desktop/build/renderer --emptyOutDir",
+    "build:main": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=build/main.js",
+    "build": "npm run build:renderer && npm run build:main && node scripts/check-no-data.mjs",
+    "start": "npm run build && electron .",
+    "dist": "npm run build && electron-builder --publish never",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "electron": "^45.8.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  },
+  "allowScripts": {
+    "electron-winstaller": false,
+    "esbuild": false
+  },
+  "build": {
+    "appId": "org.data-exp-lab.zmap-viewer",
+    "productName": "ZMAP Viewer",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "build/**",
+      "package.json"
+    ],
+    "asar": true,
+    "mac": {
+      "target": [
+        "zip"
+      ],
+      "identity": "-",
+      "hardenedRuntime": false,
+      "category": "public.app-category.education"
+    },
+    "win": {
+      "target": [
+        "zip"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Science",
+      "desktopName": "zmap-viewer.desktop",
+      "syncDesktopName": true
+    },
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+  }
+}

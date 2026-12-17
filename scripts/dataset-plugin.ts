@@ -19,10 +19,13 @@ export function datasetPlugin(): Plugin {
   const dir = resolve(process.env.DATASET ?? DEFAULT_DATASET_DIR);
   let base = '/';
   let outDir = 'dist';
+  // The desktop build carries no data: the app serves the folder a person opens.
+  let desktop = false;
   return {
     name: 'dataset',
     configResolved(config) {
       base = config.base;
+      desktop = config.mode === 'desktop';
       outDir = resolve(config.root, config.build.outDir);
     },
     async configureServer(server) {
@@ -55,6 +58,7 @@ export function datasetPlugin(): Plugin {
       });
     },
     async closeBundle() {
+      if (desktop) return;
       if (!existsSync(dir)) {
         this.warn(`no dataset at ${dir}; the build has no data (run \`npm run synth\`)`);
         return;

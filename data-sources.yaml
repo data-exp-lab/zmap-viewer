@@ -87,3 +87,11 @@ outputs:
     note: >-
       public; built in CI from the default synthetic dataset only, and checked with npm run check-synthetic-build
       before upload. Datasets dropped into the page are read in the browser and not uploaded.
+  - name: Desktop app (unsigned test builds)
+    location: >-
+      desktop/release/ locally (gitignored); artifacts of .github/workflows/desktop.yml, run by hand
+    note: >-
+      carries no data: the renderer is built with --mode desktop, which skips the dataset copy, and
+      desktop/scripts/check-no-data.mjs fails the build if any dataset file is present. The app reads only
+      the folder a person opens (the files its layout lists) and keeps recent folder paths in its user
+      settings. Its share and view links point to the GitHub Pages site, so the same sharing notes apply.
