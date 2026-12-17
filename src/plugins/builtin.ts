@@ -1,0 +1,152 @@
+/**
+ * The viewer's own panels, commands and settings, contributed the same way any plugin's are.
+ */
+import { defineAsyncComponent } from 'vue';
+import LayersPanel from '../components/panels/LayersPanel.vue';
+import ScenePanel from '../components/panels/ScenePanel.vue';
+import type { ViewerContext, ViewerPlugin } from './types';
+
+const LogsPanel = defineAsyncComponent(() => import('../components/panels/LogsPanel.vue'));
+const settings = {
+  info: defineAsyncComponent(() => import('../components/settings/SceneInfo.vue')),
+  appearance: defineAsyncComponent(() => import('../components/settings/AppearanceSettings.vue')),
+  navigation: defineAsyncComponent(() => import('../components/settings/NavigationSettings.vue')),
+  defaults: defineAsyncComponent(() => import('../components/settings/DefaultSettings.vue')),
+  plugins: defineAsyncComponent(() => import('../components/settings/PluginSettings.vue')),
+};
+
+const ready = (ctx: ViewerContext): boolean => ctx.status.value?.phase === 'ready';
+const notEmbedded = (ctx: ViewerContext): boolean => !ctx.host.embedded;
+const selectedHoles = (ctx: ViewerContext): number => ctx.engine()?.holes(ctx.doc.value.selectedLayers).length ?? 0;
+
+export const corePlugin: ViewerPlugin = {
+  id: 'core',
+  title: 'Viewer',
+  description: 'Layers, scene settings, saved views and the camera.',
+  builtin: true,
+  panels: [
+    { id: 'layers', title: 'Layers', icon: 'layers', location: 'side', component: LayersPanel, order: 0 },
+    { id: 'scene', title: 'Scene', icon: 'scene', location: 'side', component: ScenePanel, order: 10 },
+  ],
+  commands: [
+    {
+      id: 'open-folder',
+      title: 'Open folder',
+      icon: 'folder',
+      group: 'file',
+      description: 'Open a dataset folder',
+      order: 0,
+      when: notEmbedded,
+      run: (ctx) => ctx.actions.browse(),
+    },
+    {
+      id: 'open-view',
+      title: 'Open view',
+      icon: 'open',
+      group: 'file',
+      description: 'Open a saved view or scene',
+      order: 10,
+      enabled: ready,
+      run: (ctx) => ctx.actions.pickView(),
+    },
+    {
+      id: 'save-view',
+      title: 'Save view',
+      icon: 'save',
+      group: 'file',
+      description: 'Save this view: layers, settings and camera',
+      order: 20,
+      enabled: ready,
+      run: (ctx) => ctx.actions.saveView(),
+    },
+    {
+      id: 'copy-link',
+      title: 'Copy link',
+      icon: 'link',
+      group: 'file',
+      description: 'Copy a link that opens this view',
+      order: 30,
+      when: notEmbedded,
+      enabled: ready,
+      run: (ctx) => ctx.actions.copyViewLink(),
+    },
+    {
+      id: 'reset-camera',
+      title: 'Reset camera',
+      icon: 'home',
+      group: 'view',
+      description: 'Back to the starting view of the whole dataset',
+      order: 0,
+      enabled: ready,
+      run: (ctx) => ctx.actions.resetCamera(),
+    },
+    {
+      id: 'frame-selection',
+      title: 'Zoom to selection',
+      icon: 'frame',
+      group: 'view',
+      description: 'Move the camera to the selected layers',
+      order: 10,
+      enabled: (ctx) => ready(ctx) && ctx.doc.value.selectedLayers.length > 0,
+      run: (ctx) => ctx.actions.frameLayers([...ctx.doc.value.selectedLayers]),
+    },
+    {
+      id: 'look-down',
+      title: 'Look down',
+      icon: 'down',
+      group: 'view',
+      description: 'Look straight down, as on a map',
+      order: 20,
+      enabled: ready,
+      run: (ctx) => ctx.engine()?.orient(undefined, 90),
+    },
+    {
+      id: 'face-north',
+      title: 'Face north',
+      icon: 'north',
+      group: 'view',
+      order: 30,
+      enabled: ready,
+      run: (ctx) => ctx.engine()?.orient(0),
+    },
+  ],
+  settings: [
+    { id: 'info', title: 'Scene information', component: settings.info, order: 0 },
+    { id: 'appearance', title: 'Appearance', component: settings.appearance, order: 10 },
+    { id: 'navigation', title: 'Navigation', component: settings.navigation, order: 20 },
+    { id: 'defaults', title: 'New datasets', component: settings.defaults, order: 30 },
+    { id: 'plugins', title: 'Plugins', component: settings.plugins, order: 1000 },
+  ],
+};
+
+export const holeLogsPlugin: ViewerPlugin = {
+  id: 'hole-logs',
+  title: 'Hole logs',
+  description: 'Logs of the selected drilled holes side by side, with an overview map to pick holes by brushing.',
+  panels: [
+    {
+      id: 'hole-logs',
+      title: 'Logs',
+      icon: 'logs',
+      location: 'bottom',
+      component: LogsPanel,
+      order: 0,
+      // Offered when the dataset has holes.
+      when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
+    },
+  ],
+  commands: [
+    {
+      id: 'show-logs',
+      title: 'Logs',
+      icon: 'logs',
+      group: 'tools',
+      description: 'Show the logs of the selected holes',
+      when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
+      enabled: (ctx) => selectedHoles(ctx) > 0,
+      run: (ctx) => ctx.workspace.open('hole-logs'),
+    },
+  ],
+};
+
+export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin];

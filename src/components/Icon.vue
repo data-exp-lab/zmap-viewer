@@ -1,0 +1,57 @@
+<script setup lang="ts">
+/** Line icons on a 24-unit grid, drawn with the current text color. Unknown names draw a dot. */
+import { computed } from 'vue';
+
+const props = defineProps<{ name: string; size?: number }>();
+
+const PATHS: Record<string, string> = {
+  layers: 'M12 3 L21 8 L12 13 L3 8 Z M3 12 L12 17 L21 12 M3 16 L12 21 L21 16',
+  scene: 'M4 6 H20 M4 12 H20 M4 18 H20 M9 4 V8 M15 10 V14 M7 16 V20',
+  logs: 'M5 4 V20 M10 4 V20 M15 4 V20 M20 4 V20 M5 9 H10 M10 13 H15 M15 7 H20',
+  python: 'M4 5 H20 V19 H4 Z M7 10 L10 12.5 L7 15 M12 15 H16',
+  share: 'M17 5 A2 2 0 1 0 17 5.01 M6 12 A2 2 0 1 0 6 12.01 M17 19 A2 2 0 1 0 17 19.01 M8 11 L15 6.5 M8 13 L15 17.5',
+  settings:
+    'M12 9 A3 3 0 1 0 12.01 9 M12 2.5 V5 M12 19 V21.5 M2.5 12 H5 M19 12 H21.5 M5.3 5.3 L7 7 M17 17 L18.7 18.7 M5.3 18.7 L7 17 M17 7 L18.7 5.3',
+  folder: 'M3 6 H9 L11 8 H21 V19 H3 Z',
+  open: 'M4 4 H14 L20 10 V20 H4 Z M14 4 V10 H20 M12 17 V12 M9.5 14.5 L12 12 L14.5 14.5',
+  save: 'M5 4 H17 L20 7 V20 H5 Z M8 4 V9 H16 V4 M8 20 V14 H17 V20',
+  link: 'M10 14 L14 10 M8.5 11.5 L6.5 13.5 A3.5 3.5 0 0 0 10.5 17.5 L12.5 15.5 M11.5 8.5 L13.5 6.5 A3.5 3.5 0 0 1 17.5 10.5 L15.5 12.5',
+  home: 'M4 11 L12 4 L20 11 M6 9.5 V20 H18 V9.5 M10 20 V14 H14 V20',
+  frame: 'M4 9 V4 H9 M15 4 H20 V9 M20 15 V20 H15 M9 20 H4 V15 M12 10 A2 2 0 1 0 12 14 A2 2 0 1 0 12 10',
+  down: 'M12 4 V16 M7 11 L12 16 L17 11 M5 20 H19',
+  north: 'M12 3 L16 19 L12 15.5 L8 19 Z',
+  close: 'M6 6 L18 18 M18 6 L6 18',
+  info: 'M12 3 A9 9 0 1 0 12.01 3 M12 11 V17 M12 7.5 V8',
+  plugin: 'M9 4 H15 V8 A2 2 0 1 1 15 10 V14 H11 A2 2 0 1 0 9 14 H5 V8 H9 Z',
+  map: 'M3 6 L9 4 L15 6 L21 4 V18 L15 20 L9 18 L3 20 Z M9 4 V18 M15 6 V20',
+  help: 'M12 3 A9 9 0 1 0 12.01 3 M9.5 9.5 A2.5 2.5 0 1 1 12 12 V13.5 M12 17 V17.5',
+  chevronLeft: 'M15 5 L8 12 L15 19',
+  chevronDown: 'M5 9 L12 16 L19 9',
+};
+
+const d = computed(() => PATHS[props.name] ?? 'M12 11 A1 1 0 1 0 12.01 11');
+</script>
+
+<template>
+  <svg
+    class="icon"
+    :width="size ?? 18"
+    :height="size ?? 18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path :d="d" />
+  </svg>
+</template>
+
+<style scoped>
+.icon {
+  display: block;
+  flex: none;
+}
+</style>

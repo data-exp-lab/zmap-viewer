@@ -1,0 +1,127 @@
+<script setup lang="ts">
+/** The commands plugins contribute, by group, and the settings. */
+import { computed } from 'vue';
+import type { PluginRegistry } from '../plugins/registry';
+import type { CommandContribution, CommandGroup, ViewerContext } from '../plugins/types';
+import Icon from './Icon.vue';
+
+const props = defineProps<{ ctx: ViewerContext; registry: PluginRegistry }>();
+
+const GROUPS: CommandGroup[] = ['file', 'view', 'tools'];
+const groups = computed(() =>
+  GROUPS.map((g) => props.registry.commands(props.ctx, g)).filter((commands) => commands.length > 0),
+);
+const enabled = (c: CommandContribution): boolean => c.enabled?.(props.ctx) ?? true;
+const tooltip = (c: CommandContribution): string => (c.description ? `${c.title}: ${c.description}` : c.title);
+
+function run(c: CommandContribution): void {
+  if (enabled(c)) void c.run(props.ctx);
+}
+</script>
+
+<template>
+  <header class="toolbar">
+    <div class="title" :title="ctx.host.datasetName">
+      <strong>zmap viewer</strong>
+      <span class="dataset">{{ ctx.host.datasetName }}</span>
+    </div>
+    <div v-for="(commands, i) in groups" :key="i" class="group" role="group">
+      <button
+        v-for="c in commands"
+        :key="c.id"
+        type="button"
+        class="command"
+        :disabled="!enabled(c)"
+        :title="tooltip(c)"
+        :data-command="c.id"
+        @click="run(c)"
+      >
+        <Icon v-if="c.icon" :name="c.icon" :size="16" />
+        <span class="label">{{ c.title }}</span>
+      </button>
+    </div>
+    <span class="spacer"></span>
+    <p v-if="ctx.viewMessage.value" class="message" role="status">{{ ctx.viewMessage.value }}</p>
+    <button type="button" class="command" title="Settings" data-command="settings" @click="ctx.workspace.openSettings()">
+      <Icon name="settings" :size="16" />
+      <span class="label">Settings</span>
+    </button>
+  </header>
+</template>
+
+<style scoped>
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 2.4rem;
+  padding: 0 0.5rem;
+  background: var(--zv-chrome-bg);
+  border-bottom: 1px solid var(--zv-rule);
+  font-size: 0.8rem;
+  overflow: hidden;
+}
+.title {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+  min-width: 0;
+  max-width: 18rem;
+  margin-right: 0.5rem;
+  white-space: nowrap;
+}
+.title strong {
+  font-size: 0.85rem;
+  letter-spacing: 0.01em;
+}
+.dataset {
+  color: var(--zv-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.group {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  padding: 0 0.35rem;
+  border-left: 1px solid var(--zv-rule);
+}
+.command {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  height: 1.8rem;
+  padding: 0 0.45rem;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.command:hover:not(:disabled) {
+  background: var(--zv-hover);
+}
+.command:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.spacer {
+  flex: 1;
+}
+.message {
+  margin: 0;
+  max-width: 24rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--zv-warn);
+}
+/* Narrow windows and notebook cells: icons only. */
+@container workbench (max-width: 1100px) {
+  .label {
+    display: none;
+  }
+}
+</style>

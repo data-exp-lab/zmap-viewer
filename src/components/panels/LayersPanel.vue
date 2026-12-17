@@ -1,0 +1,53 @@
+<script setup lang="ts">
+/** The layer list, and below it the properties of the selected layers. */
+import LayerList from '../LayerList.vue';
+import LayerProperties from '../LayerProperties.vue';
+import type { ViewerContext } from '../../plugins/types';
+
+defineProps<{ ctx: ViewerContext }>();
+</script>
+
+<template>
+  <div v-if="ctx.status.value" class="layers-panel">
+    <p v-if="ctx.status.value.datumWarning" class="warning">{{ ctx.status.value.datumWarning }}</p>
+    <details v-if="ctx.host.skippedFiles.length" class="warning">
+      <summary>{{ ctx.host.skippedFiles.length }} file(s) skipped (not ZMAP)</summary>
+      <ul>
+        <li v-for="s in ctx.host.skippedFiles" :key="s.name">{{ s.name }}: {{ s.error }}</li>
+      </ul>
+    </details>
+    <p v-if="ctx.status.value.ignoredIds.length" class="warning">
+      The view names {{ ctx.status.value.ignoredIds.length }} layer(s) this dataset does not have:
+      {{ ctx.status.value.ignoredIds.join(', ') }}
+    </p>
+    <LayerList :doc="ctx.doc.value" :status="ctx.status.value" @apply="ctx.actions.apply" />
+    <div class="divider"></div>
+    <LayerProperties
+      v-if="ctx.doc.value.selectedLayers.length"
+      :doc="ctx.doc.value"
+      :status="ctx.status.value"
+      :sources="ctx.host.sources"
+      :actions="ctx.actions"
+    />
+    <p v-else class="hint">Select a layer to see its properties. Ctrl-click or Shift-click to select several.</p>
+  </div>
+</template>
+
+<style scoped>
+.layers-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.warning {
+  margin: 0;
+  color: var(--zv-warn);
+}
+.divider {
+  border-top: 1px solid var(--zv-rule);
+}
+.hint {
+  margin: 0;
+  color: var(--zv-muted);
+}
+</style>

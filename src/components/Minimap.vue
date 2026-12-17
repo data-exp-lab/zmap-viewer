@@ -5,11 +5,9 @@ import type { Point2 } from '../scene/footprint';
 import { clampToCanvas, fitFrame, layersAt, mapArea, scaleBarLength, type LayerExtent, type MapFrame, type ViewOutline } from '../scene/minimap';
 import type { LayerKind } from '../model/document';
 
-const props = defineProps<{ engine: SceneEngine | null; status: EngineStatus }>();
-
-const OPEN_KEY = 'zmap-viewer:minimap';
-const open = ref(localStorage.getItem(OPEN_KEY) !== 'closed');
-watch(open, (v) => localStorage.setItem(OPEN_KEY, v ? 'open' : 'closed'));
+const props = defineProps<{ engine: SceneEngine | null; status: EngineStatus; open: boolean }>();
+const emit = defineEmits<{ 'update:open': [open: boolean] }>();
+const open = computed(() => props.open);
 
 const WIDTH = 220;
 const HEIGHT = 170;
@@ -216,7 +214,7 @@ function onMove(e: MouseEvent): void {
 
 <template>
   <div class="minimap" :class="{ open }">
-    <button type="button" class="toggle" :aria-expanded="open" :title="open ? 'Hide the map' : 'Show a map of the layers'" @click="open = !open">
+    <button type="button" class="toggle" :aria-expanded="open" :title="open ? 'Hide the map' : 'Show a map of the layers'" @click="emit('update:open', !open)">
       {{ open ? 'Map ▾' : 'Map ▸' }}
     </button>
     <template v-if="open">

@@ -159,7 +159,7 @@ export class NavigationController {
     }
     this.wheelTarget.until = now + 250;
     const c = this.host.camera();
-    const factor = Math.exp(Math.max(-200, Math.min(200, delta)) * 0.0012);
+    const factor = Math.exp(Math.max(-200, Math.min(200, delta)) * 0.0012 * this.speedFactor);
     this.host.setCamera(zoomToward(c, this.wheelTarget.point, factor, range(c) * 1e-3));
     if (this.wheelTimer) clearTimeout(this.wheelTimer);
     this.wheelTimer = setTimeout(() => {
@@ -222,6 +222,8 @@ export class NavigationController {
 
   /** Continuous moves (not turns) go `BOOST` times faster while set; `attachNavigation` follows Shift. */
   boosted = false;
+  /** The person's speed preference: multiplies flying and wheel zoom. */
+  speedFactor = 1;
 
   /** Set by whatever runs `tick` (see `attachNavigation`), to be told when to start. */
   requestTicks: (() => void) | null = null;
@@ -247,7 +249,7 @@ export class NavigationController {
       this.host.begin();
     }
     const step = Math.min(dt, 0.1);
-    const speed = this.host.speedScale() * step * (this.boosted ? BOOST : 1);
+    const speed = this.host.speedScale() * step * this.speedFactor * (this.boosted ? BOOST : 1);
     const deg = this.opts.turnRate * step;
     let c = this.host.camera();
     c = fly(c, r.forward * speed, r.right * speed, r.up * speed);

@@ -1,0 +1,16 @@
+/**
+ * Python (Pyodide) on the scene's layers. A plugin of its own so that hosts that should not bundle
+ * it (the notebook widget, which has real Python next to it) leave it out.
+ */
+import { defineAsyncComponent } from 'vue';
+import type { ViewerPlugin } from './types';
+
+// Its own chunk: CodeMirror and the Pyodide loader are fetched when the panel first opens.
+const PythonPanel = defineAsyncComponent(() => import('../components/PythonPanel.vue'));
+
+export const pythonPlugin: ViewerPlugin = {
+  id: 'python',
+  title: 'Python',
+  description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
+  panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10 }],
+};

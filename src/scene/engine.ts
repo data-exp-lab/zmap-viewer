@@ -13,7 +13,7 @@ import { propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStat
 import type { HoleSetLayout } from '../data/layout';
 import { categoryColors } from '../model/categories';
 import { demElevations } from '../remote/dem/samples';
-import { loadSceneTransform, type SceneTransform } from '../geo/crs';
+import { crsName, loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
 import { cameraDistance, domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
@@ -43,6 +43,7 @@ import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } fr
 import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
+import type { NavigationMode } from '../settings';
 import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { rasterValueRange } from './imageDrape';
@@ -111,6 +112,16 @@ export interface EngineStatus {
   extent: Vec3 | null;
 }
 
+/** What {@link SceneEngine.sceneInfo} reports. */
+export interface SceneInfo {
+  /** The dataset's extent in scene units, elevations in feet. */
+  bounds: Bounds;
+  /** Null when the dataset has no coordinate system. */
+  crs: { name: string; linearUnitMeters: number; datumWarning: string } | null;
+  /** Longitude and latitude of the centre, degrees. */
+  centerLonLat: [number, number] | null;
+}
+
 export interface EngineOptions {
   store: DocumentStore;
   baseUrl?: string;
@@ -124,8 +135,7 @@ export interface EngineOptions {
   navigation?: NavigationMode;
 }
 
-/** `map`: the ground stays level and you look around it (src/scene/navigator.ts). `trackball`: vtk.js's free rotation. */
-export type NavigationMode = 'map' | 'trackball';
+export type { NavigationMode };
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
 const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3, hole: 4 } as const;
@@ -646,6 +656,24 @@ export class SceneEngine {
     };
   }
 
+  /** About the scene, for the settings' summary; null before the dataset is in. */
+  sceneInfo(): SceneInfo | null {
+    if (this.datasetSurfaces().length === 0) return null;
+    const b = this.sceneBounds(1);
+    const t = this.transform;
+    const center = t ? t.sceneToLonLat((b[0] + b[1]) / 2, (b[2] + b[3]) / 2) : null;
+    return {
+      bounds: b,
+      crs: t ? { name: crsName(t.definition.prjText), linearUnitMeters: t.linearUnitMeters, datumWarning: t.datumWarning ?? '' } : null,
+      centerLonLat: center && Number.isFinite(center[0]) ? [center[0], center[1]] : null,
+    };
+  }
+
+  /** Multiplies flying and wheel-zoom speed in map navigation. */
+  setMoveSpeed(factor: number): void {
+    this.navigator.speedFactor = factor;
+  }
+
   /** Moves the camera across the ground, keeping its height and direction, so that it looks at (x, y). */
   centerOn(x: number, y: number): void {
     const c = this.worldCamera();
@@ -758,6 +786,14 @@ export class SceneEngine {
     for (const id of ids) {
       const view = this.entries.get(id)?.view;
       if (view instanceof HoleLayer) for (const [x, y, z] of view.ends) grow(x, y, z * ve);
+      else if (view) {
+        for (const a of view.actors) {
+          const ab = a.getBounds();
+          if (!(ab[0] <= ab[1])) continue;
+          grow(ab[0], ab[2], ab[4]);
+          grow(ab[1], ab[3], ab[5]);
+        }
+      }
     }
     if (!(b[0] <= b[1])) return;
     const camera = this.worldCamera();

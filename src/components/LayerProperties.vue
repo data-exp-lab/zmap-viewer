@@ -10,7 +10,7 @@ import { FLAT_TARGET_ID } from '../scene/boundaries/drape';
 import { buildElevationLut, COLORMAPS, cssGradient, type ColormapName } from '../scene/colorMap';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
-import type { PanelActions } from './ViewerPanel.vue';
+import type { PanelActions } from '../plugins/types';
 
 /** The settings of the selected layers: all of one, or those several share. */
 const props = defineProps<{

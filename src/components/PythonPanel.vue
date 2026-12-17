@@ -7,17 +7,12 @@ import { Compartment, Prec } from '@codemirror/state';
 import { python } from '@codemirror/lang-python';
 import { oneDark } from '@codemirror/theme-one-dark';
 import type { SceneEngine } from '../scene/engine';
-import type { Theme } from '../theme';
+import type { ViewerContext } from '../plugins/types';
 import { loadPython, runPython } from '../python/runtime';
 import { sessionScript, type Run } from '../python/session';
 
-const props = defineProps<{
-  engine: () => SceneEngine | null;
-  theme: Theme;
-  /** Named in a downloaded script. */
-  dataset: string;
-}>();
-const emit = defineEmits<{ close: [] }>();
+const props = defineProps<{ ctx: ViewerContext }>();
+const engine = (): SceneEngine | null => props.ctx.engine();
 
 const host = ref<HTMLDivElement | null>(null);
 const outputEl = ref<HTMLPreElement | null>(null);
@@ -30,7 +25,7 @@ let view: EditorView | null = null;
 const themeSlot = new Compartment();
 
 function starter(): string {
-  const s = props.engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
+  const s = engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
   const [a, b] = [s[0]?.id ?? 'top', s[1]?.id ?? s[0]?.id ?? 'base'];
   return `import numpy as np
 from viewer import surfaces, remote_layers, get, points, put, remove
@@ -67,7 +62,7 @@ async function run(): Promise<void> {
 }
 
 function download(): void {
-  const blob = new Blob([sessionScript(runs, props.dataset)], { type: 'text/x-python' });
+  const blob = new Blob([sessionScript(runs, props.ctx.host.datasetName)], { type: 'text/x-python' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = 'zmap-session.py';
@@ -97,13 +92,13 @@ onMounted(async () => {
     extensions: [
       basicSetup,
       python(),
-      themeSlot.of(props.theme === 'dark' ? oneDark : []),
+      themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
       Prec.highest(keymap.of([{ key: 'Shift-Enter', run: () => (void run(), true) }])),
     ],
   });
   write('Loading Python (Pyodide and NumPy, about 15 MB the first time)…');
   try {
-    await loadPython(props.engine);
+    await loadPython(engine);
     state.value = 'ready';
     write('Ready. Shift+Enter runs the editor. Variables carry over between runs.');
   } catch (err) {
@@ -113,7 +108,7 @@ onMounted(async () => {
 });
 
 watch(
-  () => props.theme,
+  () => props.ctx.theme.value,
   (t) => view?.dispatch({ effects: themeSlot.reconfigure(t === 'dark' ? oneDark : []) }),
 );
 
@@ -123,7 +118,6 @@ onBeforeUnmount(() => view?.destroy());
 <template>
   <section class="python" aria-label="Python">
     <header>
-      <strong>Python</strong>
       <span class="state">{{ state === 'loading' ? 'loading…' : state === 'running' ? 'running…' : state === 'failed' ? 'unavailable' : '' }}</span>
       <span class="spacer"></span>
       <button type="button" :disabled="state !== 'ready'" title="Run the editor (Shift+Enter)" @click="run">Run</button>
@@ -131,7 +125,6 @@ onBeforeUnmount(() => view?.destroy());
       <button type="button" :disabled="runCount === 0" title="Download every run so far as a Python script" @click="download">
         Download script
       </button>
-      <button type="button" class="link" title="Close (Python and its variables stay loaded)" @click="emit('close')">Close</button>
       <input ref="picker" type="file" accept=".py,text/x-python,text/plain" hidden @change="openScript" />
     </header>
     <div ref="host" class="editor"></div>
@@ -141,19 +134,17 @@ onBeforeUnmount(() => view?.destroy());
 
 <style scoped>
 .python {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  width: min(620px, calc(100% - 360px));
-  height: min(460px, 60%);
-  display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.5rem;
-  border-radius: 6px;
-  background: var(--zv-panel-bg);
+  height: 100%;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: 3fr 2fr;
+  grid-template-rows: auto 1fr;
+  gap: 0.4rem 0.6rem;
+  padding: 0.4rem 0.8rem 0.5rem;
   font-size: 0.85rem;
-  z-index: 2;
+}
+header {
+  grid-column: 1 / -1;
 }
 
 header {
@@ -178,7 +169,6 @@ button.link {
 }
 
 .editor {
-  flex: 3;
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--zv-rule);
@@ -190,7 +180,6 @@ button.link {
 }
 
 .output {
-  flex: 2;
   min-height: 0;
   margin: 0;
   padding: 0.4rem;
