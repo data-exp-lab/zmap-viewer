@@ -54,6 +54,8 @@ export class BoundaryLayer implements SceneLayer {
       mapper.setResolveCoincidentTopology(Resolve.PolygonOffset);
       mapper.setRelativeCoincidentTopologyLineOffsetParameters(0, -4);
       const actor = vtkActor.newInstance();
+      // Not data: picks go through it.
+      actor.setPickable(false);
       actor.setMapper(mapper);
       actor.setPosition(...origin);
       actor.getProperty().setLighting(false);

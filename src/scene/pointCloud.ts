@@ -199,6 +199,14 @@ export class PointCloudLayer implements SceneLayer {
   /** No-op: a point cloud always colors by its own elevation scale. */
   setElevationColoring(): void {}
 
+  /** Point `index` (a vertex cell id, as vtk.js's selector reports it; one vertex per point) in scene coordinates. */
+  pointAt(index: number): Vec3 | null {
+    const p = this.polyData.getPoints().getData();
+    if (!Number.isInteger(index) || index < 0 || 3 * index + 2 >= p.length) return null;
+    const [ox, oy, oz] = this.currentOrigin;
+    return [p[3 * index] + ox, p[3 * index + 1] + oy, p[3 * index + 2] + oz];
+  }
+
   dispose(): void {
     this.actor.delete();
     this.mapper.delete();

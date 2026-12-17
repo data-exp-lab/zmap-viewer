@@ -1,17 +1,12 @@
-export interface ZmapGrid {
+import type { RegularGrid } from './grid.ts';
+
+/** A parsed ZMAP file: a {@link RegularGrid} with the header fields ZMAP adds. */
+export interface ZmapGrid extends RegularGrid {
   name: string;
   fieldWidth: number;
   nullValue: number;
-  nx: number;
-  ny: number;
-  xmin: number;
   xmax: number;
-  ymin: number;
   ymax: number;
-  dx: number;
-  dy: number;
-  /** Row-major from the bottom-left: index = j * nx + i, row j = 0 at ymin. NaN for empty nodes. */
-  values: Float32Array;
 }
 
 const NULL_REL_TOL = 1e-6;
