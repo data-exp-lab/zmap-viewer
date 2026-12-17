@@ -1,0 +1,58 @@
+# Navigation
+
+The camera moves like a map, not a trackball: it never rolls, so the horizon stays level, and it
+is moved by heading (compass direction) and pitch (angle below the horizon) rather than by free
+rotation. The camera may go below a surface and look up, since many layers are underground.
+
+- `src/model/navigation.ts`: the camera moves, as pure functions on a camera in drawn
+  coordinates (z exaggerated, so a gesture feels the same at any exaggeration): `orbit` about a
+  point, `look` from the eye, `dragGround`, `zoomToward`, `fly`, and `orientation` (heading and
+  pitch) of a camera.
+- `src/scene/navigator.ts`: gestures. `NavigationController` turns mouse, wheel, touch, keys and
+  continuous rates into those moves without touching the DOM; `attachNavigation` feeds it browser
+  events. Continuous input (keys, a SpaceMouse) arrives as rates from named sources that add up.
+- `SceneEngine` supplies what the gestures need: the ray under a pixel, and the point drawn under
+  it (the hardware selector with depth, so any layer can be grabbed or orbited). After each move
+  it puts the focal point back on what is at the centre of the view, so turns pivot there and
+  saved views keep a focal point on the data. `setNavigation('trackball')` restores vtk.js's own
+  interaction. The stored camera is unchanged (position, focal point, view-up), so saved views,
+  links, sharing and the notebook widget work as before.
+
+## SpaceMouse
+
+Read with WebHID (`src/scene/spacemouse.ts`), which Chrome, Edge and the desktop app (Electron)
+have; Firefox and Safari do not. Push or pull the cap to fly level, slide it sideways to move
+sideways, lift or press it to rise or sink, twist it to turn, and tilt it forward or back to look
+down or up. Roll is ignored. Speed follows the eye's distance from the data plus a twentieth of its
+width (`pace`), so flying slows as the data comes near but not to a crawl. Holding Shift flies four times faster (`BOOST`), with the keys or the device; turns keep their pace. The left button faces north and the right button resets the camera. "3D mouse" at the top
+right connects it (once; it reconnects after that), sets the speed, and reverses any direction
+that feels wrong. Its raw values are shown there.
+
+The axis directions follow the HID convention (x right, y toward you, z down) and have only been
+checked against the HID usage tables, not every model. If a direction is wrong on yours, reverse
+it there and tell us which, with the raw values.
+
+### Linux
+
+Chrome reads HID devices through `/dev/hidraw*`, which only root can open by default, so WebHID
+sees the device but cannot open it. A udev rule gives the logged-in user access:
+
+```
+# /etc/udev/rules.d/70-spacemouse.rules
+KERNEL=="hidraw*", ATTRS{idVendor}=="256f", TAG+="uaccess"
+# Older models use Logitech's vendor id; list their product ids to avoid opening every Logitech device.
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c626", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c627", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c628", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="046d", ATTRS{idProduct}=="c62b", TAG+="uaccess"
+```
+
+The file must sort before `73-seat-late.rules`, which is where systemd acts on `uaccess`: the same
+rule in a `99-` file does nothing. On a single-user machine, `MODE="0666"` in place of
+`TAG+="uaccess"` also works, in any file, but opens the device to every account. Then
+`sudo udevadm control --reload-rules && sudo udevadm trigger`, and unplug and replug the
+device. `lsusb` shows its ids. `chrome://device-log` shows why a device could not be opened.
+
+If `spacenavd` is running it may hold the device. If WebHID still fails, the desktop app could
+read `spacenavd`'s socket in its main process and pass the motion to the page; the controller
+already takes rates from any source.

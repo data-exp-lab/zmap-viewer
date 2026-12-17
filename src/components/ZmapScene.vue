@@ -7,7 +7,8 @@ import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
 import type { RemoteSource } from '../remote/types';
-import { SceneEngine, type EngineStatus } from '../scene/engine';
+import { SceneEngine, type EngineStatus, type NavigationMode } from '../scene/engine';
+import NavControls from './NavControls.vue';
 import type { ThemeChoice } from '../theme';
 import '../theme.css';
 import { useTheme } from './useTheme';
@@ -62,6 +63,14 @@ const theme = useTheme(() => props.themeChoice);
 const pythonOpen = ref(false);
 /** Python acts on whichever engine is current, and stays loaded when the dataset changes. */
 const currentEngine = () => engine;
+const engineRef = shallowRef<SceneEngine | null>(null);
+
+const NAVIGATION_KEY = 'zmap-viewer:navigation';
+const navigation = ref<NavigationMode>(localStorage.getItem(NAVIGATION_KEY) === 'trackball' ? 'trackball' : 'map');
+watch(navigation, (mode) => {
+  localStorage.setItem(NAVIGATION_KEY, mode);
+  engine?.setNavigation(mode);
+});
 
 /** Changes made from this panel. */
 const UI = 'ui';
@@ -273,7 +282,9 @@ onMounted(() => {
     initialView: props.initialView,
     sources: props.sources,
     theme: theme.value,
+    navigation: navigation.value,
   });
+  engineRef.value = engine;
   status.value = engine.status;
   engine.onStatus((s) => {
     status.value = s;
@@ -296,12 +307,14 @@ onBeforeUnmount(() => {
   clearTimeout(editedTimer);
   engine?.dispose();
   engine = null;
+  engineRef.value = null;
 });
 </script>
 
 <template>
   <div class="zmap-scene" :data-theme="theme">
     <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
+    <NavControls v-if="phase === 'ready'" v-model:mode="navigation" :engine="engineRef" />
     <ViewerPanel
       v-if="panel && phase === 'ready' && status"
       :doc="doc"
