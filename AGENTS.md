@@ -16,6 +16,7 @@ A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vit
 
 Changes to what a person can set go in the document (and its schema), not in component state. Anything derived from data stays out of it.
 - `scripts/`: Node-side tooling run with `tsx`: the Vite dataset plugin, the synthetic dataset generator (`make-synthetic.ts`, `lib/synthetic.ts`) and `agent-queue.sh`.
+- `desktop/`: the Electron desktop app, its own npm package (`desktop/README.md`). It must never contain data.
 - `data-sources.yaml`: every data input and output. Update it when you add a data source.
 
 ## Commands

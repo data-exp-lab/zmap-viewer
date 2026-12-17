@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { defineAsyncComponent, ref, shallowRef } from 'vue';
 import ZmapScene from './components/ZmapScene.vue';
-import { hasViewHash, parseViewHash } from './model/viewFile';
+import { hasViewHash, parseView, parseViewHash } from './model/viewFile';
+import { desktop } from './desktop';
 import type { ViewerDocument } from './model/document';
 import { parseJoinHash } from './sync/transport';
 import {
@@ -27,11 +28,14 @@ const dragging = ref(false);
 const picker = ref<HTMLInputElement | null>(null);
 let dragDepth = 0;
 
-/** A view link (`#view=`) is decoded before the scene mounts, and applies to the first dataset only. */
+/**
+ * A view link (`#view=`), or in the desktop app the scene just opened, is decoded before the scene
+ * mounts, and applies to the first dataset only.
+ */
 const initialView = shallowRef<ViewerDocument | undefined>(undefined);
-const viewPending = ref(!joinKey && hasViewHash(location.hash));
+const viewPending = ref(!joinKey && (desktop !== undefined || hasViewHash(location.hash)));
 if (viewPending.value) {
-  parseViewHash(location.hash)
+  (desktop ? desktop.takeSceneView().then((text) => (text === null ? undefined : parseView(text))) : parseViewHash(location.hash))
     .then((view) => {
       initialView.value = view;
     })
@@ -77,7 +81,22 @@ function onDrop(e: DragEvent): void {
   if (!e.dataTransfer) return;
   // Entries must be taken before any await: the DataTransfer is cleared after the handler returns.
   const items = Array.from(e.dataTransfer.items);
+  if (desktop) {
+    // The app opens the folder itself, so it is remembered and served like one opened from the menu.
+    const file = items.length === 1 ? items[0].getAsFile() : null;
+    const notFolder = (): void => {
+      message.value = 'Drop a dataset folder, or use File → Open Dataset Folder.';
+    };
+    if (file) void desktop.openDroppedFolder(file).then((ok) => ok || notFolder(), notFolder);
+    else notFolder();
+    return;
+  }
   void load(() => filesFromDrop(items), 'dropped folder');
+}
+
+function browse(): void {
+  if (desktop) void desktop.openDatasetFolder();
+  else picker.value?.click();
 }
 
 function onPick(e: Event): void {
@@ -104,7 +123,7 @@ function onPick(e: Event): void {
       :key="sceneKey"
       :source="source"
       :initial-view="initialView"
-      @browse="picker?.click()"
+      @browse="browse"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
     <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it</div>
