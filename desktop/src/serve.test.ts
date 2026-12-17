@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { join, resolve } from 'node:path';
-import { contentType, decodePath, fileUnder, route } from './serve';
+import { contentType, decodePath, fileUnder, isAppUrl, route } from './serve';
 
 const root = resolve('/srv/dataset');
 
@@ -30,6 +30,18 @@ describe('route', () => {
     expect(route('app://other/index.html').kind).toBe('none');
     expect(route('https://bundle/index.html').kind).toBe('none');
     expect(route('not a url').kind).toBe('none');
+  });
+});
+
+describe('isAppUrl', () => {
+  it('matches only the app origin', () => {
+    expect(new URL('app://bundle/').origin).toBe('null');
+    expect(isAppUrl('app://bundle/')).toBe(true);
+    expect(isAppUrl('app://bundle/index.html#x')).toBe(true);
+    expect(isAppUrl('app://other/')).toBe(false);
+    expect(isAppUrl('https://bundle/')).toBe(false);
+    expect(isAppUrl('file:///index.html')).toBe(false);
+    expect(isAppUrl('::')).toBe(false);
   });
 });
 

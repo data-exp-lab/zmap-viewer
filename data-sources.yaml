@@ -95,3 +95,9 @@ outputs:
       desktop/scripts/check-no-data.mjs fails the build if any dataset file is present. The app reads only
       the folder a person opens (the files its layout lists) and keeps recent folder paths in its user
       settings. Its share and view links point to the GitHub Pages site, so the same sharing notes apply.
+  - name: Desktop scene files (.zmapscene)
+    location: wherever a person saves them
+    note: >-
+      a saved view plus the absolute and relative path of its dataset folder and a fingerprint of its
+      layout (surface ids, a hash). They name where the data lives and which surfaces it has, so a scene
+      of the restricted dataset is restricted, as its saved views are.

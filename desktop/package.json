@@ -8,7 +8,7 @@
   "desktopName": "zmap-viewer.desktop",
   "scripts": {
     "build:renderer": "cd .. && vite build --mode desktop --base ./ --outDir desktop/build/renderer --emptyOutDir",
-    "build:main": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=build/main.js",
+    "build:main": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=build/main.js && esbuild src/preload.ts --bundle --platform=node --format=cjs --target=node22 --external:electron --outfile=build/preload.cjs",
     "build": "npm run build:renderer && npm run build:main && node scripts/check-no-data.mjs",
     "start": "npm run build && electron .",
     "dist": "npm run build && electron-builder --publish never",
@@ -56,6 +56,15 @@
       "category": "Science",
       "syncDesktopName": true
     },
-    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"
+    "artifactName": "${productName}-${version}-${os}-${arch}.${ext}",
+    "fileAssociations": [
+      {
+        "ext": "zmapscene",
+        "name": "ZMAP Viewer scene",
+        "description": "ZMAP Viewer scene",
+        "role": "Editor",
+        "mimeType": "application/x-zmap-viewer-scene"
+      }
+    ]
   }
 }

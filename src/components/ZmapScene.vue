@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { viewerUrl } from '../viewerUrl';
+import { desktop } from '../desktop';
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue';
 import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
@@ -58,9 +59,13 @@ const actions: PanelActions = {
   checkRemote: (id) => engine?.checkRemote(id),
   cancelRemote: (id) => engine?.cancelRemote(id),
   browse: () => emit('browse'),
-  saveView() {
+  saveView(saveAs = false) {
     if (!engine) return;
     viewMessage.value = '';
+    if (desktop) {
+      void saveScene(saveAs);
+      return;
+    }
     try {
       const blob = new Blob([serializeView(engine.snapshot())], { type: 'application/json' });
       const a = document.createElement('a');
@@ -72,6 +77,7 @@ const actions: PanelActions = {
       viewMessage.value = message(err);
     }
   },
+  chooseView: desktop ? () => void desktop?.openScene() : undefined,
   async openView(file) {
     viewMessage.value = '';
     try {
@@ -93,6 +99,34 @@ const actions: PanelActions = {
     }
   },
 };
+
+/** The view as last opened or saved in the desktop app, to tell whether there are unsaved changes. */
+let savedView: string | null = null;
+let editedTimer: ReturnType<typeof setTimeout> | undefined;
+const currentView = (): string | null => (engine ? serializeView(engine.snapshot()) : null);
+
+async function saveScene(saveAs: boolean): Promise<void> {
+  if (!desktop || !engine) return;
+  try {
+    const view = serializeView(engine.snapshot());
+    const name = await desktop.saveScene(view, saveAs);
+    if (name !== null) {
+      savedView = view;
+      viewMessage.value = `Saved ${name}`;
+    }
+  } catch (err) {
+    viewMessage.value = message(err);
+  }
+}
+
+/** Camera moves change the document too, so this is debounced. */
+function trackEdits(): void {
+  if (!desktop || savedView === null) return;
+  clearTimeout(editedTimer);
+  editedTimer = setTimeout(() => desktop?.setEdited(currentView() !== savedView), 300);
+}
+const unsubscribeEdits = store.subscribe(trackEdits);
+const unsubscribeSave = desktop?.onSaveRequest((saveAs) => actions.saveView(saveAs));
 
 function publishInfo(s: EngineStatus): void {
   if (!shareHost || s.phase !== 'ready' || !s.extent) return;
@@ -146,6 +180,7 @@ onMounted(() => {
   engine.onStatus((s) => {
     status.value = s;
     publishInfo(s);
+    if (desktop && s.phase === 'ready' && savedView === null) savedView = currentView();
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
   void engine.load();
@@ -154,6 +189,9 @@ onMounted(() => {
 onBeforeUnmount(() => {
   stopSharing();
   unsubscribeDoc();
+  unsubscribeEdits();
+  unsubscribeSave?.();
+  clearTimeout(editedTimer);
   engine?.dispose();
   engine = null;
 });
