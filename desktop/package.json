@@ -5,6 +5,7 @@
   "description": "ZMAP structure-surface viewer, desktop build",
   "type": "module",
   "main": "build/main.js",
+  "desktopName": "zmap-viewer.desktop",
   "scripts": {
     "build:renderer": "cd .. && vite build --mode desktop --base ./ --outDir desktop/build/renderer --emptyOutDir",
     "build:main": "esbuild src/main.ts --bundle --platform=node --format=esm --target=node22 --external:electron --outfile=build/main.js",
@@ -53,7 +54,6 @@
         "AppImage"
       ],
       "category": "Science",
-      "desktopName": "zmap-viewer.desktop",
       "syncDesktopName": true
     },
     "artifactName": "${productName}-${version}-${os}-${arch}.${ext}"

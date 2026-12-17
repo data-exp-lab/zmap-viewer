@@ -2,8 +2,9 @@
 // ship data: the dataset plugin skips its copy in --mode desktop, and this checks that it did.
 import { readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = new URL('../build/', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../build/', import.meta.url));
 const bad = [];
 const walk = (dir) => {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
