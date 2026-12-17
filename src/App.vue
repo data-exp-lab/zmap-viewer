@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { defineAsyncComponent, ref } from 'vue';
+import { defineAsyncComponent, ref, shallowRef } from 'vue';
 import ZmapScene from './components/ZmapScene.vue';
-import { parseJoinHash } from './share/transport';
+import { hasViewHash, parseViewHash } from './model/viewFile';
+import type { ViewerDocument } from './model/document';
+import { parseJoinHash } from './sync/transport';
 import {
   datasetFilesFromMap,
   droppedFetch,
@@ -23,12 +25,30 @@ const dragging = ref(false);
 const picker = ref<HTMLInputElement | null>(null);
 let dragDepth = 0;
 
+/** A view link (`#view=`) is decoded before the scene mounts, and applies to the first dataset only. */
+const initialView = shallowRef<ViewerDocument | undefined>(undefined);
+const viewPending = ref(!joinKey && hasViewHash(location.hash));
+if (viewPending.value) {
+  parseViewHash(location.hash)
+    .then((view) => {
+      initialView.value = view;
+    })
+    .catch((err: unknown) => {
+      console.error(err);
+      message.value = `Could not open the view link: ${err instanceof Error ? err.message : String(err)}`;
+    })
+    .finally(() => {
+      viewPending.value = false;
+    });
+}
+
 async function load(getFiles: () => Promise<Map<string, File>>, rootName: string): Promise<void> {
   message.value = '';
   try {
     const files = await getFiles();
     const { layout, skipped } = await resolveDatasetLayout(datasetFilesFromMap(files, rootName));
     source.value = { baseUrl: DROPPED_BASE_URL, fetch: droppedFetch(files, layout), skipped };
+    initialView.value = undefined;
     sceneKey.value++;
   } catch (err) {
     console.error(err);
@@ -77,7 +97,13 @@ function onPick(e: Event): void {
     @dragleave.prevent="onDragLeave"
     @drop.prevent="onDrop"
   >
-    <ZmapScene :key="sceneKey" :source="source" @browse="picker?.click()" />
+    <ZmapScene
+      v-if="!viewPending"
+      :key="sceneKey"
+      :source="source"
+      :initial-view="initialView"
+      @browse="picker?.click()"
+    />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
     <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it</div>
     <div v-if="message" class="load-message" role="alert">

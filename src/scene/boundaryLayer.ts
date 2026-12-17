@@ -2,6 +2,7 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
+import { DEFAULT_LINES } from '../model/document';
 import { drapeLines, type DrapeTarget, type Line2 } from './boundaries/drape';
 import { hexToRgb, type SceneLayer, type Vec3 } from './layers';
 
@@ -15,8 +16,8 @@ export interface LineStyle {
 }
 
 export const DEFAULT_LINE_STYLES: Readonly<Record<BoundaryKind, Readonly<LineStyle>>> = {
-  state: { color: '#0d0d0d', width: 3 },
-  county: { color: '#e6e6e6', width: 1 },
+  state: { color: DEFAULT_LINES.state.color, width: DEFAULT_LINES.state.width },
+  county: { color: DEFAULT_LINES.county.color, width: DEFAULT_LINES.county.width },
 };
 
 const KINDS: BoundaryKind[] = ['state', 'county'];

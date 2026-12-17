@@ -1,4 +1,3 @@
-import { COLORMAPS, type ColormapName } from '../scene/colorMap';
 import type { Bounds, Vec3 } from '../scene/layers';
 
 /**
@@ -15,34 +14,6 @@ export interface CameraState {
   parallelScale: number;
 }
 
-export interface SurfaceParams {
-  id: string;
-  label: string;
-  color: string;
-  visible: boolean;
-  opacity: number;
-}
-
-/** The primary's scene settings, which followers show. */
-export interface SceneParams {
-  v: 1;
-  verticalExaggeration: number;
-  colorMode: 'unit' | 'elevation';
-  colormap: ColormapName;
-  /** The elevation range the surface colors span, in feet. */
-  zRange: [number, number];
-  /** Half extents of the domain box in the domain frame, with z exaggerated. */
-  domainBox: Vec3;
-  surfaces: SurfaceParams[];
-}
-
-export type PeerRole = 'primary' | 'follower';
-
-export interface Hello {
-  role: PeerRole;
-  name: string;
-}
-
 /** Maps world (scene) coordinates, with z exaggerated, to the domain frame and back. */
 export interface DomainFrame {
   center: Vec3;
@@ -56,10 +27,11 @@ export function domainFrame(bounds: Bounds, ve: number): DomainFrame {
   return { center: [(x0 + x1) / 2, (y0 + y1) / 2, ((z0 + z1) / 2) * ve], scale };
 }
 
-export function domainBox(bounds: Bounds, ve: number): Vec3 {
-  const { scale } = domainFrame(bounds, ve);
+/** Half extents of the domain box in the domain frame, before vertical exaggeration. */
+export function domainExtent(bounds: Bounds): Vec3 {
   const [x0, x1, y0, y1, z0, z1] = bounds;
-  return [(x1 - x0) / 2 / scale, (y1 - y0) / 2 / scale, ((z1 - z0) * ve) / 2 / scale];
+  const scale = Math.hypot(x1 - x0, y1 - y0) / 2 || 1;
+  return [(x1 - x0) / 2 / scale, (y1 - y0) / 2 / scale, (z1 - z0) / 2 / scale];
 }
 
 const toFrame = (p: Vec3, f: DomainFrame): Vec3 => [
@@ -160,9 +132,9 @@ export function cameraDistance(a: CameraState, b: CameraState): number {
 
 export const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
-const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
-const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-const isVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every(isNum);
+export const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
+export const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
+export const isVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every(isNum);
 
 export function isCameraState(x: unknown): x is CameraState {
   return (
@@ -176,35 +148,4 @@ export function isCameraState(x: unknown): x is CameraState {
     typeof x.parallel === 'boolean' &&
     isNum(x.parallelScale)
   );
-}
-
-function isSurfaceParams(x: unknown): x is SurfaceParams {
-  return (
-    isObject(x) &&
-    typeof x.id === 'string' &&
-    typeof x.label === 'string' &&
-    typeof x.color === 'string' &&
-    typeof x.visible === 'boolean' &&
-    isNum(x.opacity)
-  );
-}
-
-export function isSceneParams(x: unknown): x is SceneParams {
-  return (
-    isObject(x) &&
-    x.v === 1 &&
-    isNum(x.verticalExaggeration) &&
-    (x.colorMode === 'unit' || x.colorMode === 'elevation') &&
-    (COLORMAPS as readonly unknown[]).includes(x.colormap) &&
-    Array.isArray(x.zRange) &&
-    x.zRange.length === 2 &&
-    x.zRange.every(isNum) &&
-    isVec3(x.domainBox) &&
-    Array.isArray(x.surfaces) &&
-    x.surfaces.every(isSurfaceParams)
-  );
-}
-
-export function isHello(x: unknown): x is Hello {
-  return isObject(x) && (x.role === 'primary' || x.role === 'follower') && typeof x.name === 'string';
 }

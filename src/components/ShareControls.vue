@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { renderSVG } from 'uqr';
-import type { PeerView, ViewSource } from '../share/session';
+import type { PeerView, ViewSource } from '../sync/session';
 
 const props = defineProps<{
   /** The follower link while sharing, else null. */

@@ -7,9 +7,12 @@ Instructions for AI coding agents working in this repository. Read `README.md` f
 A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vite and tested with vitest. Node v24 and npm 11.
 
 - `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), ZMAP parsing (`zmap.ts`), fetching (`dataset.ts`).
-- `src/scene/`: vtk.js scene layers (`layers.ts`).
-- `src/components/ZmapScene.vue`: the scene and its control panel.
-- `src/share/`: shared viewpoints: the synced state and camera maths (`viewState.ts`), primary and follower sessions over a `Transport` (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`), the Trystero transport, and camera motion. `FollowerView.vue` and `ShareControls.vue` are its UI.
+- `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), camera maths in the domain frame (`camera.ts`), and saved views and view links (`viewFile.ts`).
+- `src/scene/`: vtk.js scene layers (`layers.ts`) and `engine.ts`, which draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`.
+- `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
+- `src/components/`: Vue UI only. `ZmapScene.vue` hosts the engine; `ViewerPanel.vue` and the controls read the document and the engine status and change the document only through the store. `FollowerView.vue` and `ShareControls.vue` are the sharing UI.
+
+Changes to what a person can set go in the document (and its schema), not in component state. Anything derived from data stays out of it.
 - `scripts/`: Node-side tooling run with `tsx`: the Vite dataset plugin, the synthetic dataset generator (`make-synthetic.ts`, `lib/synthetic.ts`) and `agent-queue.sh`.
 - `data-sources.yaml`: every data input and output. Update it when you add a data source.
 
