@@ -118,6 +118,29 @@ describe('drapeImage on a coarse target', () => {
   });
 });
 
+describe('drapeImage on one large cell', () => {
+  // The flat plane: one cell, 0–100 000 both ways. A 20 × 10 pixel image of 100-unit pixels near its middle.
+  const plane: RegularGrid = { nx: 2, ny: 2, xmin: 0, ymin: 0, dx: 100_000, dy: 100_000, values: new Float32Array(4) };
+  const small = { width: 20, height: 10, transform: { x0: 50_000, a: 100, b: 0, y0: 51_000, d: 0, e: -100 } };
+
+  it('builds nodes only around the image', () => {
+    const mesh = drapeImage(plane, small, identity);
+    for (let q = 0; q < mesh.points.length; q += 3) {
+      expect(mesh.points[q]).toBeGreaterThan(45_000);
+      expect(mesh.points[q]).toBeLessThan(57_000);
+    }
+  });
+
+  it('fits about a node per pixel, within the node budget', () => {
+    const fit = drapeImage(plane, small, identity, { fitPixels: true });
+    expect(fit.points.length / 3).toBeGreaterThanOrEqual(21 * 11);
+    // 2000 × 1000 pixels of 10 units: 20 000 across, many first-pass steps, so little of the budget goes on the margin.
+    const capped = drapeImage(plane, { width: 2000, height: 1000, transform: { x0: 40_000, a: 10, b: 0, y0: 60_000, d: 0, e: -10 } }, identity, { fitPixels: true, maxNodes: 10_000 });
+    expect(capped.points.length / 3).toBeLessThanOrEqual(10_000);
+    expect(capped.points.length / 3).toBeGreaterThan(5_000);
+  });
+});
+
 describe('image values', () => {
   const r = (bands: Float32Array[], nodata: number | null = null) => ({
     width: 2,

@@ -85,7 +85,10 @@ are. Selected in the layer list, an image shows its opacity and its own drape ta
   (`src/scene/imageLayer.ts`) draws it with a polygon offset toward the camera, unlit, and in the
   translucent pass (the border and empty pixels are transparent). It is not pickable: picks go
   through to the surface.
-- Run time: `putLayer(info, { kind: 'image', raster })` adds an image from Python or a file.
+- Run time: `putLayer(info, { kind: 'image', raster })` adds an image from Python or a file. One
+  put in without a CRS is taken to be in the scene's own; a file without one is refused.
+  `layerData(id)` reads a layer's data back (not images, whose pixels are not kept). The widget's
+  port to this is planned in `docs/widget-protocol.md`.
 
 Not yet: mipmaps (a large image seen from afar can shimmer) and images in other CRSs.
 

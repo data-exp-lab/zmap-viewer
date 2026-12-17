@@ -11,7 +11,7 @@ import { gridStats } from '../data/grid';
 import type { LayerData, LayerInfo } from '../data/layerData';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
-import { sceneToRasterCrs } from '../geo/raster';
+import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
 import { domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
@@ -41,7 +41,7 @@ import { TiledImageLayer } from './tiledImageLayer';
 import { LineLayer } from './lineLayer';
 import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
-import { PointCloudLayer } from './pointCloud';
+import { PointCloudLayer, type PointCloudData } from './pointCloud';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
 export const ENGINE: Origin = 'engine';
@@ -125,6 +125,8 @@ interface LayerEntry {
   surface?: Surface;
   /** Lines in scene x/y. */
   lines?: Line2[];
+  /** A point layer's latest points: the arrays its view draws, so keeping them costs nothing. */
+  points?: PointCloudData;
   /** For data that loads the first time the layer is shown (bundled lines, dataset images). */
   load?: () => Promise<LayerData>;
   remote?: { controller: RemoteLayerController<object>; outline: FetchOutlineLayer; source: RemoteSource<object> };
@@ -355,6 +357,27 @@ export class SceneEngine {
   }
 
   /**
+   * A layer's current data, for analysis and for sending to Python: a surface's grid, a point
+   * layer's latest points (a remote layer's last fetch), lines in scene x/y. Null when the layer
+   * has none yet, and for images, whose pixels are not kept once drawn (whole images can be
+   * hundreds of megabytes; whoever put one in, or the dataset's file, has them).
+   */
+  layerData(id: string): LayerData | null {
+    const entry = this.entries.get(id);
+    if (!entry) return null;
+    switch (entry.info.kind) {
+      case 'surface':
+        return entry.surface ? { kind: 'surface', grid: entry.surface.grid } : null;
+      case 'points':
+        return entry.points ? { kind: 'points', points: entry.points } : null;
+      case 'lines':
+        return entry.lines ? { kind: 'lines', lines: entry.lines, coordinates: 'scene' } : null;
+      case 'image':
+        return null;
+    }
+  }
+
+  /**
    * Null until the CRS is loaded. The ground in view is clipped to the dataset's extent. `maxDistance`
    * is in scene units; by default, corners past the horizon reach across the whole extent.
    */
@@ -503,6 +526,7 @@ export class SceneEngine {
           this.attachView(entry, view);
         }
         view.setData(data.points);
+        entry.points = data.points;
         this.pointsTopChanged();
         break;
       }
@@ -523,7 +547,7 @@ export class SceneEngine {
         if (!this.transform) throw new Error('images need the coordinate system');
         if ('tiles' in data) {
           // A new tile source starts a new view: its cache and plan belong to the old one.
-          const view = new TiledImageLayer(entry.info.id, this.sceneOrigin, data.tiles, sceneToRasterCrs(data.tiles.crs, this.transform), {
+          const view = new TiledImageLayer(entry.info.id, this.sceneOrigin, data.tiles, sceneToRasterCrs(this.rasterCrs(entry, data.tiles.crs), this.transform), {
             onChange: () => this.render(),
             onError: (message) => console.warn(`${entry.info.id}: ${message}`),
           });
@@ -533,7 +557,7 @@ export class SceneEngine {
           view.setView(this.tileView(entry.info.id));
           break;
         }
-        const toRaster = sceneToRasterCrs(data.raster.crs, this.transform);
+        const toRaster = sceneToRasterCrs(this.rasterCrs(entry, data.raster.crs), this.transform);
         let view = entry.view;
         const fresh = !(view instanceof ImageLayer);
         if (!(view instanceof ImageLayer)) view = new ImageLayer(entry.info.id, this.sceneOrigin);
@@ -839,6 +863,15 @@ export class SceneEngine {
   private drapeTargets(): DrapeTarget[] {
     const surfaces = this.surfaces();
     return this.flatTarget ? [this.flatTarget, ...surfaces] : surfaces;
+  }
+
+  /**
+   * An image's CRS, where one put in at run time without any (an array from Python, say) is taken
+   * to be in the scene's own. A file without one is still refused: there it is more likely missing.
+   */
+  private rasterCrs(entry: LayerEntry, crs: RasterCrs): RasterCrs {
+    const none = crs.epsg === undefined && !crs.wkt;
+    return none && entry.info.origin === 'put' && this.transform ? { wkt: this.transform.definition.prjText } : crs;
   }
 
   /** Colours an image drawn by value: its colormap over its range, or the image's own range. */

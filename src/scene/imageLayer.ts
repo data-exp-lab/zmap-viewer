@@ -92,9 +92,9 @@ export class ImageLayer {
       this.mapper.setInterpolateScalarsBeforeMapping(true);
       this.mapper.setScalarVisibility(true);
     }
-    if (!this.place(geometry, toRaster) && wasValues) this.valuesChanged();
-    else if (wasValues) return;
-    else this.rebuild();
+    const moved = this.place(geometry, toRaster);
+    if (moved || !wasValues) this.rebuild();
+    else this.valuesChanged();
   }
 
   /** The values were changed in place: sample them again; the mesh stays. */
@@ -186,7 +186,7 @@ export class ImageLayer {
   private rebuild(): void {
     const r = this.raster;
     // By value, about a node per pixel; a texture needs only enough nodes to follow the surface.
-    const opts = this.values && r ? { origin: this.origin, minCells: Math.max(r.width, r.height), maxNodes: MAX_VALUE_NODES } : { origin: this.origin };
+    const opts = this.values ? { origin: this.origin, fitPixels: true, maxNodes: MAX_VALUE_NODES } : { origin: this.origin };
     const mesh =
       this.target && r && this.toRaster
         ? drapeImage(this.target.grid, r, this.toRaster, opts)

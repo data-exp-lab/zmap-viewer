@@ -73,6 +73,8 @@ export interface DrapeImageOptions {
   minCells?: number;
   /** Most mesh nodes from subdividing; the target's own nodes are never thinned. */
   maxNodes?: number;
+  /** Subdivide to about a node per image pixel (within `maxNodes`), for images drawn by value. */
+  fitPixels?: boolean;
 }
 
 const EMPTY: DrapedImageMesh = { points: new Float32Array(), tcoords: new Float32Array(), polys: new Uint32Array() };
@@ -142,22 +144,44 @@ export function drapeImage(
   if (ci === 0 || cj === 0) return EMPTY;
 
   // Subdivide each cell k × k; the grid's diagonals then run through sub-cell corners, so every
-  // sub-triangle lies in one of the grid's triangles.
+  // sub-triangle lies in one of the grid's triangles. Only a window of the subdivided cells is
+  // built: the image's extent and one first-pass step around it, which matters when the image is
+  // small in a large cell (the flat plane is one cell across the whole domain).
+  const spanI = (I1 - I0 + 1) / k0;
+  const spanJ = (J1 - J0 + 1) / k0;
   let k = Math.max(1, Math.ceil(minCells / Math.max(ci, cj)));
-  while (k > 1 && (ci * k + 1) * (cj * k + 1) > maxNodes) k--;
-  const mx = ci * k + 1;
-  const my = cj * k + 1;
+  if (opts.fitPixels) {
+    // Image pixels crossed by one first-pass step, at a node in the middle of the image.
+    const Im = Math.min(sx - 2, Math.round((I0 + I1) / 2));
+    const Jm = Math.min(sy - 2, Math.round((J0 + J1) / 2));
+    const m = Jm * sx + Im;
+    const step = (n: number) => Math.hypot((xs[n] - xs[m]) * tw, (ys[n] - ys[m]) * th);
+    const perStep = Math.max(step(m + 1), step(m + sx));
+    if (Number.isFinite(perStep)) k = Math.max(k, Math.ceil(k0 * perStep));
+  }
+  const window = (k: number) => {
+    const Ga = Math.max(0, Math.floor(((I0 - 1) / k0 - i0) * k));
+    const Gb = Math.min(ci * k, Math.ceil(((I1 + 1) / k0 - i0) * k));
+    const Ha = Math.max(0, Math.floor(((J0 - 1) / k0 - j0) * k));
+    const Hb = Math.min(cj * k, Math.ceil(((J1 + 1) / k0 - j0) * k));
+    return { Ga, Ha, mx: Gb - Ga + 1, my: Hb - Ha + 1 };
+  };
+  k = Math.max(1, Math.min(k, Math.floor(Math.sqrt(maxNodes / ((spanI + 2 / k0) * (spanJ + 2 / k0))))));
+  while (k > 1 && window(k).mx * window(k).my > maxNodes) k--;
+  const { Ga, Ha, mx, my } = window(k);
   const px = new Float64Array(mx * my);
   const py = new Float64Array(mx * my);
   const pz = new Float64Array(mx * my);
   const node = (i: number, j: number): number => values[j * nx + i];
   const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
   for (let J = 0; J < my; J++) {
-    const j = Math.min(j0 + Math.floor(J / k), ny - 2);
-    const rv = J - (j - j0) * k;
+    const H = Ha + J;
+    const j = Math.min(j0 + Math.floor(H / k), ny - 2);
+    const rv = H - (j - j0) * k;
     for (let I = 0; I < mx; I++) {
-      const i = Math.min(i0 + Math.floor(I / k), nx - 2);
-      const ru = I - (i - i0) * k;
+      const G = Ga + I;
+      const i = Math.min(i0 + Math.floor(G / k), nx - 2);
+      const ru = G - (i - i0) * k;
       const [fu, fv] = [ru / k, rv / k];
       const p = J * mx + I;
       px[p] = xmin + (i + fu) * dx;
@@ -191,7 +215,7 @@ export function drapeImage(
     Number.isFinite(node(i, j) + node(i + 1, j) + node(i, j + 1) + node(i + 1, j + 1));
   for (let J = 0; J < my - 1; J++) {
     for (let I = 0; I < mx - 1; I++) {
-      if (!drawn(i0 + Math.floor(I / k), j0 + Math.floor(J / k))) continue;
+      if (!drawn(i0 + Math.floor((Ga + I) / k), j0 + Math.floor((Ha + J) / k))) continue;
       const a = J * mx + I;
       const b = a + 1;
       const d = a + mx;
