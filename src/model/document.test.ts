@@ -16,6 +16,7 @@ const target = {
     { id: 'b', kind: 'surface' as const },
     { id: STATE_LINES, kind: 'lines' as const, defaults: { visible: false, color: '#0d0d0d', width: 3 } },
     { id: 'dem', kind: 'points' as const },
+    { id: 'photo', kind: 'image' as const, defaults: { visible: false } },
   ],
   remote: [{ id: 'dem', defaultSettings: { resolution: 1, budget: 1_000_000 } }],
 };
@@ -34,7 +35,10 @@ const cases: [string, unknown, boolean][] = [
   ['with camera', mutate((d) => (d.camera = camera)), true],
   ['drape on a surface', mutate((d) => (d.layers[STATE_LINES].drapeTarget = 'a')), true],
   ['wrong version', mutate((d) => (d.v = 1)), false],
-  ['unknown layer kind', mutate((d) => (d.layers.a.kind = 'image')), false],
+  ['unknown layer kind', mutate((d) => (d.layers.a.kind = 'volume')), false],
+  ['image draped on a surface', mutate((d) => (d.layers.photo.drapeTarget = 'b')), true],
+  ['image with a line key', mutate((d) => (d.layers.photo.color = '#ffffff')), false],
+  ['image opacity over 1', mutate((d) => (d.layers.photo.opacity = 2)), false],
   ['surface with a points key', mutate((d) => (d.layers.a.pointSize = 2)), false],
   ['unknown key', mutate((d) => (d.extra = 1)), false],
   ['unknown scene key', mutate((d) => (d.scene.ve = 3)), false],
@@ -72,16 +76,19 @@ describe('documentFor', () => {
       d.remote.dem.settings = { resolution: 4 };
       d.remote.other = d.remote.dem;
       d.layers[STATE_LINES].drapeTarget = 'gone';
+      d.layers.photo.drapeTarget = 'dem';
     }) as ViewerDocument;
     const layers = [{ id: 'a', kind: 'surface' as const }, { id: 'c', kind: 'surface' as const }, ...target.layers.slice(2)];
     const { doc, ignored } = documentFor({ ...target, layers }, saved);
     expect(doc.layers.a).toEqual({ kind: 'surface', visible: true, opacity: 0.3 });
     expect(doc.layers.c).toEqual({ kind: 'surface', visible: true, opacity: 1 });
-    expect(Object.keys(doc.layers).sort()).toEqual(['a', 'c', STATE_LINES, 'dem'].sort());
+    expect(Object.keys(doc.layers).sort()).toEqual(['a', 'c', STATE_LINES, 'dem', 'photo'].sort());
     expect(doc.remote.dem.settings).toEqual({ resolution: 4, budget: 1_000_000 });
     expect(Object.keys(doc.remote)).toEqual(['dem']);
     expect(doc.layers[STATE_LINES]).toMatchObject({ drapeTarget: null, color: '#0d0d0d' });
-    expect(ignored.sort()).toEqual(['b', 'gone', 'other']);
+    // A points layer is not something to drape on.
+    expect(doc.layers.photo).toEqual({ kind: 'image', visible: false, opacity: 1, drapeTarget: null });
+    expect(ignored.sort()).toEqual(['b', 'dem', 'gone', 'other']);
   });
 
   it("takes the source's defaults for a new layer and drops a saved layer of another kind", () => {
@@ -165,7 +172,7 @@ describe('DocumentStore', () => {
     const listener = vi.fn();
     store.subscribe(listener);
     store.replace(base(), 'load');
-    expect(Object.keys(store.doc.layers)).toEqual(['a', 'b', STATE_LINES, 'dem']);
+    expect(Object.keys(store.doc.layers)).toEqual(['a', 'b', STATE_LINES, 'dem', 'photo']);
     expect(listener.mock.calls[0][3]).toBe('load');
   });
 });

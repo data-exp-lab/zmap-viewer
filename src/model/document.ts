@@ -33,8 +33,8 @@ export interface SceneSettings {
   surfacesShareScale: boolean;
 }
 
-export type LayerKind = 'surface' | 'points' | 'lines';
-export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines'];
+export type LayerKind = 'surface' | 'points' | 'lines' | 'image';
+export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image'];
 
 export interface SurfaceSettings {
   kind: 'surface';
@@ -61,7 +61,16 @@ export interface LinesSettings {
   drapeTarget: string | null;
 }
 
-export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings;
+/** A geo-registered image draped on a surface. */
+export interface ImageSettings {
+  kind: 'image';
+  visible: boolean;
+  opacity: number;
+  /** As for lines: a surface layer's id, the flat plane's id, or null for the flat plane. */
+  drapeTarget: string | null;
+}
+
+export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings;
 export type SettingsOf<K extends LayerKind> = Extract<LayerSettings, { kind: K }>;
 
 export type RemoteSettingValue = number | boolean;
@@ -100,6 +109,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     surface: { kind: 'surface', visible: true, opacity: 1 },
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null },
+    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -152,7 +162,7 @@ export function documentFor(target: DocumentTarget, base?: ViewerDocument): { do
   }
   ignored.push(...Object.keys(doc.remote).filter((id) => !(id in remote)));
   for (const [id, l] of Object.entries(layers)) {
-    if (l.kind !== 'lines' || l.drapeTarget === null || l.drapeTarget === FLAT_TARGET_ID) continue;
+    if ((l.kind !== 'lines' && l.kind !== 'image') || l.drapeTarget === null || l.drapeTarget === FLAT_TARGET_ID) continue;
     if (layers[l.drapeTarget]?.kind === 'surface') continue;
     ignored.push(l.drapeTarget);
     layers[id] = { ...l, drapeTarget: null };
@@ -206,8 +216,13 @@ function checkLayer(x: unknown, path: string): void {
       check(inRange(o.width, LINE_WIDTH_RANGE), `${path}.width`, `not a number in ${LINE_WIDTH_RANGE.join('–')}`);
       check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
       return;
+    case 'image':
+      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget'], path);
+      check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
+      check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
+      return;
     default:
-      check(false, `${path}.kind`, 'not "surface", "points" or "lines"');
+      check(false, `${path}.kind`, 'not "surface", "points", "lines" or "image"');
   }
 }
 

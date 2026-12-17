@@ -20,6 +20,7 @@ async function writeBuildData(): Promise<void> {
   writeFileSync(join(data, LAYOUT_FILE), JSON.stringify(layout, null, 2) + '\n');
   cpSync(join(reference, layout.gridDir), join(data, layout.gridDir), { recursive: true });
   cpSync(join(reference, 'projection'), join(data, 'projection'), { recursive: true });
+  cpSync(join(reference, 'images'), join(data, 'images'), { recursive: true });
 }
 
 beforeAll(() => {

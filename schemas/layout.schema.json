@@ -59,6 +59,32 @@
           }
         }
       }
+    },
+    "images": {
+      "type": "array",
+      "description": "Geo-registered images (GeoTIFF) to drape on the surfaces. Ids must be unique and differ from the surface ids; only validateLayout checks that.",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "file"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[a-z0-9_]+$",
+            "description": "Stable id."
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Name shown in the viewer."
+          },
+          "file": {
+            "type": "string",
+            "minLength": 1,
+            "description": "GeoTIFF path, relative to the dataset directory; it may not leave it."
+          }
+        }
+      }
     }
   }
 }

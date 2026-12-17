@@ -6,6 +6,7 @@ import { coerceSetting } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
 import { COLORMAPS, formatFeet } from '../scene/colorMap';
 import type { EngineStatus } from '../scene/engine';
+import ImageLayerControls from './ImageLayerControls.vue';
 import LineLayerControls from './LineLayerControls.vue';
 import RemoteLayerRow, { type RemoteRow } from './RemoteLayerRow.vue';
 
@@ -226,6 +227,7 @@ async function copyLink(): Promise<void> {
       </div>
       <p v-if="viewMessage" class="view-message" role="alert">{{ viewMessage }}</p>
 
+      <ImageLayerControls :doc="doc" :status="status" @set="set" />
       <LineLayerControls :doc="doc" :status="status" @set="set" />
 
       <section v-if="remoteRows.length" class="remote">

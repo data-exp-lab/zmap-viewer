@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset } from '../src/data/resolveDataset.ts';
 
-export { LAYOUT_FILE, displayOrder, gridPath, type DatasetLayout, type SurfaceLayout } from '../src/data/layout.ts';
+export { LAYOUT_FILE, datasetFiles, displayOrder, gridPath, type DatasetLayout, type SurfaceLayout } from '../src/data/layout.ts';
 export type { ResolvedDataset };
 
 /** Synthetic dataset written by `npm run synth`. Other datasets are read only when named with `DATASET`. */
