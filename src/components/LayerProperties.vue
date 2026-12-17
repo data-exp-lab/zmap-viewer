@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
-import { LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocument } from '../model/document';
+import { HOLE_WIDTH_RANGE, LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocument } from '../model/document';
+import { categoryColors } from '../model/categories';
 import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
 import { coerceSetting } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
@@ -32,9 +33,54 @@ const ids = computed(() => selected.value.map((s) => s.layer.id));
 const single = computed<{ layer: LayerStatus; settings: LayerSettings } | null>(() => (selected.value.length === 1 ? selected.value[0] : null));
 /** Colour images (3 or 4 bands) have no colormap: their bands are their colours. */
 const colourImage = computed(() => selected.value.some((s) => (s.layer.image?.bands ?? 0) > 2));
-const fields = computed(() =>
-  sharedFields(selected.value.map((s) => s.settings)).filter((f) => !(colourImage.value && (f.key === 'colormap' || f.key === 'range'))),
+
+/** Selected holes, with the property each shows (its set's first unless chosen). */
+const holes = computed(() =>
+  selected.value.flatMap(({ layer, settings }) =>
+    settings.kind === 'hole' && layer.hole ? [{ layer, status: layer.hole, property: settings.property ?? layer.hole.properties[0]?.name ?? null }] : [],
+  ),
 );
+/** Properties the selected holes' sets have, by name, the first set's order first. */
+const holeProperties = computed(() => {
+  const seen = new Map<string, { name: string; type: string; shape: string }>();
+  for (const h of holes.value) for (const p of h.status.properties) if (!seen.has(p.name)) seen.set(p.name, p);
+  return [...seen.values()];
+});
+/** The one property every selected hole shows, with what it spans; null when they differ. */
+const holeShown = computed(() => {
+  const hs = holes.value;
+  if (hs.length === 0 || hs.length !== selected.value.length) return null;
+  const name = hs[0].property;
+  if (name === null || hs.some((h) => h.property !== name)) return null;
+  const info = hs[0].status.properties.find((p) => p.name === name);
+  const summary = hs[0].status.summaries[name];
+  return info && summary ? { name, numeric: info.type === 'number', summary } : null;
+});
+/** Holes showing categories have no colormap; the categories have their colors. */
+const holeCategories = computed(() => holeShown.value && !holeShown.value.numeric);
+const holeLegend = computed(() => (holeCategories.value ? [...categoryColors(holeShown.value!.summary.categories)] : []));
+
+const fields = computed(() =>
+  sharedFields(selected.value.map((s) => s.settings)).filter(
+    (f) => !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')),
+  ),
+);
+const holeIds = computed(() => holes.value.map((h) => h.layer.id));
+/** Every hole of the sets the selected holes belong to. */
+const setHoles = computed(() => {
+  const sets = new Set(holes.value.map((h) => h.layer.group?.id));
+  return props.status.layers.filter((l) => l.kind === 'hole' && sets.has(l.group?.id));
+});
+/** Shows the selected holes and hides the rest of their sets: the holes on their own. */
+function isolate(): void {
+  const picked = new Set(holeIds.value);
+  props.actions.apply(setHoles.value.map((l) => ({ path: ['layers', l.id, 'visible'], value: picked.has(l.id) })));
+}
+function showAllHoles(): void {
+  props.actions.apply(setOnLayers(setHoles.value.map((l) => l.id), 'visible', true));
+}
+
+const widthRange = computed(() => (holes.value.length === selected.value.length ? HOLE_WIDTH_RANGE : LINE_WIDTH_RANGE));
 
 const title = computed(() => single.value?.layer.label ?? `${selected.value.length} layers`);
 const subtitle = computed(() => {
@@ -51,6 +97,8 @@ const LABELS: Record<string, string> = {
   color: 'Color',
   width: 'Width',
   drapeTarget: 'Drape on',
+  property: 'Shows',
+  collar: 'Collar from',
 };
 
 function setAll(key: string, value: unknown): void {
@@ -76,7 +124,7 @@ function setDraped(on: boolean): void {
 const formatValue = (v: number): string => String(Number(v.toPrecision(4)));
 
 /** One image's own value range, shown where its range is left to the image. */
-const ownRange = computed(() => (single.value?.layer.image?.valueRange ?? null));
+const ownRange = computed(() => single.value?.layer.image?.valueRange ?? (holeShown.value?.numeric ? holeShown.value.summary.range : null));
 
 /** Sets the range's low (0) or high (1) end; the other end, if unset, starts from the image's own. */
 function setRangeEnd(end: 0 | 1, text: string, current: unknown): void {
@@ -96,8 +144,11 @@ function setRangeEnd(end: 0 | 1, text: string, current: unknown): void {
 /** The legend of a single image drawn by value. */
 const legend = computed(() => {
   const s = single.value;
-  if (!s || s.settings.kind !== 'image' || !s.layer.image || s.layer.image.bands > 2) return null;
-  const [lo, hi] = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
+  let range: [number, number] | null = null;
+  if (s?.settings.kind === 'image' && s.layer.image && s.layer.image.bands <= 2) range = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
+  else if (s?.settings.kind === 'hole' && holeShown.value?.numeric) range = s.settings.range ?? holeShown.value.summary.range;
+  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole')) return null;
+  const [lo, hi] = range;
   const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
   return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
 });
@@ -165,12 +216,33 @@ const dataNote = computed(() => {
         <span>{{ LABELS[f.key] }}: {{ mixed(f.value) ? 'mixed' : `${f.value} px` }}</span>
         <input
           type="range"
-          :min="(f.key === 'width' ? LINE_WIDTH_RANGE : POINT_SIZE_RANGE)[0]"
-          :max="(f.key === 'width' ? LINE_WIDTH_RANGE : POINT_SIZE_RANGE)[1]"
+          :min="(f.key === 'width' ? widthRange : POINT_SIZE_RANGE)[0]"
+          :max="(f.key === 'width' ? widthRange : POINT_SIZE_RANGE)[1]"
           step="1"
           :value="mixed(f.value) ? 1 : f.value"
           @input="setAll(f.key, el($event).valueAsNumber)"
         />
+      </label>
+      <template v-else-if="f.key === 'property'">
+        <label class="row">
+          <span>{{ LABELS.property }}</span>
+          <select :value="mixed(f.value) ? '' : (f.value ?? '')" @change="setAll('property', ($event.target as HTMLSelectElement).value || null)">
+            <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+            <option v-else value="">{{ holeProperties[0] ? `First (${holeProperties[0].name})` : 'First' }}</option>
+            <option v-for="p in holeProperties" :key="p.name" :value="p.name">{{ p.name }} ({{ p.type === 'number' ? 'numbers' : 'categories' }}, {{ p.shape }})</option>
+          </select>
+        </label>
+        <ul v-if="holeLegend.length" class="categories">
+          <li v-for="[name, color] in holeLegend" :key="name"><span class="chip" :style="{ background: color }"></span>{{ name }}</li>
+        </ul>
+      </template>
+      <label v-else-if="f.key === 'collar'" class="row">
+        <span>{{ LABELS.collar }}</span>
+        <select :value="mixed(f.value) ? '' : f.value" @change="setAll('collar', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option value="file">the hole's tables</option>
+          <option value="dem">the DEM (ground surface)</option>
+        </select>
       </label>
       <label v-else-if="f.key === 'color'" class="row">
         <span>{{ LABELS.color }}<template v-if="mixed(f.value)"> (mixed)</template></span>
@@ -244,6 +316,13 @@ const dataNote = computed(() => {
       @outline="actions.set(['remote', remoteRow.id, 'outline'], $event)"
     />
 
+    <div v-if="holes.length" class="hole-actions">
+      <button type="button" title="Move the camera to these holes" @click="actions.frameLayers(holeIds)">Zoom to</button>
+      <button type="button" class="logs" @click="actions.showLogs()">Show {{ holes.length === 1 ? 'log' : `${holes.length} logs` }}</button>
+      <button type="button" title="Hide the other holes of the set" @click="isolate">Show only these</button>
+      <button type="button" @click="showAllHoles">Show all holes</button>
+    </div>
+
     <template v-if="single">
       <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' }">{{ dataNote }}</p>
       <p v-if="single.layer.attribution" class="note">{{ single.layer.attribution }}</p>
@@ -259,6 +338,31 @@ const dataNote = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 0.45rem;
+}
+
+.categories {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.15rem 0.6rem;
+  font-size: 0.78rem;
+}
+
+.chip {
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  margin-right: 0.25rem;
+  border-radius: 2px;
+  vertical-align: -0.05rem;
+}
+
+.hole-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
 }
 
 header {

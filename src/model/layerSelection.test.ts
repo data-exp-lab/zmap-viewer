@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultLayerSettings } from './document';
-import { MIXED, selectLayers, setOnLayers, sharedFields } from './layerSelection';
+import { MIXED, selectGroup, selectLayers, setOnLayers, sharedFields } from './layerSelection';
 
 const order = ['a', 'b', 'c', 'd', 'e'];
 
@@ -38,5 +38,13 @@ describe('sharedFields', () => {
       { path: ['layers', 'a', 'opacity'], value: 0.5 },
       { path: ['layers', 'b', 'opacity'], value: 0.5 },
     ]);
+  });
+});
+
+describe('selectGroup', () => {
+  it('picks a group, or toggles it in and out of the selection', () => {
+    expect(selectGroup(['x'], ['a', 'b'], 'replace')).toEqual(['a', 'b']);
+    expect(selectGroup(['x', 'a'], ['a', 'b'], 'toggle')).toEqual(['x', 'a', 'b']);
+    expect(selectGroup(['b', 'x', 'a'], ['a', 'b'], 'toggle')).toEqual(['x']);
   });
 });

@@ -23,6 +23,10 @@ export interface PanelActions {
   saveView(): void;
   openView(file: File): void;
   copyViewLink(): Promise<void>;
+  /** Opens the log view of the selected holes. */
+  showLogs(): void;
+  /** Moves the camera to frame these layers. */
+  frameLayers(ids: string[]): void;
 }
 
 defineProps<{

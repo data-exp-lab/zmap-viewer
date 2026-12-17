@@ -9,6 +9,10 @@ import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderW
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
 import { gridStats } from '../data/grid';
 import type { LayerData, LayerInfo } from '../data/layerData';
+import { propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '../data/holes';
+import type { HoleSetLayout } from '../data/layout';
+import { categoryColors } from '../model/categories';
+import { demElevations } from '../remote/dem/samples';
 import { loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
@@ -21,6 +25,8 @@ import {
   documentFor,
   STATE_LINES,
   type DocumentTarget,
+  type CollarSource,
+  type HoleSettings,
   type LayerSettings,
   type LayerTarget,
   type ViewerDocument,
@@ -39,6 +45,8 @@ import { rasterValueRange } from './imageDrape';
 import { ImageLayer } from './imageLayer';
 import { TiledImageLayer } from './tiledImageLayer';
 import { LineLayer } from './lineLayer';
+import { HoleLayer, type HoleColoring } from './holeLayer';
+import { nearestSegment, type ScreenSegment } from './pickSegments';
 import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
 import { PointCloudLayer, type PointCloudData } from './pointCloud';
@@ -63,6 +71,8 @@ export interface LayerStatus extends LayerInfo {
   error: string;
   /** An image's bands and, drawn by value (1 or 2 bands), the range of its values; once its data is in. */
   image?: ImageStatus;
+  /** A hole's properties, with what each spans over the hole's set; one object per set. */
+  hole?: HoleStatus;
 }
 
 export interface ImageStatus {
@@ -108,7 +118,7 @@ export interface EngineOptions {
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
 const BACKGROUND: Vec3 = [0.12, 0.12, 0.14];
-const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3 } as const;
+const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3, hole: 4 } as const;
 
 /** The bundled lines: one JSON file holds both. */
 const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
@@ -120,7 +130,7 @@ const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
 interface LayerEntry {
   info: LayerInfo;
   /** Null until a surface or lines layer has data (a surface is built from its grid). */
-  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | TiledImageLayer | null;
+  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | TiledImageLayer | HoleLayer | null;
   /** A surface's grid and statistics. */
   surface?: Surface;
   /** Lines in scene x/y. */
@@ -133,6 +143,8 @@ interface LayerEntry {
   data: LayerStatus['data'];
   error: string;
   image?: ImageStatus;
+  /** A drilled hole and the set it belongs to. */
+  hole?: { hole: Hole; set: HoleSet };
 }
 
 /**
@@ -181,6 +193,11 @@ export class SceneEngine {
   private flatTarget: DrapeTarget | null = null;
   /** Flat planes at layers' elevations, by elevation. */
   private readonly flatTargets = new Map<number, DrapeTarget>();
+  /** Category colors by hole set and property, kept so a hole's coloring changes only when its property does. */
+  private readonly categoryColors = new WeakMap<HoleSet, Map<string, Map<string, string>>>();
+  private readonly holeStatuses = new WeakMap<HoleSet, HoleStatus>();
+  /** Ground elevations at a set's collars from the DEM, fetched once per set when first asked for. */
+  private readonly demCollars = new WeakMap<HoleSet, Promise<Map<Hole, number>>>();
   private bundledLines: Promise<BoundaryData> | null = null;
   /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
   private crsSettled = false;
@@ -374,7 +391,19 @@ export class SceneEngine {
         return entry.lines ? { kind: 'lines', lines: entry.lines, coordinates: 'scene' } : null;
       case 'image':
         return null;
+      case 'hole':
+        return entry.hole ? { kind: 'hole', ...entry.hole } : null;
     }
+  }
+
+  /** Holes known to the scene, by layer id: their data, for the log view and for sorting by metadata. */
+  holes(ids?: readonly string[]): { id: string; hole: Hole; set: HoleSet }[] {
+    const out: { id: string; hole: Hole; set: HoleSet }[] = [];
+    for (const id of ids ?? this.entries.keys()) {
+      const e = this.entries.get(id);
+      if (e?.hole) out.push({ id, ...e.hole });
+    }
+    return out;
   }
 
   /**
@@ -455,6 +484,73 @@ export class SceneEngine {
       return p && { kind: 'point', layer: entry.info.id, x: p[0], y: p[1], z: p[2], index: cell };
     }
     return null;
+  }
+
+  /**
+   * The shown hole drawn nearest pixel (px, py) of the viewport (CSS pixels from its top-left),
+   * within `tolerance` pixels. Holes are thin lines, so they are picked on screen rather than by
+   * the hardware selector.
+   */
+  pickHole(px: number, py: number, tolerance = 6): string | null {
+    if (!this.ready || this.disposed) return null;
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    const rect = this.container.getBoundingClientRect();
+    const [width] = view.getSize();
+    if (!rect.width || !rect.height) return null;
+    const scale = width / rect.width;
+    const ve = this.store.doc.scene.verticalExaggeration;
+    const eye = renderer.getActiveCamera().getPosition();
+    const segments: ScreenSegment[] = [];
+    for (const e of this.entries.values()) {
+      if (!(e.view instanceof HoleLayer) || !e.view.visible) continue;
+      const [top, bottom] = e.view.ends;
+      const a = view.worldToDisplay(top[0], top[1], top[2] * ve, renderer);
+      const b = view.worldToDisplay(bottom[0], bottom[1], bottom[2] * ve, renderer);
+      // Display coordinates run up from the bottom-left, in device pixels.
+      segments.push({
+        id: e.info.id,
+        a: [a[0] / scale, rect.height - a[1] / scale],
+        b: [b[0] / scale, rect.height - b[1] / scale],
+        depth: Math.hypot(top[0] - eye[0], top[1] - eye[1], top[2] * ve - eye[2]),
+      });
+    }
+    return nearestSegment(px, py, segments, tolerance);
+  }
+
+  /**
+   * Moves the camera to frame `ids` (holes, or any layer with bounds), looking from where it looks
+   * now. For holes, a little ground around them stays in view.
+   */
+  frameLayers(ids: readonly string[]): void {
+    const ve = this.store.doc.scene.verticalExaggeration;
+    const b = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+    const grow = (x: number, y: number, z: number): void => {
+      b[0] = Math.min(b[0], x);
+      b[1] = Math.max(b[1], x);
+      b[2] = Math.min(b[2], y);
+      b[3] = Math.max(b[3], y);
+      b[4] = Math.min(b[4], z);
+      b[5] = Math.max(b[5], z);
+    };
+    for (const id of ids) {
+      const view = this.entries.get(id)?.view;
+      if (view instanceof HoleLayer) for (const [x, y, z] of view.ends) grow(x, y, z * ve);
+    }
+    if (!(b[0] <= b[1])) return;
+    const camera = this.worldCamera();
+    const center: Vec3 = [(b[0] + b[1]) / 2, (b[2] + b[3]) / 2, (b[4] + b[5]) / 2];
+    // At least a mile of ground across, so one hole shows with its surroundings.
+    const radius = Math.max(2640, Math.hypot(b[1] - b[0], b[3] - b[2], b[5] - b[4]) / 2) * 1.15;
+    const dir = camera.position.map((p, k) => p - camera.focalPoint[k]) as Vec3;
+    const len = Math.hypot(...dir) || 1;
+    const distance = radius / Math.sin((camera.viewAngle * Math.PI) / 360);
+    this.motion.jumpTo({
+      ...camera,
+      focalPoint: center,
+      position: [center[0] + (dir[0] / len) * distance, center[1] + (dir[1] / len) * distance, center[2] + (dir[2] / len) * distance],
+      parallelScale: radius,
+    });
   }
 
   dispose(): void {
@@ -573,6 +669,15 @@ export class SceneEngine {
         else this.applyColoring(entry);
         break;
       }
+      case 'hole': {
+        if (!this.transform) throw new Error('holes need the coordinate system');
+        const { hole, set } = data;
+        const [x, y] = this.transform.lonLatToScene(hole.lon, hole.lat);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`hole ${hole.id} is outside the coordinate system`);
+        entry.hole = { hole, set };
+        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, [x, y], hole.depth));
+        break;
+      }
     }
     entry.data = 'ready';
     entry.error = '';
@@ -629,6 +734,8 @@ export class SceneEngine {
         return opened.kind === 'tiled' ? { kind: 'image', tiles: opened.tiles } : { kind: 'image', raster: opened.raster };
       };
     }
+    await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(hs)));
+    if (this.disposed) return;
     const surfaces = dataset.surfaces;
     const zmin = Math.min(...surfaces.map((e) => e.zmin));
     const zmax = Math.max(...surfaces.map((e) => e.zmax));
@@ -659,6 +766,33 @@ export class SceneEngine {
     this.createBundledLines();
     for (const entry of this.entries.values()) {
       if (entry.load && this.store.doc.layers[entry.info.id]?.visible) void this.ensureData(entry);
+    }
+  }
+
+  /**
+   * Reads a dataset's hole set (its CSVs are small) and registers each hole as a layer, so the
+   * document has them from the start. Each is drawn once the CRS is known and it is shown.
+   */
+  private async loadHoleSet(layout: HoleSetLayout): Promise<void> {
+    let set: HoleSet;
+    try {
+      const tables = await Promise.all(
+        layout.files.map(async (file) => {
+          const response = await this.fetchFn(`${this.baseUrl}${encodePath(file)}`);
+          if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+          return { name: file, text: await response.text() };
+        }),
+      );
+      set = readHoleTables(tables, { unit: layout.unit });
+    } catch (err) {
+      console.error(`hole set ${layout.id}:`, err);
+      return;
+    }
+    for (const w of set.warnings) console.warn(`hole set ${layout.id}: ${w}`);
+    const group = { id: layout.id, label: layout.label };
+    for (const hole of set.holes) {
+      const entry = this.register({ id: `${layout.id}:${hole.id}`, label: hole.id, kind: 'hole', origin: 'dataset', group });
+      entry.load = async () => ({ kind: 'hole', hole, set });
     }
   }
 
@@ -752,6 +886,10 @@ export class SceneEngine {
     for (const [id, r] of Object.entries(d.remote)) this.applyRemote(id, r, doc);
     if (colors) this.colorScalesChanged();
     if (d.camera && origin !== ENGINE) this.applyDocumentCamera(doc.camera, origin);
+    if (d.selectedLayers) {
+      const selected = new Set(doc.selectedLayers);
+      for (const e of this.entries.values()) if (e.view instanceof HoleLayer) e.view.setSelected(selected.has(e.info.id));
+    }
     this.render();
   }
 
@@ -799,7 +937,79 @@ export class SceneEngine {
         if (has('drapeTarget') || has('elevation')) view.setDrapeTarget(this.drapeTargetFor(s));
         if (has('colormap') || has('range')) this.applyColoring(entry);
         return;
+      case 'hole':
+        if (has('visible') && s.visible) void this.ensureData(entry);
+        if (!(view instanceof HoleLayer) || !entry.hole) return;
+        if (has('visible')) view.setVisible(s.visible);
+        if (has('width')) view.setWidth(s.width);
+        if (has('property') || has('colormap') || has('range')) view.setColoring(this.holeColoring(entry.hole, s));
+        if (has('collar')) this.applyCollar(entry, view, s.collar);
+        if (has('kind')) view.setSelected(doc.selectedLayers.includes(id));
+        return;
     }
+  }
+
+  /** What a hole shows: its set's first property unless one is chosen, on the set's shared scale. */
+  private holeColoring({ hole, set }: { hole: Hole; set: HoleSet }, s: HoleSettings): HoleColoring {
+    const name = s.property ?? set.properties[0]?.name;
+    const info = set.properties.find((p) => p.name === name);
+    const values = name === undefined ? undefined : hole.values[name];
+    if (!info || !values) return { kind: 'none' };
+    const summary = propertySummary(set, info.name);
+    if (info.type === 'number') {
+      return { kind: 'number', values, samples: info.shape === 'samples', colormap: s.colormap, range: s.range ?? summary.range ?? [0, 1] };
+    }
+    let bySet = this.categoryColors.get(set);
+    if (!bySet) this.categoryColors.set(set, (bySet = new Map()));
+    let colors = bySet.get(info.name);
+    if (!colors) bySet.set(info.name, (colors = categoryColors(summary.categories)));
+    return { kind: 'category', values, colors };
+  }
+
+  /**
+   * Ground elevations at a set's collars, feet, from the DEM: one batch of requests per set, kept.
+   * NaN where the DEM has no value. Rejects without the coordinate system.
+   */
+  demGround(set: HoleSet): Promise<Map<Hole, number>> {
+    let ground = this.demCollars.get(set);
+    if (ground) return ground;
+    const transform = this.transform;
+    if (!transform) return Promise.reject(new Error('the DEM needs the coordinate system'));
+    const xs = new Float64Array(set.holes.length);
+    const ys = new Float64Array(set.holes.length);
+    set.holes.forEach((h, k) => {
+      const [sx, sy] = transform.lonLatToScene(h.lon, h.lat);
+      [xs[k], ys[k]] = transform.fromScene(sx, sy);
+    });
+    ground = demElevations(xs, ys, (url, init) => fetch(url, init)).then((z) => new Map(set.holes.map((h, k) => [h, z[k]])));
+    // A failed request is tried again the next time.
+    ground.catch(() => this.demCollars.delete(set));
+    this.demCollars.set(set, ground);
+    return ground;
+  }
+
+  /** The collar from the hole's tables, or the DEM's ground there; 0 ft when neither has it. */
+  private applyCollar(entry: LayerEntry, view: HoleLayer, source: CollarSource): void {
+    const { hole, set } = entry.hole!;
+    const fallback = hole.elevation ?? 0;
+    if (source === 'file') {
+      view.setCollar(fallback);
+      return;
+    }
+    const ground = this.demGround(set);
+    ground.then(
+      (z) => {
+        const s = this.store.doc.layers[entry.info.id];
+        if (entry.view !== view || s?.kind !== 'hole' || s.collar !== 'dem') return;
+        const v = z.get(hole);
+        view.setCollar(v !== undefined && Number.isFinite(v) ? v : fallback);
+        this.render();
+      },
+      (err: unknown) => {
+        entry.error = `DEM collar: ${err instanceof Error ? err.message : String(err)}`;
+        this.publishLayers();
+      },
+    );
   }
 
   private applyVerticalExaggeration(ve: number): void {
@@ -1119,8 +1329,27 @@ export class SceneEngine {
     const layers = [...this.entries.values()]
       .map((e, at) => ({ e, at }))
       .sort((a, b) => KIND_ORDER[a.e.info.kind] - KIND_ORDER[b.e.info.kind] || a.at - b.at)
-      .map(({ e }): LayerStatus => ({ ...e.info, data: e.data, error: e.error, ...(e.image ? { image: e.image } : {}) }));
+      .map(
+        ({ e }): LayerStatus => ({
+          ...e.info,
+          data: e.data,
+          error: e.error,
+          ...(e.image ? { image: e.image } : {}),
+          ...(e.hole ? { hole: this.holeStatus(e) } : {}),
+        }),
+      );
     this.update({ layers });
+  }
+
+  private holeStatus(entry: LayerEntry): HoleStatus {
+    const set = entry.hole!.set;
+    let status = this.holeStatuses.get(set);
+    if (!status) {
+      const summaries = Object.fromEntries(set.properties.map((p) => [p.name, propertySummary(set, p.name)]));
+      status = { set: entry.info.group?.id ?? entry.info.id, properties: set.properties, meta: set.meta, summaries };
+      this.holeStatuses.set(set, status);
+    }
+    return status;
   }
 
   private publishDrapeTargets(): void {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import type { Change, ViewerDocument } from '../model/document';
-import { selectLayers, setOnLayers, type SelectMode } from '../model/layerSelection';
-import type { EngineStatus, LayerStatus } from '../scene/engine';
+import { selectGroup, selectLayers, setOnLayers, type SelectMode } from '../model/layerSelection';
+import type { EngineStatus } from '../scene/engine';
+import LayerRow, { type Row } from './LayerRow.vue';
 
 /** Every layer, grouped by where it came from: visibility here, everything else in the properties panel. */
 const props = defineProps<{ doc: ViewerDocument; status: EngineStatus }>();
@@ -16,12 +17,37 @@ const GROUPS: { origin: LayerOrigin; label: string }[] = [
   { origin: 'remote', label: 'Remote' },
 ];
 
-interface Row {
-  layer: LayerStatus;
-  visible: boolean;
-  /** Loading, fetching or planning. */
-  busy: boolean;
-  error: string;
+/** A layer's row, or a collapsible group of rows (the holes of a hole set). */
+type Item = { row: Row } | { group: { id: string; label: string }; rows: Row[]; all: boolean; some: boolean };
+
+/** Groups shown open; they start closed, since a hole set can hold hundreds of holes. */
+const open = ref(new Set<string>());
+function toggleOpen(id: string): void {
+  const next = new Set(open.value);
+  if (!next.delete(id)) next.add(id);
+  open.value = next;
+}
+
+function itemsOf(rows: Row[]): Item[] {
+  const items: Item[] = [];
+  const byGroup = new Map<string, Extract<Item, { group: unknown }>>();
+  for (const row of rows) {
+    const g = row.layer.group;
+    if (!g) {
+      items.push({ row });
+      continue;
+    }
+    let item = byGroup.get(g.id);
+    if (!item) {
+      item = { group: g, rows: [], all: true, some: false };
+      byGroup.set(g.id, item);
+      items.push(item);
+    }
+    item.rows.push(row);
+    item.all &&= row.visible;
+    item.some ||= row.visible;
+  }
+  return items;
 }
 
 const groups = computed(() =>
@@ -34,7 +60,7 @@ const groups = computed(() =>
       const error = layer.data === 'error' ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
       return [{ layer, visible: s.visible, busy, error }];
     });
-    return { origin, label, rows, all: rows.length > 0 && rows.every((r) => r.visible), some: rows.some((r) => r.visible) };
+    return { origin, label, rows, items: itemsOf(rows), all: rows.length > 0 && rows.every((r) => r.visible), some: rows.some((r) => r.visible) };
   }).filter((g) => g.rows.length > 0),
 );
 
@@ -44,6 +70,11 @@ const selected = computed(() => new Set(props.doc.selectedLayers));
 function select(id: string, e: MouseEvent): void {
   const mode: SelectMode = e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'toggle' : 'replace';
   emit('apply', [{ path: ['selectedLayers'], value: selectLayers(props.doc.selectedLayers, order.value, id, mode) }]);
+}
+
+function pickGroup(rows: Row[], e: MouseEvent): void {
+  const ids = rows.map((r) => r.layer.id);
+  emit('apply', [{ path: ['selectedLayers'], value: selectGroup(props.doc.selectedLayers, ids, e.ctrlKey || e.metaKey ? 'toggle' : 'replace') }]);
 }
 
 function setVisible(ids: string[], visible: boolean): void {
@@ -66,23 +97,44 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
         />
         <span>{{ g.label }}</span>
       </label>
-      <div
-        v-for="r in g.rows"
-        :key="r.layer.id"
-        class="row"
-        :class="{ selected: selected.has(r.layer.id) }"
-        role="option"
-        :aria-selected="selected.has(r.layer.id)"
-      >
-        <input type="checkbox" :checked="r.visible" :aria-label="`Show ${r.layer.label}`" @change="setVisible([r.layer.id], checked($event))" />
-        <button type="button" class="name" :title="`${r.layer.label} (${r.layer.kind})`" @click="select(r.layer.id, $event)">
-          <span v-if="r.layer.kind === 'surface'" class="swatch" :style="{ background: r.layer.color ?? '#9a9a9a' }"></span>
-          <span v-else class="glyph" :class="r.layer.kind" aria-hidden="true"></span>
-          <span class="label">{{ r.layer.label }}</span>
-        </button>
-        <span v-if="r.busy" class="spinner" aria-label="Loading"></span>
-        <span v-else-if="r.error" class="error" :title="r.error" aria-label="Error">!</span>
-      </div>
+      <template v-for="item in g.items" :key="'row' in item ? item.row.layer.id : `group:${item.group.id}`">
+        <LayerRow
+          v-if="'row' in item"
+          :row="item.row"
+          :selected="selected.has(item.row.layer.id)"
+          @pick="select(item.row.layer.id, $event)"
+          @show="setVisible([item.row.layer.id], $event)"
+        />
+        <template v-if="'group' in item">
+          <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }">
+            <input
+              type="checkbox"
+              :checked="item.all"
+              :indeterminate="item.some && !item.all"
+              :aria-label="`Show all of ${item.group.label}`"
+              @change="setVisible(item.rows.map((r) => r.layer.id), checked($event))"
+            />
+            <button type="button" class="twisty" :aria-expanded="open.has(item.group.id)" :aria-label="`List the layers of ${item.group.label}`" @click="toggleOpen(item.group.id)">
+              {{ open.has(item.group.id) ? '▾' : '▸' }}
+            </button>
+            <button type="button" class="name" :title="`${item.group.label}: ${item.rows.length} layers; click to pick them all`" @click="pickGroup(item.rows, $event)">
+              <span class="label">{{ item.group.label }}</span>
+              <span class="count">{{ item.rows.length }}</span>
+            </button>
+          </div>
+          <template v-if="open.has(item.group.id)">
+            <LayerRow
+              v-for="r in item.rows"
+              :key="r.layer.id"
+              :row="r"
+              :selected="selected.has(r.layer.id)"
+              nested
+              @pick="select(r.layer.id, $event)"
+              @show="setVisible([r.layer.id], $event)"
+            />
+          </template>
+        </template>
+      </template>
     </section>
   </div>
 </template>
@@ -120,6 +172,21 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   border-radius: 3px;
 }
 
+.twisty {
+  border: none;
+  background: none;
+  color: inherit;
+  padding: 0;
+  width: 0.8rem;
+  cursor: pointer;
+}
+
+.count {
+  margin-left: auto;
+  opacity: 0.6;
+  font-size: 0.75rem;
+}
+
 .row.selected {
   background: rgba(120, 170, 255, 0.28);
 }
@@ -145,49 +212,4 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   text-overflow: ellipsis;
 }
 
-.swatch,
-.glyph {
-  flex: none;
-  width: 0.8rem;
-  height: 0.8rem;
-  border-radius: 2px;
-}
-
-.swatch {
-  border: 1px solid rgba(255, 255, 255, 0.4);
-}
-
-.glyph.image {
-  background: linear-gradient(135deg, #4e79a7, #e15759 55%, #edc948);
-}
-
-.glyph.lines {
-  background: linear-gradient(135deg, transparent 44%, #ddd 44%, #ddd 56%, transparent 56%);
-}
-
-.glyph.points {
-  background: radial-gradient(circle, #ddd 1.2px, transparent 1.6px) 0 0 / 4px 4px;
-}
-
-.error {
-  color: #f88;
-  font-weight: 700;
-  padding: 0 0.2rem;
-}
-
-.spinner {
-  flex: none;
-  width: 0.6rem;
-  height: 0.6rem;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.3);
-  border-top-color: #9cf;
-  animation: spin 0.8s linear infinite;
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 </style>

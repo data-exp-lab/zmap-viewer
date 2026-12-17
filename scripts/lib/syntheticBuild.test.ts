@@ -21,6 +21,7 @@ async function writeBuildData(): Promise<void> {
   cpSync(join(reference, layout.gridDir), join(data, layout.gridDir), { recursive: true });
   cpSync(join(reference, 'projection'), join(data, 'projection'), { recursive: true });
   cpSync(join(reference, 'images'), join(data, 'images'), { recursive: true });
+  cpSync(join(reference, 'holes'), join(data, 'holes'), { recursive: true });
 }
 
 beforeAll(() => {

@@ -26,10 +26,33 @@ export interface ViewerDocument {
    * analysis tools can ask for them. Saved views and links leave it empty.
    */
   selectedLayers: string[];
+  /** How the log view lays out the holes it shows. */
+  logs: LogSettings;
 }
 
-/** Most layers one selection holds. */
-export const MAX_SELECTED = 1000;
+/** Most layers one selection holds: hundreds of drilled holes, with room to grow. */
+export const MAX_SELECTED = 100_000;
+
+/** Where the log view puts depth 0 of each hole. */
+export type LogDatum = 'depth' | 'elevation' | 'flatten';
+
+export interface LogSettings {
+  /**
+   * What the holes are put in order by: `name`, `elevation`, `depth`, `lon`, `lat`, `meta:<column>`
+   * or `top:<property>=<category>` (the depth of that category's top). Null for the order given.
+   */
+  sortBy: string | null;
+  descending: boolean;
+  /** Depth below each collar, elevation, or depth below the top of `flattenOn`. */
+  datum: LogDatum;
+  /** For `flatten`: a category of a property, `<property>=<category>`. */
+  flattenOn: string | null;
+  /** The property that fills each log (intervals), and the one drawn as a curve (numbers); null for the first of each. */
+  fill: string | null;
+  curve: string | null;
+  /** For `elevation`: each collar's elevation from the hole's tables, or the DEM's ground there. */
+  collar: CollarSource;
+}
 
 export type ColorMode = 'unit' | 'elevation';
 
@@ -41,8 +64,8 @@ export interface SceneSettings {
   surfacesShareScale: boolean;
 }
 
-export type LayerKind = 'surface' | 'points' | 'lines' | 'image';
-export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image'];
+export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole';
+export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole'];
 
 export interface SurfaceSettings {
   kind: 'surface';
@@ -86,7 +109,24 @@ export interface ImageSettings {
   range: [number, number] | null;
 }
 
-export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings;
+/** Where a hole's collar is: its elevation from the hole's tables, or from the DEM at the collar. */
+export type CollarSource = 'file' | 'dem';
+
+/** A drilled hole, drawn down from its collar and coloured by one of its properties. */
+export interface HoleSettings {
+  kind: 'hole';
+  visible: boolean;
+  /** The property shown; null for the hole set's first. */
+  property: string | null;
+  /** For a numeric property: the colormap, and the values it spans (null for the property's own range). */
+  colormap: ColormapName;
+  range: [number, number] | null;
+  /** Pixels. */
+  width: number;
+  collar: CollarSource;
+}
+
+export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings | HoleSettings;
 export type SettingsOf<K extends LayerKind> = Extract<LayerSettings, { kind: K }>;
 
 export type RemoteSettingValue = number | boolean;
@@ -109,6 +149,9 @@ export const DEFAULT_POINT_SIZE = 2;
 export const VE_RANGE: [number, number] = [1, 100];
 export const LINE_WIDTH_RANGE: [number, number] = [1, 8];
 export const POINT_SIZE_RANGE: [number, number] = [1, 8];
+export const HOLE_WIDTH_RANGE: [number, number] = [1, 12];
+export const LOG_DATUMS: readonly LogDatum[] = ['depth', 'elevation', 'flatten'];
+export const DEFAULT_LOGS: Readonly<LogSettings> = { sortBy: null, descending: false, datum: 'depth', flattenOn: null, fill: null, curve: null, collar: 'file' };
 
 /** Layer ids of the bundled state and county lines. */
 export const STATE_LINES = 'census-state';
@@ -126,6 +169,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
     image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null },
+    hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file' },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -142,6 +186,7 @@ export function emptyDocument(): ViewerDocument {
     remote: {},
     camera: null,
     selectedLayers: [],
+    logs: { ...DEFAULT_LOGS },
   };
 }
 
@@ -240,16 +285,20 @@ function checkLayer(x: unknown, path: string): void {
       exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation', 'colormap', 'range'], path);
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
-      check(
-        o.range === null || (Array.isArray(o.range) && o.range.length === 2 && o.range.every((v) => typeof v === 'number' && Number.isFinite(v)) && o.range[0] < o.range[1]),
-        `${path}.range`,
-        'not null or [low, high] with low < high',
-      );
+      check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
       check(o.drapeTarget === null || typeof o.drapeTarget === 'string', `${path}.drapeTarget`, 'not a string or null');
       check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
+    case 'hole':
+      exactKeys(o, ['kind', 'visible', 'property', 'colormap', 'range', 'width', 'collar'], path);
+      check(o.property === null || (typeof o.property === 'string' && o.property.length <= 500), `${path}.property`, 'not a string or null');
+      check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
+      check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
+      check(inRange(o.width, HOLE_WIDTH_RANGE), `${path}.width`, `not a number in ${HOLE_WIDTH_RANGE.join('–')}`);
+      check(o.collar === 'file' || o.collar === 'dem', `${path}.collar`, 'not "file" or "dem"');
+      return;
     default:
-      check(false, `${path}.kind`, 'not "surface", "points", "lines" or "image"');
+      check(false, `${path}.kind`, 'not "surface", "points", "lines", "image" or "hole"');
   }
 }
 
@@ -257,7 +306,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -295,8 +344,24 @@ export function validateDocument(x: unknown): ViewerDocument {
     seen.add(id as string);
   }
   if (d.camera !== null) exactKeys(d.camera as Record<string, unknown>, CAMERA_KEYS, 'camera');
+
+  check(isObject(d.logs), 'logs', 'not an object');
+  const logs = d.logs as Record<string, unknown>;
+  exactKeys(logs, ['sortBy', 'descending', 'datum', 'flattenOn', 'fill', 'curve', 'collar'], 'logs');
+  for (const k of ['fill', 'curve'] as const) {
+    check(logs[k] === null || (typeof logs[k] === 'string' && logs[k].length <= 500), `logs.${k}`, 'not a string or null');
+  }
+  check(logs.sortBy === null || (typeof logs.sortBy === 'string' && logs.sortBy.length <= 500), 'logs.sortBy', 'not a string or null');
+  check(isBool(logs.descending), 'logs.descending', 'not a boolean');
+  check(LOG_DATUMS.includes(logs.datum as LogDatum), 'logs.datum', 'not "depth", "elevation" or "flatten"');
+  check(logs.flattenOn === null || (typeof logs.flattenOn === 'string' && logs.flattenOn.length <= 500), 'logs.flattenOn', 'not a string or null');
+  check(logs.collar === 'file' || logs.collar === 'dem', 'logs.collar', 'not "file" or "dem"');
   return x as unknown as ViewerDocument;
 }
+
+/** Null, or [low, high] of finite numbers with low < high. */
+const isRange = (r: unknown): boolean =>
+  r === null || (Array.isArray(r) && r.length === 2 && r.every((v) => typeof v === 'number' && Number.isFinite(v)) && r[0] < r[1]);
 
 const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel', 'parallelScale'];
 
@@ -329,5 +394,5 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return { v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [] };
+  return { v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS } };
 }

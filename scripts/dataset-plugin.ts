@@ -52,7 +52,7 @@ export function datasetPlugin(): Plugin {
           return;
         }
         const ext = extname(file).toLowerCase();
-        res.setHeader('Content-Type', ext === '.json' ? 'application/json' : ext === '.tif' || ext === '.tiff' ? 'image/tiff' : 'text/plain; charset=utf-8');
+        res.setHeader('Content-Type', ext === '.json' ? 'application/json' : ext === '.tif' || ext === '.tiff' ? 'image/tiff' : ext === '.csv' ? 'text/csv; charset=utf-8' : 'text/plain; charset=utf-8');
         // Range requests let image tiles be read from a large file without fetching all of it.
         const size = statSync(file).size;
         const range = parseRange(req.headers.range, size);

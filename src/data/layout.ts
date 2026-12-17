@@ -27,6 +27,20 @@ export interface ImageLayout {
   file: string;
 }
 
+/**
+ * A set of drilled holes from CSV tables: a collar table and data tables, or data tables alone
+ * (see `readHoleTables`). Each hole becomes a layer, `<id>:<hole id>`.
+ */
+export interface HoleSetLayout {
+  /** Stable id, distinct from every surface's and image's. */
+  id: string;
+  label: string;
+  /** CSV paths inside the dataset directory. */
+  files: string[];
+  /** Unit of depths and elevations in the tables; feet by default. */
+  unit?: 'ft' | 'm';
+}
+
 /** What a dataset contains and where. Paths are relative to the dataset directory. */
 export interface DatasetLayout {
   gridDir: string;
@@ -35,6 +49,8 @@ export interface DatasetLayout {
   prjPath: string;
   /** Images to drape on the surfaces; they load the first time they are shown. */
   images?: ImageLayout[];
+  /** Drilled holes; they load the first time one is shown. */
+  holes?: HoleSetLayout[];
   /** Editor hint pointing at the JSON Schema; ignored by the viewer. */
   $schema?: string;
 }
@@ -42,7 +58,8 @@ export interface DatasetLayout {
 /** What a user writes in `layout.json`: `surfaces` may be left out to load every ZMAP file in `gridDir`. */
 export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
 
-const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'images']);
+const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'images', 'holes']);
+const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit']);
 const IMAGE_KEYS = new Set(['id', 'label', 'file']);
 
 /** A relative path that stays inside the dataset directory. */
@@ -115,6 +132,21 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     }
     ids.add(im.id);
   }
+  if (layout?.holes !== undefined && !Array.isArray(layout.holes)) throw new Error(`${where}: holes must be a list`);
+  for (const h of layout?.holes ?? []) {
+    const name = typeof h?.id === 'string' ? h.id : JSON.stringify(h?.id);
+    for (const key of Object.keys(h ?? {})) {
+      if (!HOLE_SET_KEYS.has(key)) throw new Error(`${where}: hole set ${name}: unknown key ${JSON.stringify(key)}`);
+    }
+    if (typeof h.id !== 'string' || !/^[a-z0-9_]+$/.test(h.id)) throw new Error(`${where}: hole set id ${name} must be [a-z0-9_]+`);
+    if (ids.has(h.id)) throw new Error(`${where}: hole set id ${h.id} is already used`);
+    if (typeof h.label !== 'string' || !h.label) throw new Error(`${where}: hole set ${h.id}: label is required`);
+    if (!Array.isArray(h.files) || h.files.length === 0 || !h.files.every((f: unknown) => typeof f === 'string' && isInsidePath(f))) {
+      throw new Error(`${where}: hole set ${h.id}: files must be relative paths inside the dataset directory`);
+    }
+    if (h.unit !== undefined && h.unit !== 'ft' && h.unit !== 'm') throw new Error(`${where}: hole set ${h.id}: unit must be "ft" or "m"`);
+    ids.add(h.id);
+  }
   if (!layout.gridDir || !layout.prjPath) throw new Error(`${where}: gridDir and prjPath are required`);
   return layout;
 }
@@ -131,7 +163,12 @@ export function displayOrder(surfaces: SurfaceLayout[]): SurfaceLayout[] {
 
 /** Every file a layout names, relative to the dataset directory: what a build copies. */
 export function datasetFiles(layout: DatasetLayout): string[] {
-  return [layout.prjPath, ...layout.surfaces.map((s) => gridPath(layout, s)), ...(layout.images ?? []).map((im) => im.file)];
+  return [
+    layout.prjPath,
+    ...layout.surfaces.map((s) => gridPath(layout, s)),
+    ...(layout.images ?? []).map((im) => im.file),
+    ...(layout.holes ?? []).flatMap((h) => h.files),
+  ];
 }
 
 /** Path of a surface's ZMAP file relative to the dataset directory. */
