@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { openFiles } from '../data/openFiles';
 import { ModifierRunner } from '../modifiers/runner';
 import { layerTables } from '../data/layerTables';
 import { sharedDatabase } from '../sql/shared';
@@ -227,6 +228,25 @@ const actions: PanelActions = {
     if (desktop) void desktop.openScene();
     else viewPicker.value?.click();
   },
+  pickFiles() {
+    filesPicker.value?.click();
+  },
+  async openFiles(files) {
+    const e = engine;
+    if (!e || e.status.phase !== 'ready') {
+      viewMessage.value = 'Open files once the scene has loaded.';
+      return;
+    }
+    const s = e.status;
+    const said = await openFiles(files, {
+      holeSchemas: registry.value.holeSchemas(),
+      taken: new Set([...s.layers.flatMap((l) => [l.id, l.group?.id ?? '']), ...s.tables.map((t) => t.id), ...Object.keys(store.doc.modifiers)]),
+      putTable: (id, label, table) => e.putTable(id, label, table),
+      putHoles: (id, label, f, schema) => e.putHoleFiles(id, label, f, schema),
+      putSurface: (id, label, color, grid) => e.putLayer({ id, label, kind: 'surface', color }, { kind: 'surface', grid }),
+    });
+    viewMessage.value = said.join(' ');
+  },
   async openView(file) {
     viewMessage.value = '';
     try {
@@ -321,7 +341,15 @@ function stopSharing(): void {
 
 // Workbench: panels, dock and settings.
 
+defineExpose({ openFiles: (files: readonly File[]) => actions.openFiles(files) });
 const viewPicker = ref<HTMLInputElement | null>(null);
+const filesPicker = ref<HTMLInputElement | null>(null);
+function pickFiles(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  const files = [...(input.files ?? [])];
+  input.value = '';
+  if (files.length) void actions.openFiles(files);
+}
 function pickView(e: Event): void {
   const input = e.target as HTMLInputElement;
   const file = input.files?.[0];
@@ -715,6 +743,7 @@ onBeforeUnmount(() => {
       @close="settingsSection = null"
     />
     <input ref="viewPicker" type="file" accept=".json,application/json" hidden @change="pickView" />
+    <input ref="filesPicker" type="file" multiple hidden @change="pickFiles" />
   </div>
 </template>
 

@@ -38,6 +38,10 @@ export interface PanelActions {
   saveView(saveAs?: boolean): void;
   /** Asks for a saved view to open: the desktop app's dialog, or the file picker. */
   pickView(): void;
+  /** Asks for files to open one by one: tables, hole tables, ZMAP grids. */
+  pickFiles(): void;
+  /** Opens files one by one, not as a dataset folder (#101). */
+  openFiles(files: readonly File[]): Promise<void>;
   openView(file: File): void;
   copyViewLink(): Promise<void>;
   /** Opens the log view of the selected holes. */
