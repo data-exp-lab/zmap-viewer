@@ -25,6 +25,10 @@ export interface PanelActions {
   fetchRemote(id: string): void;
   checkRemote(id: string): void;
   cancelRemote(id: string): void;
+  /** Keeps what a remote layer has fetched as a layer of its own (it is fetched again for saved views). */
+  keepFetch(id: string): void;
+  /** Takes out a kept fetch. */
+  removeFetched(id: string): void;
   /** Removes a layer added at run time. */
   removeLayer(id: string): void;
   /** Opens another dataset folder. */

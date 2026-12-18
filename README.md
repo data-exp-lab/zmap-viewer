@@ -178,6 +178,8 @@ Remote layers are point clouds fetched from public services for the area in view
 
   When a view draws on several 3DEP projects, the status lines give their number and years; the Settings section lists each project and its spacing.
 
+**Keep as layer** (after a fetch) keeps what was fetched as a layer of its own under Dataset, named `<source> 1`, `<source> 2`, … (renamable in its properties), with its own display settings. The next fetch on the remote row leaves it as it is. A saved view or link records the area and settings it was fetched for, not the data, and fetches it again when opened. **Remove** in its properties takes it out.
+
 Each row has an opacity slider and a colormap menu. Each remote layer colors by its own elevation range (2nd to 98th percentile).
 
 Shown remote layers that have data always share one color range covering all of theirs. With Coloring set to Elevation, "Share color scale with remote layers" (off by default) adds the shown surfaces (zmin to zmax) to that range. It is off because depths between surfaces span hundreds of meters to kilometers, so a shared range washes out the relief of a ground surface. Colormaps stay separate: the surfaces have one colormap menu, under Coloring, and each remote row its own. The checkbox next to "Surfaces" shows or hides every surface at once.

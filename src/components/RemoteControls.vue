@@ -28,6 +28,7 @@ const emit = defineEmits<{
   check: [];
   cancel: [];
   setting: [key: string, value: unknown];
+  keep: [];
   outline: [show: boolean];
 }>();
 
@@ -67,6 +68,14 @@ function changeNumber(key: string, event: Event): void {
       </button>
       <button v-if="!busy" type="button" @click="emit('fetch')">
         {{ confirmFetch ? 'Fetch anyway' : 'Fetch' }}
+      </button>
+      <button
+        v-if="!busy && row.state.loaded"
+        type="button"
+        title="Keep what was fetched as a layer of its own, with its own settings: the next fetch here leaves it as it is, and saved views fetch it again for the same area"
+        @click="emit('keep')"
+      >
+        Keep as layer
       </button>
     </div>
     <div role="status">

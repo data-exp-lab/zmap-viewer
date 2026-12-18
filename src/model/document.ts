@@ -1,6 +1,7 @@
 import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP, FLAT_TARGET_ID, type LayerKind } from '@data-exp-lab/layers';
 import { isNum, isObject } from '@data-exp-lab/core';
 import { isCameraState, type CameraState } from '@data-exp-lab/navigation';
+import type { Footprint } from '@data-exp-lab/geo';
 
 /**
  * Everything a person sets in the viewer, as plain JSON: what is shown and how, and the camera.
@@ -30,7 +31,24 @@ export interface ViewerDocument {
   logs: LogSettings;
   /** Groups a person made in the layer list, in their order; a layer is in at most one. */
   groups: LayerGroup[];
+  /**
+   * Layers kept from a remote fetch, by layer id: what to fetch again (the source, the view's
+   * footprint and the settings), never the data. Each has its own entry in `layers`.
+   */
+  fetched: Record<string, FetchedLayer>;
 }
+
+export interface FetchedLayer {
+  /** The remote source's id. */
+  source: string;
+  label: string;
+  /** The view it was fetched for, in the scene's CRS. */
+  footprint: Footprint;
+  settings: Record<string, RemoteSettingValue>;
+}
+
+/** Most kept fetches a document holds. */
+export const MAX_FETCHED = 100;
 
 /** Layers a person put together: shown, hidden and picked as one. */
 export interface LayerGroup {
@@ -219,6 +237,7 @@ export function emptyDocument(): ViewerDocument {
     selectedLayers: [],
     logs: { ...DEFAULT_LOGS },
     groups: [],
+    fetched: {},
   };
 }
 
@@ -261,11 +280,21 @@ export function documentFor(target: DocumentTarget, base?: ViewerDocument): { do
     ignored.push(l.drapeTarget);
     layers[id] = { ...l, drapeTarget: null };
   }
-  // A selection is not reported as ignored: saved views do not carry one.
-  const selectedLayers = doc.selectedLayers.filter((id) => id in layers);
+  // A kept fetch whose source this viewer has stays, with its layer's settings; it is fetched again.
+  const fetched: Record<string, FetchedLayer> = {};
+  for (const [id, f] of Object.entries(doc.fetched)) {
+    const saved = doc.layers[id];
+    if (!(f.source in remote) || !saved) continue;
+    fetched[id] = f;
+    layers[id] = saved;
+  }
+  const kept = new Set(Object.keys(fetched));
+  const lost = ignored.filter((id) => !kept.has(id));
   // Members this viewer does not have leave their groups; a group left empty goes.
   const groups = doc.groups.map((g) => ({ ...g, layers: g.layers.filter((id) => id in layers) })).filter((g) => g.layers.length > 0);
-  return { doc: { ...doc, layers, remote, selectedLayers, groups }, ignored: [...new Set(ignored)] };
+  // A selection is not reported as ignored: saved views do not carry one.
+  const selected = doc.selectedLayers.filter((id) => id in layers);
+  return { doc: { ...doc, layers, remote, selectedLayers: selected, groups, fetched }, ignored: [...new Set(lost)] };
 }
 
 export class DocumentError extends Error {
@@ -350,7 +379,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -419,7 +448,44 @@ export function validateDocument(x: unknown): ViewerDocument {
       grouped.add(id as string);
     }
   }
+  check(isObject(d.fetched) && Object.keys(d.fetched).length <= MAX_FETCHED, 'fetched', `not an object of at most ${MAX_FETCHED} kept fetches`);
+  for (const [id, f] of Object.entries(d.fetched as Record<string, unknown>)) {
+    const path = `fetched.${id}`;
+    check(isObject(f), path, 'not an object');
+    const o = f as Record<string, unknown>;
+    exactKeys(o, ['source', 'label', 'footprint', 'settings'], path);
+    check(id in (d.layers as Record<string, unknown>), path, 'has no entry in layers');
+    check(typeof o.source === 'string' && o.source.length > 0 && o.source.length <= 200, `${path}.source`, 'not a source id');
+    check(typeof o.label === 'string' && o.label.length > 0 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
+    check(isFootprint(o.footprint), `${path}.footprint`, 'not a view footprint');
+    check(isObject(o.settings), `${path}.settings`, 'not an object');
+    for (const [k, v] of Object.entries(o.settings as Record<string, unknown>)) check(isNum(v) || isBool(v), `${path}.settings.${k}`, 'not a number or boolean');
+  }
   return x as unknown as ViewerDocument;
+}
+
+const isPoint = (p: unknown): boolean => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v));
+
+/** A footprint as JSON keeps it: finite numbers throughout, at most 1000 polygon vertices. */
+function isFootprint(f: unknown): boolean {
+  if (!isObject(f)) return false;
+  const o = f as Record<string, unknown>;
+  return (
+    Array.isArray(o.corners) &&
+    o.corners.length === 4 &&
+    o.corners.every(isPoint) &&
+    Array.isArray(o.polygon) &&
+    o.polygon.length <= 1000 &&
+    o.polygon.every(isPoint) &&
+    Array.isArray(o.bbox) &&
+    o.bbox.length === 4 &&
+    o.bbox.every((v) => typeof v === 'number' && Number.isFinite(v)) &&
+    isPoint(o.center) &&
+    typeof o.groundMetersPerPixel === 'number' &&
+    Number.isFinite(o.groundMetersPerPixel) &&
+    typeof o.clipped === 'boolean' &&
+    o.missesGround === false
+  );
 }
 
 /** Null, or [low, high] of finite numbers with low < high. */
@@ -436,7 +502,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withPointColoring('groups' in x ? x : { ...x, groups: [] });
+  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, ...x });
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -460,7 +526,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [] });
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {} });
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */
