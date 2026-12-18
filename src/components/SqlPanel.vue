@@ -12,7 +12,7 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { cellValue, detectRoles, fromArrow, type ColumnTable } from '@data-exp-lab/tables';
 import type { ViewerContext } from '../plugins/types';
 import { pointsFromTable } from '../data/pointTable';
-import { catalog, columnSummary, sqlIdentifier, type CatalogTable } from '../sql/catalog';
+import { catalog, columnSummary, sqlIdentifier, tablesFor, type CatalogTable } from '../sql/catalog';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import type { SqlDatabase } from '../sql/database';
 
@@ -39,26 +39,28 @@ const schemaSlot = new Compartment();
 
 function currentTables(): CatalogTable[] {
   const engine = props.ctx.engine();
-  return engine ? catalog({ layers: engine.status.layers, dataTable: (id) => engine.dataTable(id), layerData: (id) => engine.layerData(id) }) : [];
+  return engine
+    ? catalog({ layers: engine.status.layers, dataTable: (id) => engine.dataTable(id), layerData: (id) => engine.layerData(id), transform: engine.sceneTransform })
+    : [];
 }
 
 function schema(list: readonly CatalogTable[]): SQLNamespace {
-  return Object.fromEntries(list.map((t) => [t.name, t.table.columns.map((c) => c.name)]));
+  return Object.fromEntries(list.map((t) => [t.name, t.columns.map((c) => c.name)]));
 }
 
-/** Brings the database's tables up to date with the layers; the editor completes their names. */
-async function refreshTables(): Promise<void> {
+/** Brings the database's tables up to date with the layers (large ones when `query` names them); the editor completes their names. */
+async function refreshTables(query = ''): Promise<void> {
   const list = currentTables();
   tables.value = list;
   view?.dispatch({ effects: schemaSlot.reconfigure(sql({ schema: schema(list), upperCaseKeywords: true })) });
-  await database?.sync(new Map(list.map((t) => [t.name, t.table])));
+  if (database) await database.sync(tablesFor(list, query, database.names));
 }
 
 function starter(list: readonly CatalogTable[]): string {
   const t = list[0];
   if (!t) return '-- Show a point layer (such as Synthetic samples) and it becomes a table here.\n';
-  const category = t.table.columns.find((c) => c.type === 'category' && c.categories.length <= 50 && !/id$/i.test(c.name));
-  const number = t.table.columns.find((c) => c.type === 'number' && !['x', 'y', 'z'].includes(c.name.toLowerCase()));
+  const category = t.columns.find((c) => c.type === 'category' && (c.categories ?? 0) <= 50 && !/id$/i.test(c.name));
+  const number = t.columns.find((c) => c.type === 'number' && !['x', 'y', 'z'].includes(c.name.toLowerCase()));
   if (category && number) {
     return `-- ${t.label}\nSELECT "${category.name}", count(*) AS n, avg("${number.name}") AS mean_${number.name.replace(/\W/g, '_').toLowerCase()}\nFROM ${t.name}\nGROUP BY ALL\nORDER BY n DESC;\n`;
   }
@@ -86,7 +88,7 @@ async function run(given?: string): Promise<void> {
   message.value = '';
   const start = performance.now();
   try {
-    await refreshTables();
+    await refreshTables(text);
     result.value = await fromArrow(await database.query(text));
     elapsed.value = performance.now() - start;
   } catch (err) {
@@ -203,7 +205,7 @@ onBeforeUnmount(() => {
               <button type="button" class="name" title="Insert the table's name" @click="insert(sqlIdentifier(t.name))">
                 <code>{{ t.name }}</code>
               </button>
-              <span class="muted">{{ t.label }}, {{ t.table.rows.toLocaleString() }} rows, {{ t.table.columns.length }} columns</span>
+              <span class="muted">{{ t.label }}, {{ t.rows.toLocaleString() }} rows, {{ t.columns.length }} columns</span>
               <span class="spacer"></span>
               <button type="button" class="link" :disabled="state !== 'ready'" title="Each column's type, count, nulls, range and distinct values (SUMMARIZE)" @click="describe(t)">
                 Describe
@@ -211,7 +213,7 @@ onBeforeUnmount(() => {
             </div>
             <CollapsibleContent>
               <ul class="columns" :aria-label="`Columns of ${t.name}`">
-                <li v-for="c in t.table.columns" :key="c.name">
+                <li v-for="c in t.columns" :key="c.name">
                   <button type="button" class="name" title="Insert the column's name" @click="insert(sqlIdentifier(c.name))">
                     <code>{{ c.name }}</code>
                   </button>

@@ -2,7 +2,8 @@ import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConsoleLogger, createDuckDB, LogLevel, NODE_RUNTIME } from '@duckdb/duckdb-wasm/blocking';
 import { fromArrow, readDelimited, rowRecord } from '@data-exp-lab/tables';
-import { catalog, columnSummary, pointsTable, sqlIdentifier } from './catalog';
+import { readHoleTables } from '@data-exp-lab/formats';
+import { catalog, columnSummary, pointsTable, sqlIdentifier, tablesFor } from './catalog';
 import { quoteIdent, SqlDatabase, tableName } from './database';
 
 const require = createRequire(import.meta.url);
@@ -97,9 +98,36 @@ describe('catalog', () => {
       layers: layers as never,
       dataTable: (id) => (id === 'samples' ? samples : null),
       layerData: (id) => (id === 'Samples' ? { kind: 'points', points } : null),
+      transform: null,
     });
     expect(list.map((t) => [t.name, t.layer])).toEqual([['samples', 'samples'], ['samples_2', 'Samples']]);
-    expect(rowRecord(list[1].table, 0)).toEqual({ x: 101, y: 202, z: 3, Z_channel: 7 });
-    expect(pointsTable(points)).toBe(list[1].table);
+    expect(rowRecord(list[1].table(), 0)).toEqual({ x: 101, y: 202, z: 3, Z_channel: 7 });
+    expect(pointsTable(points)).toBe(list[1].table());
+  });
+});
+
+describe('hole tables in SQL', () => {
+  it('joins a hole set\'s header and lithology', async () => {
+    const set = readHoleTables([
+      { name: 'collars.csv', text: 'hole,lon,lat,elevation\nH1,-89,40,700\nH2,-88,41,710\n' },
+      { name: 'lith.csv', text: 'hole,from,to,lith\nH1,0,10,clay\nH1,10,25,sand\nH2,0,5,clay\n' },
+    ]);
+    const group = { id: 'wells', label: 'Wells' };
+    const list = catalog({
+      layers: set.holes.map((h) => ({ id: `wells_${h.id}`, label: h.id, kind: 'hole', origin: 'dataset', data: 'ready', error: '', group })) as never,
+      dataTable: () => null,
+      layerData: (id) => {
+        const hole = set.holes.find((h) => `wells_${h.id}` === id);
+        return hole ? { kind: 'hole', hole, set } : null;
+      },
+      transform: null,
+    });
+    const query = 'SELECT h.hole, h.elevation - l."to" AS base FROM wells_header h JOIN wells_lithology l USING (hole) WHERE l.lith = \'clay\' ORDER BY 1';
+    await db.sync(tablesFor(list, query, db.names));
+    const back = await fromArrow(await db.query(query));
+    expect([rowRecord(back, 0), rowRecord(back, 1)]).toEqual([
+      { hole: 'H1', base: 690 },
+      { hole: 'H2', base: 705 },
+    ]);
   });
 });

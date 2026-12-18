@@ -135,7 +135,14 @@ The Python panel (the terminal icon on the left, in the bottom dock) opens a Pyt
 
 ## SQL panel
 
-The SQL panel (the database icon, in the bottom dock) runs SQL on the point layers with [DuckDB](https://duckdb.org) in the page. Each shown point layer is a table: a point table's every column, or a point cloud's `x`, `y`, `z` and channels. DuckDB is served by the viewer itself, fetched the first time the panel opens (about 8 MB compressed). It cannot read URLs or files, or load extensions. A result with x, y and z columns can be added to the scene with "Add as layer". Ctrl+Enter runs the query. See [`docs/data-plugins.md`](docs/data-plugins.md).
+The SQL panel (the database icon, in the bottom dock) runs SQL on the layers with [DuckDB](https://duckdb.org) in the page. Every loaded layer is a table, and Python's `tables()` and `table(name)` read the same rows:
+
+- **point layers:** a point table's every column, or a point cloud's `x`, `y`, `z` and channels;
+- **hole sets:** `<set>_header` (a row per hole: position, elevation, depth, metadata), `<set>_lithology` (a row per interval: `from`, `to` and the interval properties) and `<set>_samples` (a row per sampled depth);
+- **surfaces:** a row per grid node (`i`, `j`, `x`, `y`, `z`), made when a query first names it;
+- **lines:** a row per vertex (`line`, `seq`, `x`, `y`).
+
+Positions are in the scene's CRS and depths and elevations in feet. DuckDB is served by the viewer itself, fetched the first time the panel opens (about 8 MB compressed). It cannot read URLs or files, or load extensions. A result with x, y and z columns can be added to the scene with "Add as layer". Ctrl+Enter runs the query. See [`docs/data-plugins.md`](docs/data-plugins.md).
 
 Clicking a point in the scene shows its row in a card.
 

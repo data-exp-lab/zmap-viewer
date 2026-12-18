@@ -9,6 +9,7 @@ import type { PyodideAPI } from 'pyodide';
 import type { PyBuffer, PyProxy } from 'pyodide/ffi';
 import { checkedGrid } from '@data-exp-lab/formats';
 import type { SceneEngine } from '../scene/engine';
+import { layerTables, type LayerTable } from '../data/layerTables';
 import viewerSource from './viewer.py?raw';
 
 const PALETTE = ['#4e79a7', '#76b7b2', '#59a14f', '#edc948', '#f28e2b', '#e15759', '#b07aa1', '#9c755f'];
@@ -23,6 +24,12 @@ function engine(): SceneEngine {
   const e = currentEngine();
   if (!e || e.status.phase !== 'ready') throw new Error('the scene has not loaded');
   return e;
+}
+
+/** Every layer's tables: the same rows SQL sees. */
+function tablesNow(): LayerTable[] {
+  const e = engine();
+  return layerTables({ layers: e.status.layers, dataTable: (id) => e.dataTable(id), layerData: (id) => e.layerData(id), transform: e.sceneTransform });
 }
 
 /** What `viewer.py` imports as `_zmap_bridge`. Values cross once: into Python in get(), out in put(). */
@@ -78,6 +85,16 @@ const bridge = {
     e.putLayer({ id, label: name, kind: 'surface', color: unit }, { kind: 'surface', grid });
   },
   remove: (id: string) => engine().removeLayer(id),
+  tables: () => tablesNow().map(({ name, layer, label, rows, columns }) => ({ name, layer, label, rows, columns: columns.map((c) => c.name) })),
+  table(name: string) {
+    const t = tablesNow().find((x) => x.name === name);
+    if (!t) return undefined;
+    return {
+      name,
+      rows: t.rows,
+      columns: t.table().columns.map((c) => (c.type === 'number' ? { name: c.name, type: c.type, values: c.values } : { name: c.name, type: c.type, codes: c.codes, categories: c.categories })),
+    };
+  },
 };
 
 let loading: Promise<PyodideAPI> | null = null;

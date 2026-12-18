@@ -28,7 +28,7 @@ function starter(): string {
   const s = engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
   const [a, b] = [s[0]?.id ?? 'top', s[1]?.id ?? s[0]?.id ?? 'base'];
   return `import numpy as np
-from viewer import surfaces, remote_layers, get, points, put, remove
+from viewer import surfaces, remote_layers, get, points, put, remove, tables, table
 
 print(surfaces())
 a = get("${a}")
