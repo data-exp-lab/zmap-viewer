@@ -1,7 +1,7 @@
 /** Chooses the 3DEP EPT projects and octree nodes to fetch for a view footprint, and estimates their size. */
 import proj4 from 'proj4';
-import type { SceneTransform } from '../../geo/crs';
-import type { Footprint, Point2 } from '../../scene/footprint';
+import type { SceneTransform, Footprint } from '@data-exp-lab/geo';
+import type { Point2 } from '@data-exp-lab/core';
 import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
 import { nodeBounds, nodeSpacing, type EptCache, type EptDataset, type EptNode } from './ept';
 import { contains, ringIntersectsPolygon } from './geometry';

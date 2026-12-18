@@ -1,5 +1,5 @@
-import type { SceneTransform } from '../geo/crs';
-import type { Footprint, Point2 } from '../scene/footprint';
+import type { SceneTransform, Footprint } from '@data-exp-lab/geo';
+import type { Point2 } from '@data-exp-lab/core';
 import type { Vec3 } from '../scene/layers';
 import type { LayerData } from '../data/layerData';
 import type { LayerKind } from '../model/document';

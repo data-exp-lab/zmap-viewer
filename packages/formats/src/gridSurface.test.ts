@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkedGrid, MAX_SURFACE_NODES } from './gridSurface';
+import { checkedGrid, MAX_SURFACE_NODES } from './gridSurface.ts';
 
 const grid = { nx: 2, ny: 2, xmin: 10, ymin: 20, dx: 5, dy: 5 };
 

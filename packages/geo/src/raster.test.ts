@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { crsToPixel, isNorthUp, pixelCenter, rasterCorners, rasterToGrid, type GeoRaster } from './raster';
+import { crsToPixel, isNorthUp, pixelCenter, rasterCorners, rasterToGrid, type GeoRaster } from './raster.ts';
 
 const northUp = { x0: 1000, a: 10, b: 0, y0: 5000, d: 0, e: -20 };
 

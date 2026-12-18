@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { View } from 'vega';
-import type { Hole, HoleSet } from '../data/holes';
+import type { Hole, HoleSet } from '@data-exp-lab/formats';
 import { holesInBrush, LOG_PICK, logsSpec, MAX_LOGS, OVERVIEW_BRUSH, overviewRows, overviewSpec } from '../analysis/logCharts';
 import { layoutLogs, type LogHole } from '../analysis/logs';
 import type { Change, HoleSettings, LogSettings, ViewerDocument } from '../model/document';

@@ -1,12 +1,11 @@
 /**
- * A height field on a regular grid in the scene's projected CRS, whatever file it came from (ZMAP
- * today; a GeoTIFF height field would be another reader, see readers.ts). Analysis and the scene
- * use this, not a file format's own type.
+ * A height field on a regular grid in a projected CRS, whatever file it came from (see readers.ts).
+ * Analysis and rendering use this, not a file format's own type.
  */
 export interface RegularGrid {
   nx: number;
   ny: number;
-  /** First node, in the scene CRS's linear unit. */
+  /** First node, in the CRS's linear unit. */
   xmin: number;
   ymin: number;
   /** Node spacing; positive. */

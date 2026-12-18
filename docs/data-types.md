@@ -33,13 +33,13 @@ To add a kind (an `image` layer, say): its settings in `document.ts` and the sch
 
 | Piece | Where | Status |
 |---|---|---|
-| Format-neutral height field | `src/data/grid.ts` (`RegularGrid`, `sampleGrid`, `cellZ`, `gridStats`) | Used by the scene, the drape code and loading; ZMAP is one source of it |
-| Grid readers by format | `src/data/readers.ts`; `format` on a surface in `layout.json` | Only `zmap` registered (and in the layout schema's enum) |
-| Geo-registered raster | `src/geo/raster.ts` (`GeoRaster`, GDAL-style `GeoTransform`, `rasterToGrid`) | Types and maths only; nothing reads files into it |
-| Selection | `src/model/selection.ts` (`Selection`, `validateSelection`) | Not in the document, schema or UI |
+| Format-neutral height field | `@data-exp-lab/formats` `grid.ts` (`RegularGrid`, `sampleGrid`, `cellZ`, `gridStats`) | Used by the scene, the drape code and loading; ZMAP is one source of it |
+| Grid readers by format | `@data-exp-lab/formats` `readers.ts`; `format` on a surface in `layout.json` | Only `zmap` registered (and in the layout schema's enum) |
+| Geo-registered raster | `@data-exp-lab/geo` `raster.ts` (`GeoRaster`, GDAL-style `GeoTransform`, `rasterToGrid`) | Types and maths only; nothing reads files into it |
+| Selection | `@data-exp-lab/geo` `selection.ts` (`Selection`, `validateSelection`) | Not in the document, schema or UI |
 | Selection applied to data | `src/analysis/select.ts` (`gridMask`, `pointsMask`, `maskedStats`) | Not called yet |
 | Contours | `src/analysis/contours.ts` (`contourGrid`, `contourLevels`): vtk.js's marching squares, with cells that touch an empty node dropped and segments joined into lines | Not called yet |
-| GeoJSON in and out | `src/geo/geojson.ts`: `readGeoJson`/`parseGeoJson` (untrusted input, geometry only), `linesFeature`, `drapedPolylines`, `contoursToGeoJson`, `selectionToGeoJson`, `selectionFromGeoJson` | Not called by the UI |
+| GeoJSON in and out | `@data-exp-lab/geo` `geojson.ts`: `readGeoJson`/`parseGeoJson` (untrusted input, geometry only), `linesFeature`, `drapedPolylines`, `contoursToGeoJson`, `selectionToGeoJson`, `selectionFromGeoJson` | Not called by the UI |
 | Picking | `SceneEngine.pick(px, py)`: vtk.js's hardware selector finds the drawn surface triangle or point, then `lineTriangle` (`src/scene/pick.ts`) places the hit exactly | Not called by the UI |
 
 ## GeoTIFF as a height field
@@ -69,9 +69,9 @@ are. Selected in the layer list, an image shows its opacity and its own drape ta
 - Layout: an `images` list (id, label, file) in `layout.json`; the file is a path inside the
   dataset directory. Dataset images start hidden and load the first time they are shown. The
   synthetic dataset has one: an RGB GeoTIFF in WGS84 lon/lat (`scripts/lib/tiff.ts` writes it).
-- Reading: `readGeoTiff` (`src/geo/geotiff.ts`) reads the first image whole into a `GeoRaster`,
+- Reading: `readGeoTiff` (`@data-exp-lab/geo`, `geotiff.ts`) reads the first image whole into a `GeoRaster`,
   and refuses one over 4096 × 4096 pixels before reading its pixels.
-- CRS: `sceneToRasterCrs` (`src/geo/raster.ts`) takes scene x/y into the image's CRS: WGS84 or
+- CRS: `sceneToRasterCrs` (`@data-exp-lab/geo`, `raster.ts`) takes scene x/y into the image's CRS: WGS84 or
   NAD83 lon/lat, Web Mercator, or the scene's own CRS given as the same WKT. Others need their
   proj4 definitions and are refused for now.
 - Texture: `rasterTexture` (`src/scene/imageDrape.ts`) makes RGBA (1 band gray, 2 gray and alpha,
@@ -117,14 +117,14 @@ Large imagery cannot be loaded whole: it is read as a pyramid of levels, each cu
 only the tiles the view needs are fetched. The aims are bounded memory and texture sizes, not
 only less network traffic.
 
-- Source (`src/geo/tiles.ts`): a `TileSource` gives the levels (size, tile size, placement), the
+- Source (`@data-exp-lab/geo`, `tiles.ts`): a `TileSource` gives the levels (size, tile size, placement), the
   CRS and bands, and `tile(level, x, y, signal)`. It is all the rest needs, so any pyramid format
-  can feed it. `openGeoTiff` (`src/geo/geotiff.ts`) reads a Cloud-Optimized GeoTIFF this way by
+  can feed it. `openGeoTiff` (`geotiff.ts`) reads a Cloud-Optimized GeoTIFF this way by
   HTTP range requests: opening reads the headers, each tile one range. A GeoTIFF in strips is read
   whole as before. Tiled colour images must have 8-bit samples; one-band ones may have any.
 - Range requests: the dev server's dataset middleware and dropped folders (`droppedFetch`, via
   `blobResponse` in `src/data/range.ts`) answer `Range` with 206.
-- Plan (`src/scene/tilePlan.ts`): from the view footprint on a plane at the drape height, the
+- Plan (`@data-exp-lab/geo`, `tilePlan.ts`): from the view footprint on a plane at the drape height, the
   coarsest level at least as sharp as the screen at the view's center, and the tiles of it in
   view, nearest the center first. A level that would need more than 64 tiles or a mosaic over
   2048 pixels a side (`MOSAIC_MAX_SIZE`, 16 MB) gives way to the next coarser one.
@@ -133,7 +133,7 @@ only less network traffic.
   finest coarser level loaded until its own tile arrives; the coarsest level is always loaded
   when it is a few tiles. A plan inside the current mosaic keeps it, so small moves allocate
   nothing.
-- Loader (`src/scene/tileLoader.ts`): six requests at a time in the plan's order, requests the
+- Loader (`@data-exp-lab/geo`, `tileLoader.ts`): six requests at a time in the plan's order, requests the
   view stops wanting aborted, and an LRU cache of 64 MB of tile data.
 - Layer (`src/scene/tiledImageLayer.ts`): wraps `ImageLayer` (`setTexture`), plans on every view
   change, and uploads arriving tiles together at most every 60 ms. The texture is resizable, so a
@@ -161,7 +161,7 @@ surface. Remote point layers (a DEM, say) are not drape targets yet.
 
 ## Drilled holes
 
-A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `src/data/holes.ts` reads them without a fixed layout:
+A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `@data-exp-lab/formats` (`holes.ts`) reads them without a fixed layout:
 
 - Columns are recognized by name (`detectColumns`): hole id, latitude and longitude, collar elevation, depth, from and to, thickness, total depth. Units in names (`depth_ft`, `Top (m)`) are ignored; the set's `unit` says feet or metres.
 - A table with depths is **samples** (a sensor log); one with from and to, or thicknesses added up from the top, is **intervals** (layers). A table with neither is a collar table, joined to the others by hole id. Without a hole id column, a hole is its location.

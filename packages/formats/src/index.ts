@@ -1,0 +1,22 @@
+export { cellZ, gridExtent, gridStats, sampleGrid, type GridSample, type GridStats, type RegularGrid } from './grid.ts';
+export { parseZmap, type ZmapGrid } from './zmap.ts';
+export { DEFAULT_FORMAT, GRID_READERS, gridReader, type GridReader } from './readers.ts';
+export { checkedGrid, checkGeometry, MAX_SURFACE_NODES, type GridGeometry } from './gridSurface.ts';
+export {
+  detectColumns,
+  MAX_HOLE_ROWS,
+  MAX_HOLES,
+  propertySummary,
+  readHoleTables,
+  type ColumnRole,
+  type Hole,
+  type HoleSet,
+  type HoleStatus,
+  type HoleTable,
+  type HoleValues,
+  type LengthUnit,
+  type PropertyInfo,
+  type PropertyShape,
+  type PropertySummary,
+  type ValueType,
+} from './holes.ts';

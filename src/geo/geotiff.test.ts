@@ -1,8 +1,7 @@
 import { writeArrayBuffer } from 'geotiff';
 import { describe, expect, it } from 'vitest';
 import { makeSyntheticImage } from '../../scripts/lib/synthetic.ts';
-import { readGeoTiff } from './geotiff';
-import { crsToPixel, sceneToRasterCrs } from './raster';
+import { crsToPixel, readGeoTiff, sceneToRasterCrs } from '@data-exp-lab/geo';
 
 describe('readGeoTiff', () => {
   it('reads bands, the geotransform and the EPSG code', async () => {

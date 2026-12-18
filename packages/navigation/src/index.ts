@@ -10,7 +10,7 @@ export {
   toDomainFrame,
   type CameraState,
   type DomainFrame,
-} from './camera';
+} from './camera.ts';
 export {
   aimed,
   direction,
@@ -31,7 +31,7 @@ export {
   zoomToward,
   type Orientation,
   type Ray,
-} from './moves';
+} from './moves.ts';
 export {
   attachNavigation,
   BOOST,
@@ -44,8 +44,8 @@ export {
   type NavigationHost,
   type NavigationOptions,
   type Rates,
-} from './controller';
-export { CameraMotion, type MotionOptions } from './motion';
+} from './controller.ts';
+export { CameraMotion, type MotionOptions } from './motion.ts';
 export {
   DEFAULT_SIX_AXIS,
   ratesFromSixAxis,
@@ -55,4 +55,4 @@ export {
   type SixAxis,
   type SixAxisRate,
   type SixAxisSettings,
-} from './sixAxis';
+} from './sixAxis.ts';

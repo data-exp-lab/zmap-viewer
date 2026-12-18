@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TileData, TileSource } from '../geo/geotiff';
-import { TileLoader, type TileKey } from './tileLoader';
+import type { TileData, TileSource } from './geotiff.ts';
+import { TileLoader, type TileKey } from './tileLoader.ts';
 
 /** A source whose tiles resolve when the test says, recording requests and aborts. */
 function source() {

@@ -1,5 +1,5 @@
 /** Grids from values made elsewhere (Python in a notebook or in the page), checked before they reach the scene. */
-import { gridStats, type RegularGrid } from './grid';
+import { gridStats, type RegularGrid } from './grid.ts';
 
 /** Largest surface accepted, in grid nodes (100 MB of Float32). */
 export const MAX_SURFACE_NODES = 25_000_000;

@@ -1,9 +1,9 @@
 import { BaseClient, BaseResponse, fromArrayBuffer, fromCustomClient, type GeoTIFF, type GeoTIFFImage } from 'geotiff';
-import type { Fetch } from '../data/dataset';
-import type { GeoRaster, GeoTransform, RasterCrs } from './raster';
-import type { TileArray, TileLevel, TileSource } from './tiles';
+import type { Fetch } from '@data-exp-lab/core';
+import type { GeoRaster, GeoTransform, RasterCrs } from './raster.ts';
+import type { TileArray, TileLevel, TileSource } from './tiles.ts';
 
-export type { TileArray, TileData, TileLevel, TileSource } from './tiles';
+export type { TileArray, TileData, TileLevel, TileSource } from './tiles.ts';
 
 /** Pixels a whole-image read may hold: 4096 × 4096, the size of one texture on most GPUs. */
 export const MAX_RASTER_PIXELS = 4096 * 4096;

@@ -6,11 +6,11 @@ Instructions for AI coding agents working in this repository. Read `README.md` f
 
 A vtk.js + Vue 3 + TypeScript viewer for ZMAP structure surfaces, built with Vite and tested with vitest. Node v24 and npm 11.
 
-- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), the format-neutral grid (`grid.ts`), grid readers by format (`readers.ts`; ZMAP parsing in `zmap.ts`), fetching (`dataset.ts`).
+- `src/data/`: dataset loading: `layout.json` types and validation (`layout.ts`), fetching (`dataset.ts`), folders opened in the browser (`droppedFiles.ts`). The grid, its readers, ZMAP and drilled-hole tables are in `@data-exp-lab/formats`.
 - `src/model/`: the viewer document, framework-free and without vtk.js: its types, defaults and validation (`document.ts`, matching `schemas/viewer-document.schema.json`), the store that applies changes (`store.ts`), document diffs (`diff.ts`), and saved views and view links (`viewFile.ts`).
 - `src/analysis/`: operations on data: selections applied as masks over grid nodes and points (`select.ts`), contour lines (`contours.ts`).
-- `packages/`: npm workspaces meant to be reused outside this viewer, each `@data-exp-lab/<name>`: `core` (vector and box types, guards), `spacemouse` (WebHID driver; `/electron` helpers), `navigation` (map-style camera maths, gestures, motion, six-axis mapping; `/vtk` adapter). See `docs/packages.md`.
-- `src/geo/`: coordinate systems (`crs.ts`), geo-registered rasters (`raster.ts`), GeoJSON in and out (`geojson.ts`). See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
+- `packages/`: npm workspaces meant to be reused outside this viewer, each `@data-exp-lab/<name>`: `core` (vector and box types, guards), `spacemouse` (WebHID driver; `/electron` helpers), `navigation` (map-style camera maths, gestures, motion, six-axis mapping; `/vtk` adapter), `formats` (regular grids, ZMAP, grid readers, checked grids, drilled-hole tables), `geo` (CRS and datums, rasters, GeoTIFF and COG tiles, view footprints and tile planning, selections, GeoJSON). See `docs/packages.md`.
+- `src/geo/`: the dataset's scene CRS (`sceneCrs.ts`). Coordinate systems, rasters, GeoTIFF tiles, footprints, selections and GeoJSON are in `@data-exp-lab/geo`. See `docs/data-types.md` for the groundwork for more data types, selection and analysis.
 - `src/scene/`: vtk.js views by layer kind (`layers.ts` for surfaces, `pointCloud.ts`, `lineLayer.ts`) and `engine.ts`, which keeps every layer in one registry (whatever the origin: dataset, remote, bundled, or `putLayer`), draws the document, records the camera into it, and reports what it derives from the data (load state, legends, remote layer progress) as `EngineStatus`. The layer model is described in `docs/data-types.md`.
 - `src/sync/`: replicating the document to other places over a `Transport`: the primary and follower sessions (`session.ts`, tested with the in-memory `MemoryHub` in `transport.ts`) and the Trystero transport.
 - `src/python/`: the experimental Python panel: Pyodide on the main thread (`runtime.ts`), the `viewer` module scripts import (`viewer.py`), and the downloaded script (`session.ts`). `PythonPanel.vue` hosts it with CodeMirror; `src/plugins/python.ts` makes it a plugin that the app passes to `ZmapScene`, so the widget does not bundle it.
@@ -28,7 +28,7 @@ Changes to what a person can set go in the document (and its schema), not in com
 ## Packages
 
 Code in `packages/` must stand alone; `scripts/packageBoundaries.test.ts` enforces it:
-- a package imports only its own files and the packages listed in its `package.json` (sibling packages at their exact version), never `src/` or Node built-ins;
+- a package imports only its own files (by file name: `./grid.ts`) and the packages listed in its `package.json` (sibling packages at their exact version), never `src/`, nor Node built-ins outside tests;
 - vtk.js and other optional peers only under the subpath that exports them (`src/vtk/` for `./vtk`);
 - the app imports packages by name and only through their `exports`.
 

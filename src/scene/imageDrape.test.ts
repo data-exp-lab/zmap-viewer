@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { sampleGrid, type RegularGrid } from '../data/grid';
-import type { GeoRaster } from '../geo/raster';
+import { sampleGrid, type RegularGrid } from '@data-exp-lab/formats';
+import type { GeoRaster } from '@data-exp-lab/geo';
 import { drapeImage, rasterTexture, rasterValueRange, rasterValues, sampleValues } from './imageDrape';
 
 const identity = (): void => {};

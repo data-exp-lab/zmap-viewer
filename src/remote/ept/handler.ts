@@ -1,6 +1,6 @@
 /** The worker's side of the message protocol, separate from the Worker globals. */
 import type { LazPerf } from 'laz-perf';
-import { createSceneTransform, type SceneTransform } from '../../geo/crs';
+import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '../../scene/layers';
 import type { PointCloudData } from '../../scene/pointCloud';
 import type { Progress, RemoteFetch } from '../types';

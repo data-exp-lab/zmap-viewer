@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { createLazPerf } from 'laz-perf';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
-import { createSceneTransform, type SceneTransform } from '../../geo/crs';
+import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '../../scene/layers';
 import type { Progress, RemoteFetch } from '../types';
 import { createEptFetcher, type EptWorker } from './fetch';

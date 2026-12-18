@@ -3,7 +3,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import proj4 from 'proj4';
 import { PALETTE } from '../../src/data/palette.ts';
-import type { ZmapGrid } from '../../src/data/zmap.ts';
+import type { ZmapGrid } from '@data-exp-lab/formats';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
 import { HOLE_FILES, makeSyntheticHoles } from './syntheticHoles.ts';
 import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from './tiff.ts';

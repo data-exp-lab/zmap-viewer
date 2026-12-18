@@ -3,8 +3,8 @@
  * before it becomes a height field (a RegularGrid) or an image draped on a surface. `readGeoTiff`
  * (geotiff.ts) reads one; see docs/data-types.md.
  */
-import type { RegularGrid } from '../data/grid';
-import { normalizeWkt, type SceneTransform } from './crs';
+import type { RegularGrid } from '@data-exp-lab/formats';
+import { normalizeWkt, type SceneTransform } from './crs.ts';
 
 /**
  * Pixel to CRS, as GDAL's geotransform: the corner of pixel (col, row) is at

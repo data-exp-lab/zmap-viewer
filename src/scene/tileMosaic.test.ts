@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TileData, TileLevel } from '../geo/geotiff';
+import type { TileData, TileLevel, TilePlan } from '@data-exp-lab/geo';
 import { TileMosaic } from './tileMosaic';
-import type { TilePlan } from './tilePlan';
 
 // An 8 × 8 gray image in 4 × 4 tiles, and its 4 × 4 overview in one tile.
 const levels: TileLevel[] = [

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CameraState } from './camera';
-import { aimed, dragGround, fly, leveled, look, MAX_PITCH, orbit, orientation, pace, range, rayAtHeight, zoomToward } from './moves';
+import type { CameraState } from './camera.ts';
+import { aimed, dragGround, fly, leveled, look, MAX_PITCH, orbit, orientation, pace, range, rayAtHeight, zoomToward } from './moves.ts';
 import type { Vec3 } from '@data-exp-lab/core';
 
 const base: CameraState = { position: [0, 0, 0], focalPoint: [0, 1, 0], viewUp: [0, 0, 1], viewAngle: 30, parallel: false, parallelScale: 1 };

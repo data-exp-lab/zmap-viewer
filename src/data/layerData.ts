@@ -1,10 +1,8 @@
 import type { LayerKind } from '../model/document';
 import type { PointCloudData } from '../scene/pointCloud';
 import type { Line2 } from '../scene/boundaries/drape';
-import type { TileSource } from '../geo/geotiff';
-import type { GeoRaster } from '../geo/raster';
-import type { RegularGrid } from './grid';
-import type { Hole, HoleSet } from './holes';
+import type { TileSource, GeoRaster } from '@data-exp-lab/geo';
+import type { RegularGrid, Hole, HoleSet } from '@data-exp-lab/formats';
 
 /**
  * Layers, wherever their data comes from. Every layer has a kind, which decides how it is drawn

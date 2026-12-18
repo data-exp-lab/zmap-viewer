@@ -1,6 +1,7 @@
 import proj4 from 'proj4';
 import { describe, expect, it, vi } from 'vitest';
-import type { Footprint, Point2 } from '../../scene/footprint';
+import type { Footprint } from '@data-exp-lab/geo';
+import type { Point2 } from '@data-exp-lab/core';
 import type { RemoteFetch } from '../types';
 import { EptCache, type Bounds3 } from './ept';
 import type { EptProject, Ring } from './index';

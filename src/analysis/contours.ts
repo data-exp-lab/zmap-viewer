@@ -1,7 +1,7 @@
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray';
 import vtkImageData from '@kitware/vtk.js/Common/DataModel/ImageData';
 import vtkImageMarchingSquares from '@kitware/vtk.js/Filters/General/ImageMarchingSquares';
-import type { RegularGrid } from '../data/grid';
+import type { RegularGrid } from '@data-exp-lab/formats';
 
 /** Lines of one elevation, in the grid's x/y; open lines end at the grid's edge or at empty nodes, closed ones repeat their first point. */
 export interface Contour {

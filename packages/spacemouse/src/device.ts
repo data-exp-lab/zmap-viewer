@@ -1,5 +1,5 @@
-import { webHid, type HidDevice, type HidInputReportEvent } from './hid';
-import { DEFAULT_DEAD_ZONE, normalizeAxes, readReport, USAGE, USAGE_PAGE, VENDOR_IDS, ZERO_AXES, type Axes, type DeviceState } from './spacemouse';
+import { webHid, type HidDevice, type HidInputReportEvent } from './hid.ts';
+import { DEFAULT_DEAD_ZONE, normalizeAxes, readReport, USAGE, USAGE_PAGE, VENDOR_IDS, ZERO_AXES, type Axes, type DeviceState } from './spacemouse.ts';
 
 const FILTERS = VENDOR_IDS.map((vendorId) => ({ vendorId, usagePage: USAGE_PAGE, usage: USAGE }));
 

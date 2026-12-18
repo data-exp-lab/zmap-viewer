@@ -4,8 +4,7 @@
  */
 import { fromArrayBuffer } from 'geotiff';
 import proj4 from 'proj4';
-import { encodePath, type Fetch } from '../data/dataset.ts';
-import type { DatasetLayout } from '../data/layout.ts';
+import type { Fetch } from '@data-exp-lab/core';
 
 /** NOAA's public-domain NAD27 to NAD83 grid for the conterminous US. */
 export const CONUS_GRID_URL = 'https://cdn.proj.org/us_noaa_conus.tif';
@@ -171,17 +170,8 @@ export async function createSceneTransform(prjText: string, options: SceneTransf
   };
 }
 
-/** Fetches the `.prj` text the layout names. */
-export async function loadSceneCrs(layout: DatasetLayout, baseUrl: string, fetchFn: Fetch = fetch): Promise<string> {
-  const url = `${baseUrl}${encodePath(layout.prjPath)}`;
-  const res = await fetchFn(url);
-  if (!res.ok) throw new Error(`Failed to load ${url}: HTTP ${res.status}`);
-  return res.text();
-}
-
-/** The layout's scene transform, downloading the datum grid if its CRS needs one. */
-export async function loadSceneTransform(layout: DatasetLayout, baseUrl: string, fetchFn: Fetch = fetch): Promise<SceneTransform> {
-  const prjText = await loadSceneCrs(layout, baseUrl, fetchFn);
+/** The transform for `prjText`, downloading the datum grid (from {@link CONUS_GRID_URL}) if its CRS needs one. */
+export async function fetchSceneTransform(prjText: string, fetchFn: Fetch = fetch): Promise<SceneTransform> {
   if (datumFamily(prjText) !== 'nad27') return createSceneTransform(prjText);
 
   let gridData: ArrayBuffer | undefined;

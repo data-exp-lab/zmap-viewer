@@ -6,7 +6,7 @@
  *   session.on('select-hid-device', (e, details, cb) => { e.preventDefault(); cb(chooseSpaceMouse(details.deviceList)); });
  *   session.setDevicePermissionHandler((d) => d.deviceType === 'hid' && d.origin === APP_ORIGIN && isSpaceMouse(d.device));
  */
-import { isSpaceMouse } from './spacemouse';
+import { isSpaceMouse } from './spacemouse.ts';
 
 export { isSpaceMouse };
 

@@ -2,7 +2,7 @@
  * Lays out drilled holes for the log view: which holes, in what order, and where each one's
  * depths go on the shared vertical axis. Charting is left to the view; this is plain data.
  */
-import type { Hole, HoleSet } from '../data/holes';
+import type { Hole, HoleSet } from '@data-exp-lab/formats';
 import type { LogSettings } from '../model/document';
 
 export interface LogHole {

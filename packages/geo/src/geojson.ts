@@ -1,6 +1,6 @@
 import type { Feature, FeatureCollection, GeoJsonProperties, MultiLineString, Point, Polygon, Position } from 'geojson';
-import type { SceneTransform } from './crs';
-import { validateSelection, type Selection } from '../model/selection';
+import type { SceneTransform } from './crs.ts';
+import { validateSelection, type Selection } from './selection.ts';
 
 /**
  * GeoJSON in and out. GeoJSON is WGS84 lon/lat (RFC 7946), so the scene transform is the only CRS

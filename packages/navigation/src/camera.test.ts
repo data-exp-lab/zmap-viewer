@@ -9,7 +9,7 @@ import {
   isCameraState,
   toDomainFrame,
   type CameraState,
-} from './camera';
+} from './camera.ts';
 
 const bounds: Bounds = [1000, 7000, 2000, 10000, -3000, -1000];
 

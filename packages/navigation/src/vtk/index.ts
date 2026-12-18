@@ -9,8 +9,8 @@ import type { vtkRenderer } from '@kitware/vtk.js/Rendering/Core/Renderer';
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import type { Vec3 } from '@data-exp-lab/core';
-import type { CameraState } from '../camera';
-import type { Ray } from '../moves';
+import type { CameraState } from '../camera.ts';
+import type { Ray } from '../moves.ts';
 
 export function readCamera(camera: vtkCamera): CameraState {
   return {

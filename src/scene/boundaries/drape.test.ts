@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE_CENTER, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
-import { createSceneTransform } from '../../geo/crs.ts';
+import { createSceneTransform } from '@data-exp-lab/geo';
 import { drapeLines, flatDrapeTarget, projectLines, type DrapedLines, type DrapeGrid, type Line2 } from './drape.ts';
 
 function grid(nx: number, ny: number, xmin: number, ymin: number, d: number, f: (x: number, y: number) => number): DrapeGrid {

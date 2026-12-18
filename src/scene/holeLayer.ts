@@ -5,7 +5,7 @@ import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray';
 import vtkLookupTable from '@kitware/vtk.js/Common/Core/LookupTable';
 import { ColorMode, ScalarMode } from '@kitware/vtk.js/Rendering/Core/Mapper/Constants';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
-import type { HoleValues } from '../data/holes';
+import type { HoleValues } from '@data-exp-lab/formats';
 import type { ColormapName } from '../model/colormaps';
 import { MISSING_COLOR } from '../model/categories';
 import { applyImageLut, buildImageLut } from './colorMap';

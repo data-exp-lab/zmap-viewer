@@ -9,8 +9,8 @@
  * zoom, twist to turn and move up or down together to tilt. Keys: W A S D to move, Q E down and
  * up, arrows to turn and tilt, + and - to zoom. Holding Shift speeds up moves from keys and devices.
  */
-import type { CameraState } from './camera';
-import { dragGround, fly, look, orbit, range, rayAtHeight, zoomToward, type Ray } from './moves';
+import type { CameraState } from './camera.ts';
+import { dragGround, fly, look, orbit, range, rayAtHeight, zoomToward, type Ray } from './moves.ts';
 import type { Vec3 } from '@data-exp-lab/core';
 
 export interface NavigationHost {

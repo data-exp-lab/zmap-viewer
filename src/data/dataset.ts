@@ -1,6 +1,5 @@
 import { displayOrder, gridPath, LAYOUT_FILE, parseLayout, type DatasetLayout } from './layout.ts';
-import { gridStats, type RegularGrid } from './grid.ts';
-import { gridReader } from './readers.ts';
+import { gridReader, gridStats, type RegularGrid } from '@data-exp-lab/formats';
 
 export interface Surface {
   id: string;
@@ -28,7 +27,8 @@ export class DatasetMissingError extends Error {
 }
 
 /** What the viewer reads files with: `fetch`, or a stand-in for files given another way. */
-export type Fetch = (url: string, init?: { headers?: Record<string, string>; signal?: AbortSignal }) => Promise<Response>;
+export type { Fetch } from '@data-exp-lab/core';
+import type { Fetch } from '@data-exp-lab/core';
 
 export function encodePath(path: string): string {
   return path.split('/').map(encodeURIComponent).join('/');

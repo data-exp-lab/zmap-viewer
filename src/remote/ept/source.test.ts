@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { Footprint, Point2 } from '../../scene/footprint';
+import type { Footprint } from '@data-exp-lab/geo';
+import type { Point2 } from '@data-exp-lab/core';
 import { remoteSources } from '../sources';
 import type { RemoteContext } from '../types';
 import { EptCache, type Bounds3 } from './ept';

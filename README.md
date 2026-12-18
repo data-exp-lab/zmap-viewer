@@ -52,7 +52,7 @@ Scan rules (cases 2 and 3):
 
 ### How the viewer gets the data
 
-There is no conversion step. A Vite plugin (`scripts/dataset-plugin.ts`) serves one dataset directory at `/data/`: `.synthetic/` by default, or the directory in the `DATASET` environment variable. The browser fetches `layout.json`, parses each ZMAP grid with `src/data/zmap.ts` and computes z ranges itself. The plugin resolves the dataset (scanning when `surfaces` is not listed) and serves and builds the resolved layout, so `dist/data/layout.json` is the fully listed version. `npm run build` copies it, the projection file and the listed grids into `dist/data/`, so a build carries the restrictions of the dataset it was built from.
+There is no conversion step. A Vite plugin (`scripts/dataset-plugin.ts`) serves one dataset directory at `/data/`: `.synthetic/` by default, or the directory in the `DATASET` environment variable. The browser fetches `layout.json`, parses each ZMAP grid with `@data-exp-lab/formats` and computes z ranges itself. The plugin resolves the dataset (scanning when `surfaces` is not listed) and serves and builds the resolved layout, so `dist/data/layout.json` is the fully listed version. `npm run build` copies it, the projection file and the listed grids into `dist/data/`, so a build carries the restrictions of the dataset it was built from.
 
 A restricted dataset is read only when you name its directory with `DATASET` (see [Restricted data and AI assistants](#restricted-data-and-ai-assistants)); its `layout.json` lives with the data, never in the repo. See [`data-sources.yaml`](data-sources.yaml).
 

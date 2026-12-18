@@ -1,5 +1,5 @@
 /** Main-thread side: runs a planned point cloud fetch in the worker. */
-import type { SceneTransform } from '../../geo/crs';
+import type { SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '../../scene/layers';
 import type { PointCloudData } from '../../scene/pointCloud';
 import type { Progress, RemoteContext } from '../types';

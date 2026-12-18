@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic';
-import { createSceneTransform, type SceneTransform } from '../../geo/crs';
+import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '../../scene/layers';
 import type { DemGrid } from './fetch';
 import { demGridToPoints } from './points';

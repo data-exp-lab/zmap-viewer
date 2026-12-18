@@ -7,15 +7,14 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { gridExtent, gridStats } from '../data/grid';
+import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
 import type { LayerData, LayerInfo } from '../data/layerData';
-import { propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '../data/holes';
 import type { HoleSetLayout } from '../data/layout';
 import { categoryColors } from '../model/categories';
 import { demElevations } from '../remote/dem/samples';
-import { crsName, loadSceneTransform, type SceneTransform } from '../geo/crs';
-import { openGeoTiff } from '../geo/geotiff';
-import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
+import { computeFootprint, crsName, type Footprint, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform } from '@data-exp-lab/geo';
+import { loadSceneTransform } from '../geo/sceneCrs.ts';
+import type { Box } from '@data-exp-lab/core';
 import {
   attachNavigation,
   CameraMotion,
@@ -59,7 +58,6 @@ import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type 
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } from './colorMap';
 import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
-import { computeFootprint, type Box, type Footprint } from './footprint';
 import type { NavigationMode } from '../settings';
 import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';

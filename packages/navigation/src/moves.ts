@@ -7,7 +7,7 @@
  * straight down and negative pitch looks up (from below a surface, say).
  */
 import type { Vec3 } from '@data-exp-lab/core';
-import type { CameraState } from './camera';
+import type { CameraState } from './camera.ts';
 
 /** Pitch stays this far from straight up or down, where heading is undefined. */
 export const MAX_PITCH = 89.5;

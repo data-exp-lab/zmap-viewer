@@ -3,9 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { makeSynthetic, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
-import { createSceneTransform } from '../../geo/crs';
+import { createSceneTransform, type Footprint } from '@data-exp-lab/geo';
 import { POINT_MEMORY_BYTES } from '../types';
-import type { Footprint } from '../../scene/footprint';
 import { DEM_EXTENT, DEM_SERVICE_URL, demFetchArea, planDem, type Bbox, type DemSettings } from './plan';
 
 /** Scene units are EPSG:3857 meters; the latitude is fixed, so 60° doubles ground sizes. */

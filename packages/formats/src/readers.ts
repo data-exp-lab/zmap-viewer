@@ -1,11 +1,9 @@
 /**
- * Grid file formats a dataset's surfaces can be in, chosen by a surface's `format` in layout.json.
- * Each reader turns a file's bytes into a {@link RegularGrid} in the scene's CRS.
+ * Grid file formats by name (a dataset's layout names one per surface). Each reader turns a
+ * file's bytes into a {@link RegularGrid} in the file's own coordinates.
  *
- * Only ZMAP is registered. A GeoTIFF height field is the next reader: its pixels and geotransform
- * become a GeoRaster (src/geo/raster.ts), and `rasterToGrid` gives the grid when the raster is
- * north-up in the scene's CRS. A raster in another CRS needs the scene transform, which a reader
- * would then take in its context (see docs/data-types.md).
+ * Only ZMAP is registered. A GeoTIFF height field would be the next reader; one in another CRS
+ * than the scene's would need a transform passed in its context.
  */
 import type { RegularGrid } from './grid.ts';
 import { parseZmap } from './zmap.ts';

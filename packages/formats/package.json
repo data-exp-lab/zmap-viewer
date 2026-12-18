@@ -1,0 +1,12 @@
+{
+  "name": "@data-exp-lab/formats",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Geological data formats: regular grids, ZMAP, grid readers by format, checked grids from untrusted values, and drilled-hole tables from CSV.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": { "d3-dsv": "^3.0.2" },
+  "devDependencies": { "@types/d3-dsv": "^3.0.7" }
+}

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** The selected holes' logs (HoleLogs.vue), in the bottom dock. */
 import { computed, defineAsyncComponent } from 'vue';
-import type { Hole, HoleSet } from '../../data/holes';
+import type { Hole, HoleSet } from '@data-exp-lab/formats';
 import type { LogHole } from '../../analysis/logs';
 import type { ViewerContext } from '../../plugins/types';
 

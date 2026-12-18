@@ -1,7 +1,7 @@
 """Writes the cropped NADCON grid fixture and prints the PROJ control points used by crs.test.ts.
 
 Run from the repository root:
-    uv run --with pyproj --with tifffile --with imagecodecs --with numpy python -I src/geo/__fixtures__/make_crs_fixtures.py
+    uv run --with pyproj --with tifffile --with imagecodecs --with numpy python -I packages/geo/src/__fixtures__/make_crs_fixtures.py
 """
 
 import tempfile

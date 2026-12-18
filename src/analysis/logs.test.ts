@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readHoleTables } from '../data/holes';
+import { readHoleTables } from '@data-exp-lab/formats';
 import { DEFAULT_LOGS, type LogSettings } from '../model/document';
 import { layoutLogs, logRows, sortValue, type LogHole } from './logs';
 

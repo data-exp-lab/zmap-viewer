@@ -3,7 +3,7 @@
  * the selection, and the selected holes' logs side by side. Plain JSON: the view loads Vega only
  * when it opens, and tests compile these specs in Node.
  */
-import type { HoleStatus } from '../data/holes';
+import type { HoleStatus } from '@data-exp-lab/formats';
 import { categoryColors, MISSING_COLOR } from '../model/categories';
 import type { ColormapName } from '../model/colormaps';
 import { logRows, sortValue, type LogHole, type LogLayout } from './logs';

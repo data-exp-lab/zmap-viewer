@@ -11,6 +11,6 @@ export {
   ZERO_AXES,
   type Axes,
   type DeviceState,
-} from './spacemouse';
-export { SpaceMouse } from './device';
-export { webHid, type Hid, type HidDevice } from './hid';
+} from './spacemouse.ts';
+export { SpaceMouse } from './device.ts';
+export { webHid, type Hid, type HidDevice } from './hid.ts';

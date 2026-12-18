@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { parse, View } from 'vega';
 import { compile, type TopLevelSpec } from 'vega-lite';
-import { propertySummary, readHoleTables, type HoleStatus } from '../data/holes';
+import { propertySummary, readHoleTables, type HoleStatus } from '@data-exp-lab/formats';
 import { DEFAULT_LOGS } from '../model/document';
 import { categoryColors } from '../model/categories';
 import { holesInBrush, logsSpec, MAX_LOGS, overviewRows, overviewSpec } from './logCharts';

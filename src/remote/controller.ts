@@ -1,4 +1,4 @@
-import type { Footprint } from '../scene/footprint';
+import type { Footprint } from '@data-exp-lab/geo';
 import { layerDataSize, type LayerData } from '../data/layerData';
 import {
   POINT_MEMORY_BYTES,
