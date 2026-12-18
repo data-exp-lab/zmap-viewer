@@ -9,6 +9,7 @@ import type { ChartDef, StepParam } from '../../model/document';
 import { deleteChart, newChart, renameChart, setChartParam } from '../../model/charts';
 import { paramsOf } from '../../model/params';
 import { pinnedId, type ChartEnv, type ChartOutput, type ChartType } from '../../charts/types';
+import { askName } from '../../plugins/askName';
 import type { ViewerContext } from '../../plugins/types';
 import ChartView from '../ChartView.vue';
 import ParamFields from '../ParamFields.vue';
@@ -102,7 +103,7 @@ function set(name: string, value: StepParam): void {
 async function rename(id: string): Promise<void> {
   const c = props.ctx.doc.value.charts[id];
   if (!c) return;
-  const label = await props.ctx.commands.prompt({ title: 'Rename the chart', value: c.label, ok: 'Rename', validate: (v) => (v.trim() ? '' : 'A chart needs a name.') });
+  const label = await askName(props.ctx, 'chart', c.label);
   if (label !== null) props.ctx.actions.apply(renameChart(props.ctx.doc.value, id, label));
 }
 

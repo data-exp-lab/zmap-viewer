@@ -8,6 +8,7 @@ import { tableToCsv } from '../modifiers/output';
 import { sqlIdentifier } from '../sql/catalog';
 import { requestEditor } from '../components/editorRequests';
 import { openScript } from '../components/scriptBuffer';
+import { askName } from './askName';
 import type { ItemMenuEntry, TreeItem, ViewerContext } from './types';
 import { downloadText } from '../components/download';
 
@@ -117,7 +118,7 @@ export const CORE_ITEM_MENU: ItemMenuEntry[] = [
     run: async (item, ctx) => {
       const doc = ctx.doc.value;
       const current = item.type === 'group' ? doc.groups.find((g) => g.id === item.id)?.label : item.type === 'script' ? doc.scripts[item.id]?.label : doc.fetched[item.id]?.label;
-      const label = await ctx.commands.prompt({ title: 'Rename', value: current ?? '', ok: 'Rename', validate: (v) => (v.trim() ? '' : 'A name cannot be empty.') });
+      const label = await askName(ctx, item.type, current ?? '');
       if (label === null) return;
       const now = ctx.doc.value;
       if (item.type === 'group') ctx.actions.apply(renameGroup(now, item.id, label));
