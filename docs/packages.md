@@ -10,6 +10,7 @@ Parts of the viewer that other projects may use live in `packages/` as npm works
 | `geo` | Coordinate systems and datums with proj4 (WKT `.prj`, the NAD27 grid shift, honest reports of what was applied), geo-registered rasters, GeoTIFF and Cloud-Optimized GeoTIFF reading with tiles over HTTP ranges, view footprints, tile planning and a tile cache, selections, GeoJSON in and out | `core`, `formats`, `proj4`, `geotiff` |
 | `layers` | What to draw for each kind of layer, renderer-neutral: draping lines and images on height fields, image meshes and tile mosaics, colormap names, color scales and categories, point-cloud statistics and channels, drilled-hole geometry, picking maths. `/vtk`: the vtk.js view of each kind (surface, point cloud colored by elevation or any channel, lines, holes, image, tiled image) and colormap lookup tables | `core`, `formats`, `geo`, `tables`; vtk.js (optional, `/vtk` only) |
 | `tables` | Columnar tables of samples and points: delimited text read into typed columns (numbers, categories), column roles found by name (x/y/z, lon/lat, depth, id), and Apache Arrow tables for DuckDB, deck.gl and Python (see `docs/data-plugins.md`) | `d3-dsv`, `apache-arrow` (loaded on first use) |
+| `catalog` | Searching data catalogs by region, collection, time and kind: STAC APIs and static STAC files, untrusted items checked, footprint and region intersection, query regions from selections, the view and extents (see `docs/catalog.md`) | `core`, `geo` |
 | `remote` | Layers fetched for the view: `RemoteSource` and a controller that plans, checks the budget, asks for confirmation and loads; status text. USGS 3DEP lidar from Entwine Point Tiles over any project index: hierarchy and planning, newest-project selection, LAZ decoding in a worker the app creates (`createEptFetcher`, `createHandler`) | `core`, `geo`, `layers`, `laz-perf`, `proj4` |
 | `navigation` | Map-style camera: camera state and domain frame, moves (orbit, look, drag the ground, zoom toward, fly), the gesture controller for mouse, touch and keys, six-axis rates, eased motion. `/vtk`: vtk.js camera, rays and depth picks | `core`; vtk.js (optional, `/vtk` only) |
 
@@ -19,7 +20,6 @@ The SpaceMouse driver does not know about navigation, and navigation does not kn
 
 ## Planned
 
-- **`catalog`**: STAC search and spatial queries, once that work is merged.
 - **Adaptive-mesh data** (octree inversions, locally refined models): not planned; see `docs/amr.md` for how it would fit.
 - **A DEM source for any ArcGIS ImageServer:** the DEM layer in `src/remote/dem/` is written for one service (its URL, extent and pixel size); with those as options it can join `remote`.
 

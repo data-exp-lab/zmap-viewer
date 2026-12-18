@@ -1,0 +1,15 @@
+{
+  "name": "@data-exp-lab/catalog",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Searching data catalogs by region, collection, time and kind: STAC APIs, static STAC files and Girder, with footprints and query regions as lon/lat GeoJSON. Every response is untrusted and checked.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@data-exp-lab/core": "0.1.0",
+    "@data-exp-lab/geo": "0.1.0",
+    "@types/geojson": "^7946.0.16"
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://data-exp-lab.github.io/zmap-viewer/schemas/girder-item-meta.schema.json",
+  "title": "Girder item metadata read by the zmap viewer",
+  "description": "The default convention for a Girder item's `meta`: where the data is (geo), what the viewer shows it as (kind), and, for items the viewer saves, what they are (zmapviewer). Other keys are allowed and kept. See docs/girder.md.",
+  "type": "object",
+  "properties": {
+    "geo": {
+      "type": "object",
+      "description": "Location and extent.",
+      "properties": {
+        "footprint": {
+          "description": "Where the data is, as GeoJSON in WGS84 lon/lat: what spatial search uses.",
+          "oneOf": [
+            { "$ref": "#/$defs/point" },
+            { "$ref": "#/$defs/polygon" },
+            { "$ref": "#/$defs/multiPolygon" }
+          ]
+        },
+        "bbox": { "$ref": "#/$defs/lonLatBox" },
+        "crs": { "type": "string", "description": "The data's own CRS: an EPSG code (EPSG:3435) or WKT.", "maxLength": 20000 },
+        "extent": {
+          "type": "array",
+          "description": "[xmin, ymin, xmax, ymax] in the data's own CRS.",
+          "items": { "type": "number" },
+          "minItems": 4,
+          "maxItems": 4
+        }
+      },
+      "anyOf": [{ "required": ["footprint"] }, { "required": ["bbox"] }]
+    },
+    "kind": { "enum": ["surface", "points", "lines", "image", "hole"] },
+    "datetime": { "type": "string", "description": "RFC 3339 instant or interval (a/b, either end ..), as STAC's datetime." },
+    "zmapviewer": {
+      "type": "object",
+      "description": "Present on items the viewer saves in a workspace.",
+      "properties": {
+        "type": { "enum": ["view", "result"] },
+        "schema": { "type": "integer", "description": "For a view: the viewer document's version." },
+        "kind": { "enum": ["surface", "points", "lines", "image", "hole"], "description": "For a result: the layer kind it reopens as." },
+        "query": { "type": "string", "description": "For a result: the SQL that made it.", "maxLength": 100000 },
+        "sources": {
+          "type": "array",
+          "description": "Catalog items it was made from or shows.",
+          "maxItems": 1000,
+          "items": {
+            "type": "object",
+            "properties": {
+              "catalog": { "type": "string" },
+              "item": { "type": "string" },
+              "asset": { "type": "string" }
+            },
+            "required": ["catalog", "item"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["type"]
+    }
+  },
+  "$defs": {
+    "position": { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 3 },
+    "ring": { "type": "array", "items": { "$ref": "#/$defs/position" }, "minItems": 4, "maxItems": 10000 },
+    "point": {
+      "type": "object",
+      "properties": { "type": { "const": "Point" }, "coordinates": { "$ref": "#/$defs/position" } },
+      "required": ["type", "coordinates"]
+    },
+    "polygon": {
+      "type": "object",
+      "properties": { "type": { "const": "Polygon" }, "coordinates": { "type": "array", "items": { "$ref": "#/$defs/ring" }, "minItems": 1 } },
+      "required": ["type", "coordinates"]
+    },
+    "multiPolygon": {
+      "type": "object",
+      "properties": {
+        "type": { "const": "MultiPolygon" },
+        "coordinates": { "type": "array", "items": { "type": "array", "items": { "$ref": "#/$defs/ring" }, "minItems": 1 }, "minItems": 1 }
+      },
+      "required": ["type", "coordinates"]
+    },
+    "lonLatBox": {
+      "type": "array",
+      "description": "[west, south, east, north], degrees.",
+      "prefixItems": [
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 },
+        { "type": "number", "minimum": -180, "maximum": 180 },
+        { "type": "number", "minimum": -90, "maximum": 90 }
+      ],
+      "minItems": 4,
+      "maxItems": 4
+    }
+  }
+}
