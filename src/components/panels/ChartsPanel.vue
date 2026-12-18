@@ -8,7 +8,7 @@ import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenu
 import type { ChartDef, StepParam } from '../../model/document';
 import { deleteChart, newChart, renameChart, setChartParam } from '../../model/charts';
 import { paramsOf } from '../../modifiers/steps';
-import type { ChartEnv, ChartOutput, ChartType } from '../../charts/types';
+import { pinnedId, type ChartEnv, type ChartOutput, type ChartType } from '../../charts/types';
 import type { ViewerContext } from '../../plugins/types';
 import ChartView from '../ChartView.vue';
 import ParamFields from '../ParamFields.vue';
@@ -20,15 +20,18 @@ const props = defineProps<{ ctx: ViewerContext }>();
 const anchor = ref<HTMLElement | null>(null);
 const themeRoot = useThemeRoot(anchor);
 
-const charts = computed(() => Object.entries(props.ctx.doc.value.charts));
 const types = computed(() => new Map(props.ctx.chartTypes().map((t) => [t.id, t])));
-const current = computed<[string, ChartDef] | null>(() => {
-  const id = pickedChart.value;
-  const c = id ? props.ctx.doc.value.charts[id] : undefined;
-  if (c) return [id!, c];
-  const first = charts.value[0];
-  return first ?? null;
-});
+/** Pinned charts first (the strip logs, while there are holes), then the document's. */
+const charts = computed<[string, ChartDef][]>(() => [
+  ...props.ctx
+    .chartTypes()
+    .filter((t) => t.pinned?.when(props.ctx))
+    .map((t): [string, ChartDef] => [pinnedId(t.id), { label: t.pinned!.label, type: t.id, params: {} }]),
+  ...Object.entries(props.ctx.doc.value.charts),
+]);
+const offered = computed(() => props.ctx.chartTypes().filter((t) => !t.pinned));
+const isPinned = (id: string): boolean => id.startsWith('@');
+const current = computed<[string, ChartDef] | null>(() => charts.value.find(([id]) => id === pickedChart.value) ?? charts.value[0] ?? null);
 const currentType = computed<ChartType | null>(() => (current.value ? (types.value.get(current.value[1].type) ?? null) : null));
 const dark = computed(() => props.ctx.theme.value === 'dark');
 
@@ -56,6 +59,7 @@ const env: ChartEnv = {
 
 let runs = 0;
 async function draw(id: string, chart: ChartDef, type: ChartType, force = false): Promise<void> {
+  if (!type.render) return;
   const params = paramsOf(type, chart);
   const key = JSON.stringify([chart.type, params]);
   const had = drawn.get(id);
@@ -126,10 +130,10 @@ function rerun(): void {
       <div class="list-head">
         <span>Charts</span>
         <DropdownMenuRoot :modal="false">
-          <DropdownMenuTrigger class="new" :disabled="!ctx.chartTypes().length" title="New chart">+ New</DropdownMenuTrigger>
+          <DropdownMenuTrigger class="new" :disabled="!offered.length" title="New chart">+ New</DropdownMenuTrigger>
           <DropdownMenuPortal :to="themeRoot">
             <DropdownMenuContent class="zv-menu" align="start" :side-offset="4" :collision-padding="8">
-              <DropdownMenuItem v-for="t in ctx.chartTypes()" :key="t.id" class="zv-menu-item chart-type" @select="add(t)">
+              <DropdownMenuItem v-for="t in offered" :key="t.id" class="zv-menu-item chart-type" @select="add(t)">
                 <span>{{ t.title }}</span>
                 <span class="zv-menu-help">{{ t.description }}</span>
               </DropdownMenuItem>
@@ -139,15 +143,21 @@ function rerun(): void {
       </div>
       <ul>
         <li v-for="[id, c] in charts" :key="id" :class="{ selected: current?.[0] === id }" :data-chart="id">
-          <button type="button" class="name" :title="`${c.label}: click to show, double-click to rename`" @click="pickedChart = id" @dblclick="rename(id)">
+          <button
+            type="button"
+            class="name"
+            :title="isPinned(id) ? c.label : `${c.label}: click to show, double-click to rename`"
+            @click="pickedChart = id"
+            @dblclick="!isPinned(id) && rename(id)"
+          >
             <span class="label">{{ c.label }}</span>
-            <span class="type">{{ types.get(c.type)?.title ?? c.type }}</span>
+            <span v-if="(types.get(c.type)?.title ?? c.type) !== c.label" class="type">{{ types.get(c.type)?.title ?? c.type }}</span>
           </button>
-          <button type="button" class="remove" :aria-label="`Delete ${c.label}`" title="Delete the chart" @click="remove(id)">×</button>
+          <button v-if="!isPinned(id)" type="button" class="remove" :aria-label="`Delete ${c.label}`" title="Delete the chart" @click="remove(id)">×</button>
         </li>
       </ul>
       <p v-if="!charts.length" class="hint">
-        No charts yet. <template v-if="ctx.chartTypes().length">+ New makes one.</template>
+        No charts yet. <template v-if="offered.length">+ New makes one.</template>
         <template v-else>Chart types come with plugins: turn on Python in the settings for Altair and matplotlib.</template>
       </p>
     </aside>
@@ -158,12 +168,15 @@ function rerun(): void {
         <span class="state" :class="now?.state" role="status">
           {{ now?.state === 'running' ? 'Drawing… (Python loads the first time)' : '' }}
         </span>
-        <button type="button" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen">{{ settingsOpen ? 'Hide settings' : 'Settings' }}</button>
-        <button type="button" :disabled="!currentType || now?.state === 'running'" title="Draw it again, with the data as it is now" @click="rerun">Run</button>
+        <button v-if="currentType?.params.length" type="button" :aria-expanded="settingsOpen" @click="settingsOpen = !settingsOpen">
+          {{ settingsOpen ? 'Hide settings' : 'Settings' }}
+        </button>
+        <button v-if="currentType?.render" type="button" :disabled="!currentType || now?.state === 'running'" title="Draw it again, with the data as it is now" @click="rerun">Run</button>
       </header>
-      <div class="body" :class="{ split: settingsOpen && currentType }">
+      <component :is="currentType.component" v-if="currentType?.component" class="own" :ctx="ctx" />
+      <div v-else class="body" :class="{ split: settingsOpen && currentType?.params.length }">
         <ParamFields
-          v-if="settingsOpen && currentType"
+          v-if="settingsOpen && currentType?.params.length"
           class="settings"
           :specs="currentType.params"
           :values="paramsOf(currentType, current[1])"
@@ -319,6 +332,11 @@ li:hover:not(.selected) {
 .state {
   flex: 1;
   color: var(--zv-muted);
+}
+
+.own {
+  min-height: 0;
+  overflow: auto;
 }
 
 .body {

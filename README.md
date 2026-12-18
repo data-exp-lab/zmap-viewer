@@ -112,7 +112,7 @@ The bar down the left side opens panels:
   - **Groups:** select layers and press Ctrl+G (Cmd+G) to put them in a named group, listed first under Groups. A group's checkbox shows or hides its layers, clicking its name selects them all, double-clicking renames it, and × (or Ctrl+Shift+G with the group selected) ungroups it. Groups are part of the document, so saved views and links keep them.
   - Below the list are the selected layers' properties. For one layer, that is all its settings (for a remote layer, also its fetch controls). For several, it is the settings they share, marked "mixed" where they differ.
 - **Scene** holds the vertical exaggeration and the coloring.
-- Below a rule are the panels of the bottom dock: **Drill holes** (strip logs of the selected holes), **Python** and **SQL**. The dock has a tab for each, and its top edge can be dragged to resize it. A side panel and a dock panel can be open together, and the side panel's edge can be dragged too.
+- Below a rule are the panels of the bottom dock: **Charts** (the strip logs of the selected holes first, then charts of your own), **Python** and **SQL**. The dock has a tab for each, and its top edge can be dragged to resize it. A side panel and a dock panel can be open together, and the side panel's edge can be dragged too.
 
 **Settings** has these sections:
 - **Scene information**: the dataset, its coordinate system and unit, its extent and centre, and its elevation range.
@@ -180,6 +180,8 @@ The SQL and Python panels each have a menu of named scripts, plus a scratch buff
 ## Charts
 
 The **Charts** panel (in the bottom dock, Alt+6) holds charts of the data. Charts are listed on the left; the one picked is drawn on the right, and **Settings** shows what makes it.
+
+- **Strip logs** are listed first whenever the scene has drilled holes: the selected holes side by side, with the overview map to brush holes, and the sort, datum and fill controls above them. There is nothing to write or set up. **Show logs** in a hole's properties, the Drill holes button in the toolbar, or Alt+3 opens them.
 
 - **+ New** makes a chart of a type the plugins give. With the Python plugin:
   - **Altair:** a script that sets `chart` to an Altair chart, drawn as Vega-Lite.
