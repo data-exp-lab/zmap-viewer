@@ -330,3 +330,15 @@ describe('image heights', () => {
     expect(validateDocument(upgraded).layers.dem).toMatchObject({ height: null });
   });
 });
+
+describe('hole coordinate systems', () => {
+  it('validates a hole crs and reads holes saved without one as in their set\'s', () => {
+    const d = emptyDocument();
+    d.layers.h = defaultLayerSettings('hole');
+    expect(d.layers.h).toMatchObject({ crs: null });
+    expect(validateDocument({ ...d, layers: { h: { ...d.layers.h, crs: 'EPSG:26915' } } }).layers.h).toMatchObject({ crs: 'EPSG:26915' });
+    expect(() => validateDocument({ ...d, layers: { h: { ...d.layers.h, crs: '  ' } } })).toThrow(/crs/);
+    const { crs: _, ...old } = d.layers.h as unknown as Record<string, unknown>;
+    expect(validateDocument(upgradeDocument({ ...d, layers: { h: old } })).layers.h).toMatchObject({ crs: null });
+  });
+});

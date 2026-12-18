@@ -68,9 +68,17 @@ describe('ISGS GEOSTORM schema', () => {
     expect(set.properties[0].name).toBe('INTERPRETED');
   });
 
-  it('says when holes have x and y but nothing to place them with', () => {
+  it('says when holes have x and y but nothing to place them with, and keeps them to be placed later', () => {
     const set = readHoleTables([{ name: 'combined.csv', text: COMBINED }], { schema: ISGS_GEOSTORM });
-    expect(set.holes).toEqual([]);
-    expect(set.warnings[0]).toMatch(/2 holes have x and y but no coordinate system/);
+    expect(set.warnings).toEqual(['2 holes have x and y but no coordinate system to place them with']);
+    expect(set.holes.map((h) => [h.id, Number.isNaN(h.lon), h.xy !== undefined])).toEqual([
+      ['120000001', true, true],
+      ['120000002', true, true],
+    ]);
+  });
+
+  it('keeps the x and y it placed each hole from', () => {
+    const set = readHoleTables([{ name: 'combined.csv', text: COMBINED }], { schema: ISGS_GEOSTORM, toLonLat });
+    expect(set.holes[0].xy).toEqual([300000, 4600000]);
   });
 });

@@ -87,6 +87,24 @@ function setHeightPart(key: 'scale' | 'offset', text: string): void {
   setAll('height', { ...h, [key]: v });
 }
 
+/** Every selected layer is a hole placed from projected x and y, so it can be placed in another coordinate system. */
+const placeable = computed(() => holes.value.length > 0 && holes.value.length === selected.value.length && holes.value.every((h) => h.status.projected));
+/** The selected holes' sets' own coordinate systems, when they agree. */
+const setCrs = computed(() => {
+  const all = new Set(holes.value.map((h) => h.status.crs ?? null));
+  return all.size === 1 ? [...all][0] : undefined;
+});
+/** Coordinate systems offered: the UTM zones on NAD83 and WGS84 that cover the conterminous US. */
+const CRS_CHOICES = [
+  ...Array.from({ length: 10 }, (_, k) => ({ code: `EPSG:${26910 + k}`, label: `NAD83 / UTM zone ${10 + k}N` })),
+  ...Array.from({ length: 10 }, (_, k) => ({ code: `EPSG:${32610 + k}`, label: `WGS 84 / UTM zone ${10 + k}N` })),
+];
+/** Blank goes back to the set's own. */
+function setCrsText(text: string): void {
+  const v = text.trim();
+  setAll('crs', v === '' ? null : v);
+}
+
 const pointsHide = (key: string): boolean => {
   if (!anyPoints.value) return false;
   if (key === 'colorBy') return pointChannels.value.length === 0;
@@ -101,7 +119,8 @@ const fields = computed(() => {
     (f) =>
       !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')) &&
       !pointsHide(f.key) &&
-      !(f.key === 'height' && !heightable.value),
+      !(f.key === 'height' && !heightable.value) &&
+      !(f.key === 'crs' && !placeable.value),
   );
   // What the colors follow comes before how: a point layer's channel before its colormap.
   const by = out.findIndex((f) => f.key === 'colorBy');
@@ -353,6 +372,20 @@ const dataNote = computed(() => {
           <div class="ends"><span>{{ legend.lo }}</span><span>{{ legend.hi }}</span></div>
         </div>
       </template>
+      <label v-else-if="f.key === 'crs'" class="row">
+        <span title="The coordinate system of the holes' x and y. Blank for their set's own.">Coordinates in</span>
+        <input
+          type="text"
+          list="zv-crs-choices"
+          spellcheck="false"
+          :value="mixed(f.value) || f.value === null ? '' : f.value"
+          :placeholder="mixed(f.value) ? '(mixed)' : setCrs ? `${setCrs} (the set's)` : 'none: choose one'"
+          @change="setCrsText(el($event).value)"
+        />
+        <datalist id="zv-crs-choices">
+          <option v-for="c in CRS_CHOICES" :key="c.code" :value="c.code">{{ c.label }}</option>
+        </datalist>
+      </label>
       <template v-else-if="f.key === 'height'">
         <label class="row">
           <input type="checkbox" :checked="heightOn" :indeterminate="mixed(f.value)" @change="setHeight(el($event).checked)" />

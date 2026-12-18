@@ -150,6 +150,11 @@ export interface HoleSettings {
   /** Pixels. */
   width: number;
   collar: CollarSource;
+  /**
+   * The coordinate system of the hole's x and y (an EPSG code, proj4 or WKT), to place it again
+   * after it was read in: holes of one set can be in different UTM zones. Null for the set's own.
+   */
+  crs: string | null;
 }
 
 export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings | HoleSettings;
@@ -195,7 +200,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP, colorBy: null, range: null },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
     image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null, height: null },
-    hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file' },
+    hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file', crs: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -328,7 +333,8 @@ function checkLayer(x: unknown, path: string): void {
       check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
     case 'hole':
-      exactKeys(o, ['kind', 'visible', 'property', 'colormap', 'range', 'width', 'collar'], path);
+      exactKeys(o, ['kind', 'visible', 'property', 'colormap', 'range', 'width', 'collar', 'crs'], path);
+      check(o.crs === null || (typeof o.crs === 'string' && o.crs.trim().length > 0 && o.crs.length <= 20_000), `${path}.crs`, 'not a coordinate system or null');
       check(o.property === null || (typeof o.property === 'string' && o.property.length <= 500), `${path}.property`, 'not a string or null');
       check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
       check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
@@ -465,6 +471,8 @@ function withPointColoring(d: Record<string, unknown>): Record<string, unknown> 
     if (isObject(l) && l.kind === 'points' && !('colorBy' in l) && !('range' in l)) layers[id] = { ...l, colorBy: null, range: null };
     // Images saved before they could be drawn at their own heights are draped.
     else if (isObject(l) && l.kind === 'image' && !('height' in l)) layers[id] = { ...l, height: null };
+    // Holes saved before they could be placed again are in their set's coordinate system.
+    else if (isObject(l) && l.kind === 'hole' && !('crs' in l)) layers[id] = { ...l, crs: null };
     else layers[id] = l;
   }
   return { ...d, layers };
