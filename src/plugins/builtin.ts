@@ -292,6 +292,35 @@ export const chartsPlugin: ViewerPlugin = {
       keys: ['Alt+Digit6'],
     },
   ],
+  commands: [
+    {
+      id: 'load-example',
+      title: 'Load example',
+      icon: 'sparkle',
+      group: 'tools',
+      description: 'Add example charts (linked brushing, a section, a contour map) and a modifier stack, made from what is loaded',
+      enabled: (ctx) => ctx.status.value?.phase === 'ready',
+      run: (ctx) => loadExample(ctx),
+    },
+  ],
 };
+
+/** Adds the example (see charts/example.ts) and shows its first chart. */
+async function loadExample(ctx: ViewerContext): Promise<void> {
+  const { buildExample } = await import('../charts/example');
+  const { pickedChart, settingsOpen } = await import('../components/chartSelection');
+  const example = buildExample(ctx);
+  if (!example.changes.length) {
+    ctx.actions.say('Nothing to make an example from: load points or surfaces (and turn on Python for its charts).');
+    return;
+  }
+  ctx.actions.apply(example.changes);
+  if (example.first) {
+    pickedChart.value = example.first;
+    settingsOpen.value = false;
+    ctx.workspace.open('charts');
+  }
+  ctx.actions.say(`Example: ${example.made.join(', ')}.`);
+}
 
 export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, chartsPlugin, pointTablesPlugin];

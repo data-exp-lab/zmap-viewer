@@ -160,6 +160,9 @@ function rerun(): void {
         No charts yet. <template v-if="offered.length">+ New makes one.</template>
         <template v-else>Chart types come with plugins: turn on Python in the settings for Altair and matplotlib.</template>
       </p>
+      <button type="button" class="example" title="Add example charts and a modifier stack, made from what is loaded" @click="ctx.commands.run('load-example')">
+        Load example
+      </button>
     </aside>
 
     <section v-if="current" class="main">
@@ -308,6 +311,18 @@ li:hover:not(.selected) {
 .hint {
   margin: 0;
   color: var(--zv-muted);
+}
+
+.example {
+  align-self: flex-start;
+  margin-top: auto;
+  font: inherit;
+  padding: 0.15rem 0.5rem;
+  color: inherit;
+  background: none;
+  border: 1px dashed var(--zv-rule);
+  border-radius: 4px;
+  cursor: pointer;
 }
 
 .main {
