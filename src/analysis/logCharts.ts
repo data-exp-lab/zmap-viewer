@@ -26,17 +26,26 @@ const SCHEMES: Record<ColormapName, string> = {
 };
 export const vegaScheme = (name: ColormapName): string => SCHEMES[name] ?? 'viridis';
 
-const TEXT = '#ddd';
-const GRID = 'rgba(255,255,255,0.12)';
-/** Dark, transparent, small type: the charts sit over the scene. */
-export const CHART_CONFIG = {
-  background: null,
-  view: { stroke: GRID },
-  font: 'system-ui, sans-serif',
-  axis: { labelColor: TEXT, titleColor: TEXT, gridColor: GRID, domainColor: GRID, tickColor: GRID, labelFontSize: 10, titleFontSize: 11 },
-  legend: { labelColor: TEXT, titleColor: TEXT, labelFontSize: 10, titleFontSize: 11 },
-  header: { labelColor: TEXT, titleColor: TEXT, labelFontSize: 10, labelAngle: -40, labelAlign: 'right' as const, labelAnchor: 'start' as const },
-} as const;
+/** The theme's colours the charts draw with: text, secondary text, and rules (grids, axes, frames). */
+export interface ChartColors {
+  text: string;
+  muted: string;
+  rule: string;
+}
+/** The dark theme's, for when the page's cannot be read. */
+export const DARK_CHART_COLORS: ChartColors = { text: '#ddd', muted: '#999', rule: 'rgba(255, 255, 255, 0.25)' };
+
+/** Transparent, small type, in the theme's colours. */
+export function chartConfig(c: ChartColors = DARK_CHART_COLORS) {
+  return {
+    background: null,
+    view: { stroke: c.rule },
+    font: 'system-ui, sans-serif',
+    axis: { labelColor: c.text, titleColor: c.text, gridColor: c.rule, gridOpacity: 0.6, domainColor: c.muted, tickColor: c.muted, labelFontSize: 10, titleFontSize: 11 },
+    legend: { labelColor: c.text, titleColor: c.text, labelFontSize: 10, titleFontSize: 11 },
+    header: { labelColor: c.text, titleColor: c.text, labelFontSize: 10, labelAngle: -40, labelAlign: 'right' as const, labelAnchor: 'start' as const },
+  } as const;
+}
 
 export interface OverviewRow {
   id: string;
@@ -66,10 +75,10 @@ export function holesInBrush(rows: readonly OverviewRow[], brush: Record<string,
 }
 
 /** Holes as points by longitude and latitude; brushing picks them. Selected holes stand out. */
-export function overviewSpec(rows: OverviewRow[], keyTitle: string | null, colormap: ColormapName, size: { width: number; height: number }) {
+export function overviewSpec(rows: OverviewRow[], keyTitle: string | null, colormap: ColormapName, size: { width: number; height: number }, colors: ChartColors = DARK_CHART_COLORS) {
   return {
     $schema: 'https://vega.github.io/schema/vega-lite/v6.json',
-    config: CHART_CONFIG,
+    config: chartConfig(colors),
     width: size.width,
     height: size.height,
     data: { name: 'holes', values: rows },
@@ -83,7 +92,7 @@ export function overviewSpec(rows: OverviewRow[], keyTitle: string | null, color
           ? { value: '#9cf' }
           : { field: 'key', type: 'quantitative', title: keyTitle, scale: { scheme: vegaScheme(colormap) }, legend: { orient: 'right', gradientLength: Math.max(40, size.height - 30) } },
       size: { condition: { test: 'datum.selected', value: 70 }, value: 18 },
-      stroke: { condition: { test: 'datum.selected', value: '#fff' }, value: null },
+      stroke: { condition: { test: 'datum.selected', value: colors.text }, value: null },
       opacity: { condition: { test: 'datum.selected', value: 1 }, value: 0.55 },
       tooltip: [
         { field: 'label', title: 'Hole' },
@@ -103,13 +112,15 @@ export interface LogChartInput {
   colormap: ColormapName;
   height: number;
   columnWidth: number;
+  /** The theme's colours; the dark theme's when absent. */
+  colors?: ChartColors;
 }
 
 /**
  * The logs of `layout.columns` (at most {@link MAX_LOGS}) side by side on one vertical axis: `fill`
  * colors each log's intervals (categories with the 3D view's colors), and `curve` is drawn over it.
  */
-export function logsSpec({ layout, fill, curve, status, colormap, height, columnWidth }: LogChartInput) {
+export function logsSpec({ layout, fill, curve, status, colormap, height, columnWidth, colors = DARK_CHART_COLORS }: LogChartInput) {
   const shown = { ...layout, columns: layout.columns.slice(0, MAX_LOGS) };
   const { intervals, samples } = logRows(shown, fill, curve);
   const labels = new Map(shown.columns.map((c) => [c.id, c.hole.id]));
@@ -149,7 +160,7 @@ export function logsSpec({ layout, fill, curve, status, colormap, height, column
   if (curve !== null) {
     layers.push({
       transform: [{ filter: "datum.track === 'curve'" }],
-      mark: { type: 'line', color: '#fff', strokeWidth: 1, opacity: 0.9 },
+      mark: { type: 'line', color: colors.text, strokeWidth: 1, opacity: 0.9 },
       encoding: {
         y: { field: 'y', ...y },
         // The curve's name is the chart's title, not each column's.
@@ -160,8 +171,8 @@ export function logsSpec({ layout, fill, curve, status, colormap, height, column
   }
   return {
     $schema: 'https://vega.github.io/schema/vega-lite/v6.json',
-    config: CHART_CONFIG,
-    title: { text: [fill && `${fill} (fill)`, curve && `${curve} (curve)`].filter(Boolean).join(' · '), color: TEXT, fontSize: 11, anchor: 'start' as const },
+    config: chartConfig(colors),
+    title: { text: [fill && `${fill} (fill)`, curve && `${curve} (curve)`].filter(Boolean).join(' · '), color: colors.text, fontSize: 11, anchor: 'start' as const },
     data: { name: 'logs', values },
     facet: {
       column: {

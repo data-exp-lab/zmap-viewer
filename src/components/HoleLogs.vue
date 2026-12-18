@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import type { View } from 'vega';
 import type { Hole, HoleSet } from '@data-exp-lab/formats';
-import { holesInBrush, LOG_PICK, logsSpec, MAX_LOGS, OVERVIEW_BRUSH, overviewRows, overviewSpec } from '../analysis/logCharts';
+import { DARK_CHART_COLORS, holesInBrush, LOG_PICK, logsSpec, MAX_LOGS, OVERVIEW_BRUSH, overviewRows, overviewSpec, type ChartColors } from '../analysis/logCharts';
 import { layoutLogs, type LogHole } from '../analysis/logs';
 import type { Change, HoleSettings, LogSettings, ViewerDocument } from '../model/document';
 import type { EngineStatus } from '../scene/engine';
@@ -17,6 +17,8 @@ const props = defineProps<{
   status: EngineStatus;
   holes: (ids?: readonly string[]) => LogHole[];
   demGround: (set: HoleSet) => Promise<Map<Hole, number>>;
+  /** The theme shown; the charts take its colours and redraw when it changes. */
+  theme?: string;
 }>();
 const emit = defineEmits<{ apply: [changes: Change[]]; frame: [ids: string[]]; close: [] }>();
 
@@ -95,6 +97,13 @@ let overviewView: View | null = null;
 let logsView: View | null = null;
 let brushTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** The theme's colours, read from the CSS variables where the charts are drawn. */
+function themeColors(el: HTMLElement): ChartColors {
+  const css = getComputedStyle(el);
+  const v = (name: string, fallback: string) => css.getPropertyValue(name).trim() || fallback;
+  return { text: v('--zv-text', DARK_CHART_COLORS.text), muted: v('--zv-muted', DARK_CHART_COLORS.muted), rule: v('--zv-rule', DARK_CHART_COLORS.rule) };
+}
+
 async function drawOverview(): Promise<void> {
   const el = overviewEl.value;
   if (!el) return;
@@ -102,7 +111,7 @@ async function drawOverview(): Promise<void> {
     const { vega, vl } = await loadVega();
     const rows = overviewRows(pool.value, new Set(props.doc.selectedLayers), logs.value.sortBy);
     const numericKey = rows.some((r) => r.key !== null) ? sortTitle.value : null;
-    const spec = overviewSpec(rows, numericKey, colormap.value, { width: Math.max(120, el.clientWidth - 110), height: Math.max(80, el.clientHeight - 50) });
+    const spec = overviewSpec(rows, numericKey, colormap.value, { width: Math.max(120, el.clientWidth - 110), height: Math.max(80, el.clientHeight - 50) }, themeColors(el));
     overviewView?.finalize();
     const view = new vega.View(vega.parse(vl.compile(spec as never).spec), { renderer: 'canvas', container: el, hover: true });
     overviewView = view;
@@ -135,6 +144,7 @@ async function drawLogs(): Promise<void> {
       colormap: colormap.value,
       height: Math.max(100, el.clientHeight - 110),
       columnWidth,
+      colors: themeColors(el),
     });
     logsView?.finalize();
     logsView = new vega.View(vega.parse(vl.compile(spec as never).spec), { renderer: 'canvas', container: el, hover: true });
@@ -166,6 +176,15 @@ watch(
   },
 );
 watch([layout, fill, curve, status, colormap], () => void drawLogs());
+// The theme's variables change after the class does, so the redraw waits for the next frame.
+watch(
+  () => props.theme,
+  () =>
+    requestAnimationFrame(() => {
+      void drawOverview();
+      void drawLogs();
+    }),
+);
 watch([overviewEl, logsEl], () => {
   void drawOverview();
   void drawLogs();

@@ -44,6 +44,8 @@ export type PanelLocation = 'side' | 'bottom';
 export interface PanelContribution {
   id: string;
   title: string;
+  /** What it shows, for its tooltip and the palette. */
+  description?: string;
   /** A name from Icon.vue. */
   icon: string;
   location: PanelLocation;

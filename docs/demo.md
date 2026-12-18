@@ -50,10 +50,10 @@ Bold text is what to say; the rest is what to do.
 ## 5. Drill holes and their logs (3 min)
 
 - Click **Synthetic holes** (104 holes). In its properties, **Shows** switches between formation, lithology and the gamma curve.
-- Click **Show 104 logs**. The Logs panel opens at the bottom: a map of the collars and a strip log for each hole.
+- Click **Show 104 logs**. The Drill holes panel opens at the bottom: a map of the collars and a strip log for each hole.
 - **Sort** by *Total depth*.
 - Set **Datum** to *Flatten on a top*, **On** *Top of Layer 3 (formation)*: **"Every log hangs from the same formation top, so thickness changes jump out."**
-- Close the Logs panel (Alt+3) and uncheck **Synthetic holes**.
+- Close the Drill holes panel (Alt+3) and uncheck **Synthetic holes**.
 
 ## 6. Sample points with many channels (2 min)
 
