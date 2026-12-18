@@ -109,6 +109,8 @@ The bar down the left side opens panels:
 
 Settings, and which panels are open, are kept in this browser. They are not part of saved views or links.
 
+A 15-minute walkthrough on the synthetic data, for demos and for new users, is in [`docs/demo.md`](docs/demo.md).
+
 Panels, commands and settings sections are all contributed by plugins, the viewer's own included. See [`docs/plugins.md`](docs/plugins.md).
 
 ## Saved views
