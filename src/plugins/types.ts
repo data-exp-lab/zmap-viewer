@@ -1,0 +1,135 @@
+/**
+ * What a plugin can add to the viewer: panels (in the side bar, the bottom dock), commands (in the
+ * toolbar and the command list) and sections of the settings. The viewer's own panels and commands
+ * are plugins too (builtin.ts), so a new tool is added the same way whether or not it ships with
+ * the viewer. Components get the {@link ViewerContext} as their `ctx` prop.
+ */
+import type { Component, Ref } from 'vue';
+import type { SkippedFile } from '../data/autoLayout';
+import type { Change, ViewerDocument } from '../model/document';
+import type { RemoteSource } from '../remote/types';
+import type { DocumentStore } from '../model/store';
+import type { EngineStatus, SceneEngine } from '../scene/engine';
+import type { Preferences } from '../settings';
+import type { Theme, ThemeChoice } from '../theme';
+
+/** What panels can ask for besides document changes. */
+export interface PanelActions {
+  set(path: string[], value: unknown): void;
+  /** Several changes as one. */
+  apply(changes: Change[]): void;
+  resetCamera(): void;
+  fetchRemote(id: string): void;
+  checkRemote(id: string): void;
+  cancelRemote(id: string): void;
+  /** Removes a layer added at run time. */
+  removeLayer(id: string): void;
+  /** Opens another dataset folder. */
+  browse(): void;
+  saveView(saveAs?: boolean): void;
+  /** Asks for a saved view to open: the desktop app's dialog, or the file picker. */
+  pickView(): void;
+  openView(file: File): void;
+  copyViewLink(): Promise<void>;
+  /** Opens the log view of the selected holes. */
+  showLogs(): void;
+  /** Moves the camera to frame these layers. */
+  frameLayers(ids: string[]): void;
+}
+
+export type PanelLocation = 'side' | 'bottom';
+
+export interface PanelContribution {
+  id: string;
+  title: string;
+  /** A name from Icon.vue. */
+  icon: string;
+  location: PanelLocation;
+  /** Gets `ctx`; may emit `close`. Load large panels with defineAsyncComponent. */
+  component: Component;
+  /** Lower comes first; the default is 100. */
+  order?: number;
+  /** Whether to offer the panel now; offered always when absent. */
+  when?(ctx: ViewerContext): boolean;
+}
+
+/** Where a command is shown in the toolbar. */
+export type CommandGroup = 'file' | 'view' | 'tools';
+
+export interface CommandContribution {
+  id: string;
+  title: string;
+  icon?: string;
+  group: CommandGroup;
+  /** A longer description, for the tooltip. */
+  description?: string;
+  order?: number;
+  run(ctx: ViewerContext): void | Promise<void>;
+  /** Shown but greyed out when false. */
+  enabled?(ctx: ViewerContext): boolean;
+  /** Left out when false: for commands that make no sense in this host. */
+  when?(ctx: ViewerContext): boolean;
+}
+
+export interface SettingsContribution {
+  id: string;
+  title: string;
+  /** Gets `ctx`. */
+  component: Component;
+  order?: number;
+  when?(ctx: ViewerContext): boolean;
+}
+
+export interface ViewerPlugin {
+  id: string;
+  title: string;
+  description?: string;
+  /** Built-in plugins cannot be turned off in the settings. */
+  builtin?: boolean;
+  panels?: PanelContribution[];
+  commands?: CommandContribution[];
+  settings?: SettingsContribution[];
+}
+
+/** Opening and closing panels. A side panel and a bottom panel can be open at once, one of each. */
+export interface Workspace {
+  open(panelId: string): void;
+  close(panelId: string): void;
+  toggle(panelId: string): void;
+  isOpen(panelId: string): boolean;
+  openSettings(section?: string): void;
+}
+
+/** What the host knows that panels may need. */
+export interface HostInfo {
+  /** Inside another app, such as a notebook: no folder loading and no links to this page. */
+  embedded: boolean;
+  /** The desktop app, which saves scenes rather than views. */
+  desktop: boolean;
+  datasetName: string;
+  /** Files of the dataset folder that could not be read. */
+  skippedFiles: SkippedFile[];
+  /** Remote layers offered. */
+  sources: RemoteSource<object>[];
+}
+
+export interface ViewerContext {
+  readonly store: DocumentStore;
+  readonly doc: Readonly<Ref<ViewerDocument>>;
+  readonly status: Readonly<Ref<EngineStatus | null>>;
+  /** The current scene; a new one is made when another dataset is opened. */
+  engine(): SceneEngine | null;
+  readonly actions: PanelActions;
+  readonly theme: Readonly<Ref<Theme>>;
+  /** Null when the host does not let the viewer choose (a notebook follows its own theme). */
+  readonly themeChoice: Readonly<Ref<ThemeChoice | null>>;
+  setThemeChoice(choice: ThemeChoice): void;
+  readonly preferences: Readonly<Ref<Preferences>>;
+  setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): void;
+  readonly workspace: Workspace;
+  readonly host: HostInfo;
+  /** A problem with the last view opened or saved, or a confirmation. */
+  readonly viewMessage: Readonly<Ref<string>>;
+  /** Every plugin offered, on or off, for the settings. */
+  readonly plugins: readonly ViewerPlugin[];
+}

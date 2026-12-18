@@ -1,0 +1,140 @@
+<script setup lang="ts">
+/** What applies to the whole scene: vertical exaggeration and how surfaces are colored. */
+import { COLORMAPS, formatFeet } from '../../scene/colorMap';
+import { VE_RANGE } from '../../model/document';
+import type { ViewerContext } from '../../plugins/types';
+
+const props = defineProps<{ ctx: ViewerContext }>();
+
+const set = (path: string[], value: unknown) => props.ctx.actions.set(path, value);
+const input = (e: Event) => e.target as HTMLInputElement;
+</script>
+
+<template>
+  <section v-if="ctx.status.value" class="scene">
+    <label class="field">
+      <span>Vertical exaggeration: {{ ctx.doc.value.scene.verticalExaggeration }}×</span>
+      <input
+        type="range"
+        :min="VE_RANGE[0]"
+        :max="VE_RANGE[1]"
+        step="1"
+        :value="ctx.doc.value.scene.verticalExaggeration"
+        @input="set(['scene', 'verticalExaggeration'], input($event).valueAsNumber)"
+      />
+    </label>
+
+    <fieldset class="field coloring">
+      <legend>Coloring</legend>
+      <label>
+        <input type="radio" value="unit" :checked="ctx.doc.value.scene.colorMode === 'unit'" @change="set(['scene', 'colorMode'], 'unit')" />
+        Unit color
+      </label>
+      <label>
+        <input
+          type="radio"
+          value="elevation"
+          :checked="ctx.doc.value.scene.colorMode === 'elevation'"
+          @change="set(['scene', 'colorMode'], 'elevation')"
+        />
+        Elevation
+      </label>
+    </fieldset>
+
+    <template v-if="ctx.doc.value.scene.colorMode === 'elevation'">
+      <label class="colormap">
+        <span>Colormap</span>
+        <select :value="ctx.doc.value.scene.colormap" @change="set(['scene', 'colormap'], ($event.target as HTMLSelectElement).value)">
+          <option v-for="name in COLORMAPS" :key="name" :value="name">{{ name }}</option>
+        </select>
+      </label>
+
+      <label class="shared-scale">
+        <input
+          type="checkbox"
+          :checked="ctx.doc.value.scene.surfacesShareScale"
+          @change="set(['scene', 'surfacesShareScale'], input($event).checked)"
+        />
+        Share color scale with remote layers
+      </label>
+
+      <div class="legend">
+        <div class="legend-bar" :style="{ background: ctx.status.value.legend.gradient }"></div>
+        <div class="legend-labels">
+          <span>{{ formatFeet(ctx.status.value.legend.range[1]) }}</span>
+          <span>{{ formatFeet((ctx.status.value.legend.range[0] + ctx.status.value.legend.range[1]) / 2) }}</span>
+          <span>{{ formatFeet(ctx.status.value.legend.range[0]) }}</span>
+        </div>
+      </div>
+    </template>
+
+    <p class="hint">
+      New datasets start with the defaults in
+      <button type="button" class="link" @click="ctx.workspace.openSettings('defaults')">Settings</button>.
+    </p>
+  </section>
+</template>
+
+<style scoped>
+.scene {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+}
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+}
+.coloring {
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  flex-direction: row;
+  gap: 0.8rem;
+}
+.coloring legend {
+  padding: 0 0.2rem;
+}
+.colormap {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+.colormap select {
+  flex: 1;
+  min-width: 0;
+}
+.shared-scale {
+  font-size: 0.8rem;
+}
+.legend {
+  display: flex;
+  gap: 0.5rem;
+  height: 8rem;
+}
+.legend-bar {
+  width: 0.9rem;
+  border-radius: 2px;
+  border: 1px solid var(--zv-rule);
+}
+.legend-labels {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.hint {
+  margin: 0;
+  color: var(--zv-muted);
+  font-size: 0.8rem;
+}
+button.link {
+  background: none;
+  border: none;
+  color: var(--zv-link);
+  cursor: pointer;
+  padding: 0;
+  font: inherit;
+}
+</style>

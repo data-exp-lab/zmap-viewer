@@ -52,6 +52,11 @@ export function normalizeWkt(prjText: string): string {
   return prjText.trim().replace(/(?<=[[(,]\s*)'|'(?=\s*[\]),])/g, '"');
 }
 
+/** The name of a WKT definition's coordinate system (its PROJCS or GEOGCS), or '' when it has none. */
+export function crsName(prjText: string): string {
+  return /^\s*(?:PROJCS|PROJCRS|GEOGCS|GEOGCRS|GEODCRS)\s*[[(]\s*["']([^"']*)["']/i.exec(prjText)?.[1] ?? '';
+}
+
 function datumName(prjText: string): string {
   return /\b(?:DATUM|ENSEMBLE|TRF)\s*[[(]\s*"([^"]*)"/i.exec(prjText)?.[1] ?? '';
 }

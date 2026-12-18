@@ -230,3 +230,12 @@ describe('loading from a layout', () => {
     expect(t.datumWarning).toContain('offline');
   });
 });
+
+describe('crsName', () => {
+  it('reads the name of a projected or geographic system', async () => {
+    const { crsName } = await import('./crs');
+    expect(crsName('PROJCS["My_Projection",GEOGCS["GCS_X",DATUM["D_X"]]]')).toBe('My_Projection');
+    expect(crsName(' GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984"]]')).toBe('GCS_WGS_1984');
+    expect(crsName('nonsense')).toBe('');
+  });
+});

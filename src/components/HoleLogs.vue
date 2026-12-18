@@ -181,7 +181,7 @@ onBeforeUnmount(() => {
 <template>
   <section class="hole-logs" aria-label="Hole logs">
     <header>
-      <h2>Logs <span class="count">{{ layout.columns.length }} of {{ selected.length }} holes</span></h2>
+      <span class="count">{{ layout.columns.length }} of {{ selected.length }} holes</span>
       <div class="controls">
         <label>
           Sort
@@ -226,7 +226,6 @@ onBeforeUnmount(() => {
             <option v-for="p in properties.filter((q) => q.type === 'number')" :key="p.name" :value="p.name">{{ p.name }}</option>
           </select>
         </label>
-        <button type="button" class="link" @click="emit('close')">Close</button>
       </div>
     </header>
     <p v-if="loadError" class="note error">Charts unavailable: {{ loadError }}</p>
@@ -244,17 +243,12 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .hole-logs {
-  position: absolute;
-  left: 19rem;
-  right: 0.75rem;
-  bottom: 0.75rem;
-  height: 45%;
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;
-  padding: 0.5rem 0.8rem;
-  border-radius: 6px;
-  background: var(--zv-panel-bg);
+  padding: 0.4rem 0.8rem 0.5rem;
   font-size: 0.8rem;
 }
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef, watch, type Component } from 'vue';
+import { computed, defineAsyncComponent, KeepAlive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { viewerUrl } from '../viewerUrl';
 import { desktop } from '../desktop';
 import type { DataSource } from '../data/droppedFiles';
@@ -7,19 +7,28 @@ import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
 import type { RemoteSource } from '../remote/types';
-import { SceneEngine, type EngineStatus, type NavigationMode } from '../scene/engine';
+import { SceneEngine, type EngineStatus } from '../scene/engine';
 import NavControls from './NavControls.vue';
+import Minimap from './Minimap.vue';
+import AppToolbar from './AppToolbar.vue';
+import Icon from './Icon.vue';
+import SettingsDialog from './SettingsDialog.vue';
 import type { ThemeChoice } from '../theme';
 import '../theme.css';
 import { useTheme } from './useTheme';
 import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
-import ViewerPanel, { type PanelActions } from './ViewerPanel.vue';
-import type { Hole, HoleSet } from '../data/holes';
-import type { LogHole } from '../analysis/logs';
-
-// Loads Vega only when the logs are first opened.
-const HoleLogs = defineAsyncComponent(() => import('./HoleLogs.vue'));
+import { BUILTIN_PLUGINS } from '../plugins/builtin';
+import { PluginRegistry } from '../plugins/registry';
+import type { PanelActions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
+import {
+  DOCK_HEIGHT_RANGE,
+  loadPreferences,
+  savePreferences,
+  SIDE_WIDTH_RANGE,
+  startingDocument,
+  type Preferences,
+} from '../settings';
 
 /** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
 const SHARING = import.meta.env.VITE_SHARING === '1';
@@ -31,27 +40,27 @@ const props = withDefaults(
     initialView?: ViewerDocument;
     /** A store owned elsewhere, such as by a notebook widget; by default the scene makes its own. */
     store?: DocumentStore;
-    /** Show the control panel. */
+    /** Show the toolbar, the panels and the dock; without them, only the scene and its navigation. */
     panel?: boolean;
     /** Offer sharing viewpoints (only in builds with sharing). */
     share?: boolean;
-    /** Inside another app, such as a notebook (see ViewerPanel). */
+    /** Inside another app, such as a notebook: no folder loading and no links to this page. */
     embedded?: boolean;
     /** Remote layers offered; each needs the dataset's coordinate system. */
     sources: RemoteSource<object>[];
     /** Light or dark; "auto" follows the host page (a notebook's theme) and then the system. */
     themeChoice?: ThemeChoice;
-    /** Offer the choice in the panel. */
+    /** Offer the choice in the settings. */
     themeControl?: boolean;
     /**
-     * The Python panel (PythonPanel.vue) to offer, passed in by the host so that hosts without it
-     * (the notebook widget) do not bundle it.
+     * Plugins besides the built-in ones, passed in by the host so that hosts without one (the
+     * notebook widget has no Python plugin) do not bundle it.
      */
-    python?: Component | null;
-    /** The dataset's name, for a downloaded Python script. */
+    plugins?: ViewerPlugin[];
+    /** The dataset's name, shown in the toolbar and named in downloaded scripts. */
     datasetName?: string;
   }>(),
-  { panel: true, share: true, embedded: false, themeChoice: 'auto', themeControl: false, python: null, datasetName: 'dataset' },
+  { panel: true, share: true, embedded: false, themeChoice: 'auto', themeControl: false, plugins: () => [], datasetName: 'dataset' },
 );
 const emit = defineEmits<{
   browse: [];
@@ -60,17 +69,21 @@ const emit = defineEmits<{
   'update:themeChoice': [choice: ThemeChoice];
 }>();
 const theme = useTheme(() => props.themeChoice);
-const pythonOpen = ref(false);
-/** Python acts on whichever engine is current, and stays loaded when the dataset changes. */
-const currentEngine = () => engine;
 const engineRef = shallowRef<SceneEngine | null>(null);
 
-const NAVIGATION_KEY = 'zmap-viewer:navigation';
-const navigation = ref<NavigationMode>(localStorage.getItem(NAVIGATION_KEY) === 'trackball' ? 'trackball' : 'map');
-watch(navigation, (mode) => {
-  localStorage.setItem(NAVIGATION_KEY, mode);
-  engine?.setNavigation(mode);
-});
+const preferences = ref<Preferences>(loadPreferences());
+watch(preferences, (p) => savePreferences(p), { deep: true });
+function setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): void {
+  preferences.value = { ...preferences.value, [key]: value };
+}
+watch(
+  () => preferences.value.navigation,
+  (mode) => engine?.setNavigation(mode),
+);
+watch(
+  () => preferences.value.moveSpeed,
+  (f) => engine?.setMoveSpeed(f),
+);
 
 /** Changes made from this panel. */
 const UI = 'ui';
@@ -93,9 +106,6 @@ let shareHost: ShareHost | null = null;
 let shareGeneration = 0;
 
 const phase = computed(() => status.value?.phase ?? 'loading');
-const logsOpen = ref(false);
-const holesOf = (ids?: readonly string[]): LogHole[] => engine?.holes(ids) ?? [];
-const demGround = (set: HoleSet): Promise<Map<Hole, number>> => engine?.demGround(set) ?? Promise.reject(new Error('no scene'));
 /**
  * A click (not a drag) on a hole picks it; Ctrl/Cmd-click adds it or takes it out. A double click
  * on a hole frames it. Clicks elsewhere leave the selection alone: they are how views are turned.
@@ -127,9 +137,6 @@ function onDoubleClick(e: MouseEvent): void {
   if (id) engine.frameLayers([id]);
 }
 
-/** The logs close when no hole is selected. */
-const showLogs = computed(() => logsOpen.value && status.value !== null && holesOf(doc.value.selectedLayers).length > 0);
-
 function message(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
@@ -152,9 +159,7 @@ const actions: PanelActions = {
     }
   },
   removeLayer: (id) => engine?.removeLayer(id),
-  showLogs() {
-    logsOpen.value = true;
-  },
+  showLogs: () => workspace.open('hole-logs'),
   frameLayers: (ids) => engine?.frameLayers(ids),
   resetCamera() {
     shareHost?.userInteracted();
@@ -182,7 +187,10 @@ const actions: PanelActions = {
       viewMessage.value = message(err);
     }
   },
-  chooseView: desktop ? () => void desktop?.openScene() : undefined,
+  pickView() {
+    if (desktop) void desktop.openScene();
+    else viewPicker.value?.click();
+  },
   async openView(file) {
     viewMessage.value = '';
     try {
@@ -199,6 +207,7 @@ const actions: PanelActions = {
     try {
       const hash = await viewHash(engine.snapshot());
       await navigator.clipboard.writeText(`${viewerUrl()}${hash}`);
+      notify('Link copied');
     } catch (err) {
       viewMessage.value = message(err);
     }
@@ -217,7 +226,7 @@ async function saveScene(saveAs: boolean): Promise<void> {
     const name = await desktop.saveScene(view, saveAs);
     if (name !== null) {
       savedView = view;
-      viewMessage.value = `Saved ${name}`;
+      notify(`Saved ${name}`);
     }
   } catch (err) {
     viewMessage.value = message(err);
@@ -228,6 +237,7 @@ async function saveScene(saveAs: boolean): Promise<void> {
 function trackEdits(): void {
   if (!desktop || savedView === null) return;
   clearTimeout(editedTimer);
+  clearTimeout(noticeTimer);
   editedTimer = setTimeout(() => desktop?.setEdited(currentView() !== savedView), 300);
 }
 const unsubscribeEdits = store.subscribe(trackEdits);
@@ -273,17 +283,122 @@ function stopSharing(): void {
   shareActive.value = 'self';
 }
 
+// Workbench: panels, dock and settings.
+
+const viewPicker = ref<HTMLInputElement | null>(null);
+function pickView(e: Event): void {
+  const input = e.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file) void actions.openView(file);
+}
+
+/** A short confirmation in the toolbar ("Link copied"); problems go in `viewMessage`. */
+const notice = ref('');
+let noticeTimer: ReturnType<typeof setTimeout> | undefined;
+function notify(text: string): void {
+  notice.value = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => (notice.value = ''), 2500);
+}
+const toolbarMessage = computed(() => viewMessage.value || notice.value);
+
+const registry = computed(() => new PluginRegistry([...BUILTIN_PLUGINS, ...props.plugins], preferences.value.disabledPlugins));
+const bottomPanelId = ref<string | null>(null);
+const settingsSection = ref<string | null>(null);
+
+const workspace: ViewerContext['workspace'] = {
+  open(id) {
+    const panel = registry.value.panel(id);
+    if (!panel) return;
+    if (panel.location === 'side') setPreference('sidePanel', id);
+    else bottomPanelId.value = id;
+  },
+  close(id) {
+    if (preferences.value.sidePanel === id) setPreference('sidePanel', null);
+    if (bottomPanelId.value === id) bottomPanelId.value = null;
+  },
+  toggle(id) {
+    if (workspace.isOpen(id)) workspace.close(id);
+    else workspace.open(id);
+  },
+  isOpen: (id) => preferences.value.sidePanel === id || bottomPanelId.value === id,
+  openSettings(section) {
+    settingsSection.value = section ?? '';
+  },
+};
+
+const ctx: ViewerContext = {
+  store,
+  doc,
+  status,
+  engine: () => engine,
+  actions,
+  theme,
+  themeChoice: computed(() => (props.themeControl ? props.themeChoice : null)),
+  setThemeChoice: (choice) => emit('update:themeChoice', choice),
+  preferences,
+  setPreference,
+  workspace,
+  host: {
+    embedded: props.embedded,
+    desktop: desktop !== undefined,
+    datasetName: props.datasetName,
+    skippedFiles: props.source?.skipped ?? [],
+    sources: props.sources,
+  },
+  viewMessage: toolbarMessage,
+  get plugins() {
+    return registry.value.plugins;
+  },
+};
+
+const sidePanels = computed(() => registry.value.panels('side', ctx));
+const bottomPanels = computed(() => registry.value.panels('bottom', ctx));
+const sidePanel = computed<PanelContribution | undefined>(() => sidePanels.value.find((p) => p.id === preferences.value.sidePanel));
+const bottomPanel = computed<PanelContribution | undefined>(() => bottomPanels.value.find((p) => p.id === bottomPanelId.value));
+const settingsSections = computed(() => registry.value.settings(ctx));
+
+/** Dragging the side panel's edge or the dock's top edge. */
+const mainArea = ref<HTMLElement | null>(null);
+function startResize(e: PointerEvent, what: 'side' | 'dock'): void {
+  const handle = e.currentTarget as HTMLElement;
+  handle.setPointerCapture(e.pointerId);
+  const sideLeft = (handle.parentElement?.getBoundingClientRect().left ?? 0);
+  const move = (ev: PointerEvent): void => {
+    if (what === 'side') {
+      const w = Math.min(SIDE_WIDTH_RANGE[1], Math.max(SIDE_WIDTH_RANGE[0], ev.clientX - sideLeft));
+      setPreference('sideWidth', Math.round(w));
+    } else {
+      const r = mainArea.value?.getBoundingClientRect();
+      if (!r) return;
+      const f = (r.bottom - ev.clientY) / r.height;
+      setPreference('dockHeight', Math.min(DOCK_HEIGHT_RANGE[1], Math.max(DOCK_HEIGHT_RANGE[0], f)));
+    }
+  };
+  const up = (): void => {
+    handle.removeEventListener('pointermove', move);
+    handle.removeEventListener('pointerup', up);
+    handle.removeEventListener('pointercancel', up);
+  };
+  handle.addEventListener('pointermove', move);
+  handle.addEventListener('pointerup', up);
+  handle.addEventListener('pointercancel', up);
+}
+
 onMounted(() => {
   if (!container.value) return;
   engine = new SceneEngine(container.value, {
     store,
     baseUrl: props.source?.baseUrl,
     fetch: props.source?.fetch,
-    initialView: props.initialView,
+    // A host's store already holds its document; otherwise a new dataset starts from the preferences.
+    initialView: props.initialView ?? (props.store ? undefined : startingDocument(preferences.value)),
     sources: props.sources,
     theme: theme.value,
-    navigation: navigation.value,
+    navigation: preferences.value.navigation,
   });
+  engine.setMoveSpeed(preferences.value.moveSpeed);
   engineRef.value = engine;
   status.value = engine.status;
   engine.onStatus((s) => {
@@ -312,57 +427,114 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="zmap-scene" :data-theme="theme">
-    <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
-    <NavControls v-if="phase === 'ready'" v-model:mode="navigation" :engine="engineRef" :status="status" />
-    <ViewerPanel
-      v-if="panel && phase === 'ready' && status"
-      :doc="doc"
-      :status="status"
-      :sources="sources"
-      :skipped-files="source?.skipped ?? []"
-      :view-message="viewMessage"
-      :actions="actions"
-      :embedded="embedded"
-      :theme-choice="themeControl ? themeChoice : null"
-      :python-open="python ? pythonOpen : null"
-      @update:theme-choice="emit('update:themeChoice', $event)"
-      @update:python-open="pythonOpen = $event"
-    />
-    <component
-      :is="python"
-      v-if="python && pythonOpen && phase === 'ready'"
-      :engine="currentEngine"
-      :theme="theme"
-      :dataset="datasetName"
-      @close="pythonOpen = false"
-    />
-    <HoleLogs
-      v-if="showLogs && status"
-      :doc="doc"
-      :status="status"
-      :holes="holesOf"
-      :dem-ground="demGround"
-      @apply="actions.apply"
-      @frame="actions.frameLayers"
-      @close="logsOpen = false"
-    />
-    <component
-      :is="ShareControls"
-      v-if="ShareControls && share && phase === 'ready'"
-      :link="shareLink"
-      :peers="sharePeers"
-      :active="shareActive"
-      @start="startSharing"
-      @stop="stopSharing"
-      @select="selectView"
-    />
-    <div v-if="phase === 'loading'" class="overlay">Loading surfaces…</div>
-    <div v-else-if="phase === 'missing'" class="overlay">
-      Drop a dataset folder here, or
-      <button type="button" class="reset" @click="emit('browse')">Browse…</button>
+  <div class="zmap-scene" :class="{ chrome: panel }" :data-theme="theme">
+    <AppToolbar v-if="panel" :ctx="ctx" :registry="registry" />
+    <div class="body">
+      <nav v-if="panel" class="activity" aria-label="Panels">
+        <button
+          v-for="p in sidePanels"
+          :key="p.id"
+          type="button"
+          :class="{ active: sidePanel?.id === p.id }"
+          :aria-pressed="sidePanel?.id === p.id"
+          :title="p.title"
+          :data-panel="p.id"
+          @click="workspace.toggle(p.id)"
+        >
+          <Icon :name="p.icon" :size="20" />
+        </button>
+        <div v-if="bottomPanels.length" class="activity-rule"></div>
+        <button
+          v-for="p in bottomPanels"
+          :key="p.id"
+          type="button"
+          :class="{ active: bottomPanel?.id === p.id }"
+          :aria-pressed="bottomPanel?.id === p.id"
+          :title="p.title"
+          :data-panel="p.id"
+          @click="workspace.toggle(p.id)"
+        >
+          <Icon :name="p.icon" :size="20" />
+        </button>
+      </nav>
+      <aside v-if="panel && sidePanel" class="side" :style="{ width: `${preferences.sideWidth}px` }" :aria-label="sidePanel.title">
+        <header class="side-header">
+          <h2>{{ sidePanel.title }}</h2>
+          <button type="button" class="icon-button" :title="`Hide ${sidePanel.title}`" @click="workspace.close(sidePanel.id)">
+            <Icon name="chevronLeft" :size="16" />
+          </button>
+        </header>
+        <div class="side-body">
+          <component :is="sidePanel.component" v-if="phase === 'ready'" :ctx="ctx" @close="workspace.close(sidePanel.id)" />
+          <p v-else class="muted">{{ phase === 'loading' ? 'Loading…' : 'No dataset loaded.' }}</p>
+        </div>
+        <div class="resize-x" title="Drag to resize" @pointerdown.prevent="startResize($event, 'side')"></div>
+      </aside>
+      <div ref="mainArea" class="main">
+        <div class="stage">
+          <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
+          <div v-if="phase === 'ready' && status" class="overlay-right">
+            <NavControls
+              v-if="preferences.navControls"
+              :mode="preferences.navigation"
+              :engine="engineRef"
+              @update:mode="setPreference('navigation', $event)"
+            />
+            <Minimap :engine="engineRef" :status="status" :open="preferences.minimap" @update:open="setPreference('minimap', $event)" />
+          </div>
+          <component
+            :is="ShareControls"
+            v-if="ShareControls && share && phase === 'ready'"
+            :link="shareLink"
+            :peers="sharePeers"
+            :active="shareActive"
+            @start="startSharing"
+            @stop="stopSharing"
+            @select="selectView"
+          />
+          <div v-if="phase === 'loading'" class="overlay">Loading surfaces…</div>
+          <div v-else-if="phase === 'missing'" class="overlay">
+            Drop a dataset folder here, or
+            <button type="button" class="reset" @click="emit('browse')">Browse…</button>
+          </div>
+          <div v-else-if="phase === 'error'" class="overlay error">Failed to load scene: {{ status?.error }}</div>
+        </div>
+        <!-- Hidden rather than removed when closed, so a panel (the Python editor) keeps its state. -->
+        <section v-if="panel" v-show="bottomPanel" class="dock" :style="{ height: `${preferences.dockHeight * 100}%` }">
+          <div class="resize-y" title="Drag to resize" @pointerdown.prevent="startResize($event, 'dock')"></div>
+          <header class="dock-tabs">
+            <button
+              v-for="p in bottomPanels"
+              :key="p.id"
+              type="button"
+              class="tab"
+              :class="{ active: p.id === bottomPanel?.id }"
+              @click="workspace.open(p.id)"
+            >
+              <Icon :name="p.icon" :size="14" />
+              {{ p.title }}
+            </button>
+            <span class="spacer"></span>
+            <button type="button" class="icon-button" title="Close the panel" @click="bottomPanelId = null">
+              <Icon name="close" :size="14" />
+            </button>
+          </header>
+          <div class="dock-body">
+            <KeepAlive>
+              <component :is="bottomPanel.component" v-if="bottomPanel && phase === 'ready'" :key="bottomPanel.id" :ctx="ctx" @close="bottomPanelId = null" />
+            </KeepAlive>
+          </div>
+        </section>
+      </div>
     </div>
-    <div v-else-if="phase === 'error'" class="overlay error">Failed to load scene: {{ status?.error }}</div>
+    <SettingsDialog
+      v-if="settingsSection !== null"
+      :ctx="ctx"
+      :sections="settingsSections"
+      :initial="settingsSection || undefined"
+      @close="settingsSection = null"
+    />
+    <input ref="viewPicker" type="file" accept=".json,application/json" hidden @change="pickView" />
   </div>
 </template>
 
@@ -371,13 +543,201 @@ onBeforeUnmount(() => {
   position: relative;
   width: 100%;
   height: 100%;
+  display: flex;
+  flex-direction: column;
+  container: workbench / inline-size;
+  font-size: 0.85rem;
 }
-
+.body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.activity {
+  flex: none;
+  width: 2.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0.4rem 0;
+  background: var(--zv-chrome-bg);
+  border-right: 1px solid var(--zv-rule);
+}
+.activity button {
+  width: 2.25rem;
+  height: 2.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--zv-muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+  position: relative;
+}
+.activity button:hover {
+  color: var(--zv-text);
+  background: var(--zv-hover);
+}
+.activity button.active {
+  color: var(--zv-text);
+  background: var(--zv-active);
+}
+.activity button.active::before {
+  content: '';
+  position: absolute;
+  left: -0.25rem;
+  top: 0.4rem;
+  bottom: 0.4rem;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--zv-accent);
+}
+.activity-rule {
+  width: 1.4rem;
+  margin: 0.3rem 0;
+  border-top: 1px solid var(--zv-rule);
+}
+.spacer {
+  flex: 1;
+}
+.side {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--zv-page-bg);
+  border-right: 1px solid var(--zv-rule);
+}
+.side-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.5rem 0.5rem 0.25rem 0.8rem;
+}
+.side-header h2 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--zv-muted);
+}
+.side-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0.3rem 0.8rem 0.8rem;
+}
+.icon-button {
+  display: flex;
+  padding: 3px;
+  color: var(--zv-muted);
+  background: none;
+  border: none;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.icon-button:hover {
+  color: var(--zv-text);
+  background: var(--zv-hover);
+}
+.resize-x {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 5;
+}
+.resize-x:hover,
+.resize-y:hover {
+  background: var(--zv-accent);
+  opacity: 0.5;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+}
 .viewport {
   position: absolute;
   inset: 0;
 }
-
+.overlay-right {
+  position: absolute;
+  top: 0.75rem;
+  right: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+  max-height: calc(100% - 1.5rem);
+  pointer-events: none;
+}
+.overlay-right > * {
+  pointer-events: auto;
+}
+.dock {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--zv-page-bg);
+  border-top: 1px solid var(--zv-rule);
+}
+.resize-y {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -3px;
+  height: 6px;
+  cursor: row-resize;
+  z-index: 5;
+}
+.dock-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0.25rem 0.5rem 0;
+  border-bottom: 1px solid var(--zv-rule);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.3rem 0.6rem;
+  font: inherit;
+  font-size: 0.8rem;
+  color: var(--zv-muted);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.tab.active {
+  color: var(--zv-text);
+  border-bottom-color: var(--zv-accent);
+}
+.dock-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.muted {
+  color: var(--zv-muted);
+}
 .overlay {
   position: absolute;
   top: 50%;
@@ -386,9 +746,7 @@ onBeforeUnmount(() => {
   padding: 0.75rem 1.25rem;
   border-radius: 6px;
   background: var(--zv-overlay-bg);
-  pointer-events: none;
 }
-
 .overlay.error {
   color: var(--zv-error);
 }

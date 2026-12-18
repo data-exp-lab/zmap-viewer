@@ -24,7 +24,7 @@ Packages for all three platforms come from the **Desktop app (unsigned)** workfl
 pull requests that touch the desktop app and by hand (Actions → Run workflow); download them from
 the run's artifacts.
 
-Open a dataset with **File → Open Dataset Folder…**, the panel's **Load folder…**, or by dropping
+Open a dataset with **File → Open Dataset Folder…**, the toolbar's **Open folder**, or by dropping
 the folder on the window. Folders are remembered under **Open Recent Folder**, and the last one
 reopens at start.
 

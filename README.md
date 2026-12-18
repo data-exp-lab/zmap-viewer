@@ -75,11 +75,31 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 ### Loading a folder
 
-Drag a dataset folder onto the viewer, or use "Browse…" / "Load folder…", to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the panel. Settings reset on each load.
+Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
 
-## The panel
+## The workbench
 
-The panel lists every layer, grouped by where it came from: the dataset's surfaces and images, layers added at run time (from Python, a file or an analysis), the reference state and county lines, and the remote layers. The checkbox on a row shows or hides it, and the one on a group does so for the whole group. Click a row to select it, Ctrl/Cmd-click to add or remove one, Shift-click to select a range. Below the list, the selected layers' properties: all of one layer's settings (for a remote layer, also its fetch controls), or the settings several layers share, marked "mixed" where they differ. With nothing selected ("Done"), it shows the scene's settings: vertical exaggeration, coloring, the camera and saved views.
+The toolbar across the top holds the commands. Under File are Open folder, Open view, Save view and Copy link. Under View are Reset camera, Zoom to selection, Look down and Face north. Tools hold plugins' commands, such as Logs. Settings is at the right. In a narrow window, or a notebook cell, only the icons show.
+
+The bar down the left side opens panels:
+
+- **Layers** lists every layer, grouped by where it came from: the dataset's surfaces and images, layers added at run time (from Python, a file or an analysis), the reference state and county lines, and the remote layers.
+  - The checkbox on a row shows or hides it. The checkbox on a group does so for the whole group.
+  - Click a row to select it. Ctrl/Cmd-click adds or removes one; Shift-click selects a range.
+  - Below the list are the selected layers' properties. For one layer, that is all its settings (for a remote layer, also its fetch controls). For several, it is the settings they share, marked "mixed" where they differ.
+- **Scene** holds the vertical exaggeration and the coloring.
+- Below a rule are the panels of the bottom dock: **Logs** for drilled holes, and **Python**. The dock has a tab for each, and its top edge can be dragged to resize it. A side panel and a dock panel can be open together, and the side panel's edge can be dragged too.
+
+**Settings** has these sections:
+- **Scene information**: the dataset, its coordinate system and unit, its extent and centre, and its elevation range.
+- **Appearance**: the theme, and whether to show the navigation controls and the minimap.
+- **Navigation**: map or free rotation, and how fast flying and zooming are.
+- **New datasets**: the vertical exaggeration and coloring a dataset starts with when it is opened without a saved view.
+- **Plugins**: turns optional plugins (Logs, Python) on or off.
+
+Settings, and which panels are open, are kept in this browser. They are not part of saved views or links.
+
+Panels, commands and settings sections are all contributed by plugins, the viewer's own included. See [`docs/plugins.md`](docs/plugins.md).
 
 ## Saved views
 
@@ -87,7 +107,7 @@ Moving around works like a map: the ground stays level and up stays up. Drag to 
 
 Below the compass, a map seen from straight above (it can be hidden) shows where each layer lies: surfaces by where they have data, holes as dots, other layers as outlines, dashed when hidden. The camera is the red arrow, pinned to the edge when it is off the map, and the shaded shape is the ground in view. Hovering names the layers under the cursor; clicking moves the view there.
 
-Everything you set in the viewer (each layer's settings, vertical exaggeration, coloring, remote fetch settings, the camera, and which layers are selected) is one JSON document, described by [`schemas/viewer-document.schema.json`](schemas/viewer-document.schema.json). It holds no data. Saved views and links leave out the selection. "Save view" downloads it as `view.json`, "Open view…" applies one, and "Copy view link" copies a link with the view compressed into its `#view=` fragment. Opening a view moves the camera to it. Ids the current dataset does not have are listed and ignored. Views are limited to 1 MB, as files, links and shared-session messages. A link carries the view only: whoever opens it sees it applied to the dataset their viewer loads. The camera is stored relative to the center of the surfaces' extent, so a view only makes sense for the dataset it was made for.
+Everything you set in the viewer (each layer's settings, vertical exaggeration, coloring, remote fetch settings, the camera, and which layers are selected) is one JSON document, described by [`schemas/viewer-document.schema.json`](schemas/viewer-document.schema.json). It holds no data. Saved views and links leave out the selection. Save view downloads it as `view.json`, Open view applies one, and Copy link copies a link with the view compressed into its `#view=` fragment. Opening a view moves the camera to it. Ids the current dataset does not have are listed and ignored. Views are limited to 1 MB, as files, links and shared-session messages. A link carries the view only: whoever opens it sees it applied to the dataset their viewer loads. The camera is stored relative to the center of the surfaces' extent, so a view only makes sense for the dataset it was made for.
 
 ### How the viewer is put together
 
@@ -95,7 +115,7 @@ The document lives in a store (`src/model/`) that is the only thing the UI chang
 
 ## Python panel (experimental)
 
-"Python…" in the panel opens a Python editor working on the scene's layers, in the page itself ([Pyodide](https://pyodide.org), loaded from its CDN the first time the panel opens). The `viewer` module lists the layers, reads one as a NumPy array (`get`), and replaces or adds a surface (`put`). Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
+The Python panel (the terminal icon on the left, in the bottom dock) opens a Python editor working on the scene's layers, in the page itself ([Pyodide](https://pyodide.org), loaded from its CDN the first time the panel opens). The `viewer` module lists the layers, reads one as a NumPy array (`get`), and replaces or adds a surface (`put`). Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
 
 ## Jupyter widget
 

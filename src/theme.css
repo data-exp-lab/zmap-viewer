@@ -10,6 +10,10 @@
   --zv-warn: #fc6;
   --zv-error: #f88;
   --zv-overlay-bg: rgba(0, 0, 0, 0.6);
+  --zv-chrome-bg: #252529;
+  --zv-hover: rgba(255, 255, 255, 0.08);
+  --zv-active: rgba(120, 170, 255, 0.22);
+  --zv-accent: #6ea8fe;
   color: var(--zv-text);
   color-scheme: dark;
 }
@@ -25,6 +29,10 @@
   --zv-warn: #8a5300;
   --zv-error: #b3261e;
   --zv-overlay-bg: rgba(255, 255, 255, 0.85);
+  --zv-chrome-bg: #ececef;
+  --zv-hover: rgba(0, 0, 0, 0.06);
+  --zv-active: rgba(10, 95, 180, 0.14);
+  --zv-accent: #0a5fb4;
   color: var(--zv-text);
   color-scheme: light;
 }
