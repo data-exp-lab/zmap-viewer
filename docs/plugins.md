@@ -67,6 +67,8 @@ itemMenu: [
 - typed `params`, drawn as fields as a stack step's are;
 - an optional `start(ctx)`, which gives the parameters a new chart starts with;
 - `render(params, env)`, which gives a Vega-Lite spec, an SVG picture, or a message. `env.python` runs a chart script.
+- or, for a chart interactive in its own ways, a `component` (given `ctx`) that is the chart;
+- an optional `pinned` (a label, and `when`): the panel then always lists one chart of the type first, with nothing saved. The strip logs are such a chart.
 
 ### Modifier stack steps
 
@@ -138,7 +140,7 @@ Components run commands with `ctx.commands.run(id)`.
 - **Default keys.** Leave keys the browser keeps for itself alone (Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab, Ctrl+1–9), as well as the navigation keys. Prefer a key with a modifier for anything that changes the document.
 - **Lazy loading.** Load large components with `defineAsyncComponent`, so the code is fetched when the panel first opens.
 - **Turning plugins off.** Settings → Plugins can turn a plugin off. A plugin that is off contributes nothing. Plugins marked `builtin` cannot be turned off.
-- **Visibility conditions.** `when` decides whether a contribution is offered at all; the Drill holes panel, for example, is offered only when the dataset has holes. `enabled` greys a command out instead.
+- **Visibility conditions.** `when` decides whether a contribution is offered at all; the Drill holes command, for example, is offered only when the dataset has holes. `enabled` greys a command out instead.
 
 ## The context
 

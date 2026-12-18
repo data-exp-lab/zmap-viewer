@@ -1,4 +1,5 @@
 /** Chart types, as plugins contribute them (`chartTypes`): typed parameters, and how a chart is made from them. */
+import type { Component } from 'vue';
 import type { StepParam } from '../model/document';
 import type { ParamSpec } from '../modifiers/steps';
 import type { ViewerContext } from '../plugins/types';
@@ -21,5 +22,16 @@ export interface ChartType {
   start?(ctx: ViewerContext): Record<string, StepParam>;
   /** Whether it is made again by a Run button (scripts), rather than whenever its parameters change. */
   manual?: boolean;
-  render(params: Readonly<Record<string, StepParam>>, env: ChartEnv): Promise<{ output: ChartOutput; printed?: string[] }>;
+  /** Makes the chart's output; not needed by a chart type with a component of its own. */
+  render?(params: Readonly<Record<string, StepParam>>, env: ChartEnv): Promise<{ output: ChartOutput; printed?: string[] }>;
+  /** A component that is the chart (given `ctx`), for a chart that is interactive in its own ways. */
+  component?: Component;
+  /**
+   * A chart of this type the panel always lists first, while `when` holds, with nothing to set
+   * up or save (the strip logs). A pinned type is not offered by + New.
+   */
+  pinned?: { label: string; when(ctx: ViewerContext): boolean };
 }
+
+/** The id the panel gives a pinned chart: not a document id, which cannot start with @. */
+export const pinnedId = (type: string): string => `@${type}`;

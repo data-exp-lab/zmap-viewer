@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { openFiles } from '../data/openFiles';
 import { StackRunner } from '../modifiers/stackRunner';
+import { pickedChart } from './chartSelection';
+import { pinnedId } from '../charts/types';
 import { fromArrow } from '@data-exp-lab/tables';
 import { ModifierRunner } from '../modifiers/runner';
 import { layerTables } from '../data/layerTables';
@@ -189,7 +191,10 @@ const actions: PanelActions = {
     }
   },
   removeLayer: (id) => engine?.removeLayer(id),
-  showLogs: () => workspace.open('hole-logs'),
+  showLogs: () => {
+    pickedChart.value = pinnedId('logs');
+    workspace.open('charts');
+  },
   frameLayers: (ids) => engine?.frameLayers(ids),
   resetCamera() {
     shareHost?.userInteracted();

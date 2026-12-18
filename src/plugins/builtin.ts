@@ -247,19 +247,16 @@ export const corePlugin: ViewerPlugin = {
 export const holeLogsPlugin: ViewerPlugin = {
   id: 'hole-logs',
   title: 'Drill holes',
-  description: 'Strip logs of the selected drilled holes side by side, with an overview map to pick holes by brushing.',
-  panels: [
+  description: 'Strip logs of the selected drilled holes side by side, with an overview map to pick holes by brushing; first in the Charts panel.',
+  chartTypes: [
     {
-      id: 'hole-logs',
-      title: 'Drill holes',
-      description: 'Strip logs of the selected drilled holes',
-      icon: 'logs',
-      location: 'bottom',
+      id: 'logs',
+      title: 'Strip logs',
+      description: 'The selected drilled holes side by side.',
+      params: [],
       component: LogsPanel,
-      order: 0,
-      keys: ['Alt+Digit3'],
-      // Offered when the dataset has holes.
-      when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
+      // Always there while the scene has holes: nothing to make or set up.
+      pinned: { label: 'Strip logs', when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false },
     },
   ],
   commands: [
@@ -271,7 +268,8 @@ export const holeLogsPlugin: ViewerPlugin = {
       description: 'Show strip logs of the selected drilled holes',
       when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
       enabled: (ctx) => selectedHoles(ctx) > 0,
-      run: (ctx) => ctx.workspace.open('hole-logs'),
+      keys: ['Alt+Digit3'],
+      run: (ctx) => ctx.actions.showLogs(),
     },
   ],
 };
@@ -279,7 +277,9 @@ export const holeLogsPlugin: ViewerPlugin = {
 export const chartsPlugin: ViewerPlugin = {
   id: 'charts',
   title: 'Charts',
-  description: 'A panel of charts, each of a type its plugin gives: Altair and matplotlib scripts with Python.',
+  // The strip logs are drawn there.
+  builtin: true,
+  description: 'A panel of charts, each of a type its plugin gives: the strip logs, and Altair and matplotlib scripts with Python.',
   panels: [
     {
       id: 'charts',
