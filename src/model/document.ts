@@ -28,7 +28,19 @@ export interface ViewerDocument {
   selectedLayers: string[];
   /** How the log view lays out the holes it shows. */
   logs: LogSettings;
+  /** Groups a person made in the layer list, in their order; a layer is in at most one. */
+  groups: LayerGroup[];
 }
+
+/** Layers a person put together: shown, hidden and picked as one. */
+export interface LayerGroup {
+  id: string;
+  label: string;
+  layers: string[];
+}
+
+/** Most groups a document holds. */
+export const MAX_GROUPS = 1000;
 
 /** Most layers one selection holds: hundreds of drilled holes, with room to grow. */
 export const MAX_SELECTED = 100_000;
@@ -189,6 +201,7 @@ export function emptyDocument(): ViewerDocument {
     camera: null,
     selectedLayers: [],
     logs: { ...DEFAULT_LOGS },
+    groups: [],
   };
 }
 
@@ -233,7 +246,9 @@ export function documentFor(target: DocumentTarget, base?: ViewerDocument): { do
   }
   // A selection is not reported as ignored: saved views do not carry one.
   const selectedLayers = doc.selectedLayers.filter((id) => id in layers);
-  return { doc: { ...doc, layers, remote, selectedLayers }, ignored: [...new Set(ignored)] };
+  // Members this viewer does not have leave their groups; a group left empty goes.
+  const groups = doc.groups.map((g) => ({ ...g, layers: g.layers.filter((id) => id in layers) })).filter((g) => g.layers.length > 0);
+  return { doc: { ...doc, layers, remote, selectedLayers, groups }, ignored: [...new Set(ignored)] };
 }
 
 export class DocumentError extends Error {
@@ -310,7 +325,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -360,6 +375,25 @@ export function validateDocument(x: unknown): ViewerDocument {
   check(LOG_DATUMS.includes(logs.datum as LogDatum), 'logs.datum', 'not "depth", "elevation" or "flatten"');
   check(logs.flattenOn === null || (typeof logs.flattenOn === 'string' && logs.flattenOn.length <= 500), 'logs.flattenOn', 'not a string or null');
   check(logs.collar === 'file' || logs.collar === 'dem', 'logs.collar', 'not "file" or "dem"');
+
+  check(Array.isArray(d.groups) && d.groups.length <= MAX_GROUPS, 'groups', `not a list of at most ${MAX_GROUPS} groups`);
+  const groupIds = new Set<string>();
+  const grouped = new Set<string>();
+  for (const [k, g] of (d.groups as unknown[]).entries()) {
+    const path = `groups.${k}`;
+    check(isObject(g), path, 'not an object');
+    const o = g as Record<string, unknown>;
+    exactKeys(o, ['id', 'label', 'layers'], path);
+    check(typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.id) && !groupIds.has(o.id), `${path}.id`, 'not a unique id of letters, digits, _ and -');
+    groupIds.add(o.id as string);
+    check(typeof o.label === 'string' && o.label.length >= 1 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
+    check(Array.isArray(o.layers) && o.layers.length >= 1 && o.layers.length <= MAX_SELECTED, `${path}.layers`, 'not a list of layer ids');
+    for (const id of o.layers as unknown[]) {
+      check(typeof id === 'string' && id in (d.layers as Record<string, unknown>), `${path}.layers`, `${JSON.stringify(id)} is not a layer`);
+      check(!grouped.has(id as string), `${path}.layers`, `${id} is already in a group`);
+      grouped.add(id as string);
+    }
+  }
   return x as unknown as ViewerDocument;
 }
 
@@ -376,7 +410,8 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  * null for both. Anything else is returned as is, for validation to judge.
  */
 export function upgradeDocument(x: unknown): unknown {
-  if (isObject(x) && x.v === 2) return withPointColoring(x);
+  // Documents from before groups have none.
+  if (isObject(x) && x.v === 2) return withPointColoring('groups' in x ? x : { ...x, groups: [] });
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -400,7 +435,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS } });
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [] });
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */

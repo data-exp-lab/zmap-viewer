@@ -2,13 +2,14 @@
 import { computed, ref } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import type { Change, ViewerDocument } from '../model/document';
+import { ungroup } from '../model/layerGroups';
 import { selectGroup, selectLayers, setOnLayers, type SelectMode } from '../model/layerSelection';
 import type { EngineStatus } from '../scene/engine';
 import LayerRow, { type Row } from './LayerRow.vue';
 
 /** Every layer, grouped by where it came from: visibility here, everything else in the properties panel. */
 const props = defineProps<{ doc: ViewerDocument; status: EngineStatus }>();
-const emit = defineEmits<{ apply: [changes: Change[]] }>();
+const emit = defineEmits<{ apply: [changes: Change[]]; rename: [groupId: string] }>();
 
 const GROUPS: { origin: LayerOrigin; label: string }[] = [
   { origin: 'dataset', label: 'Dataset' },
@@ -50,21 +51,43 @@ function itemsOf(rows: Row[]): Item[] {
   return items;
 }
 
+function rowOf(layer: EngineStatus['layers'][number]): Row | null {
+  const s = props.doc.layers[layer.id];
+  if (!s) return null;
+  const remote = props.status.remote[layer.id]?.state;
+  const busy = layer.data === 'loading' || remote?.status === 'loading' || remote?.status === 'planning';
+  const error = layer.data === 'error' ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
+  return { layer, visible: s.visible, busy, error };
+}
+
+/** The groups a person made: shown first, and their layers are not listed again under their origin. */
+const userGroups = computed(() => {
+  const byId = new Map(props.status.layers.map((l) => [l.id, l]));
+  return props.doc.groups
+    .map((g) => {
+      const rows = g.layers.flatMap((id) => {
+        const layer = byId.get(id);
+        const row = layer && rowOf(layer);
+        return row ? [row] : [];
+      });
+      return { group: { id: g.id, label: g.label }, rows, all: rows.length > 0 && rows.every((r) => r.visible), some: rows.some((r) => r.visible) };
+    })
+    .filter((g) => g.rows.length > 0);
+});
+const inUserGroup = computed(() => new Set(props.doc.groups.flatMap((g) => g.layers)));
+
 const groups = computed(() =>
   GROUPS.map(({ origin, label }) => {
     const rows: Row[] = props.status.layers.flatMap((layer) => {
-      const s = props.doc.layers[layer.id];
-      if (layer.origin !== origin || !s) return [];
-      const remote = props.status.remote[layer.id]?.state;
-      const busy = layer.data === 'loading' || remote?.status === 'loading' || remote?.status === 'planning';
-      const error = layer.data === 'error' ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
-      return [{ layer, visible: s.visible, busy, error }];
+      if (layer.origin !== origin || inUserGroup.value.has(layer.id)) return [];
+      const row = rowOf(layer);
+      return row ? [row] : [];
     });
     return { origin, label, rows, items: itemsOf(rows), all: rows.length > 0 && rows.every((r) => r.visible), some: rows.some((r) => r.visible) };
   }).filter((g) => g.rows.length > 0),
 );
 
-const order = computed(() => groups.value.flatMap((g) => g.rows.map((r) => r.layer.id)));
+const order = computed(() => [...userGroups.value.flatMap((g) => g.rows), ...groups.value.flatMap((g) => g.rows)].map((r) => r.layer.id));
 const selected = computed(() => new Set(props.doc.selectedLayers));
 
 function select(id: string, e: MouseEvent): void {
@@ -86,6 +109,45 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 
 <template>
   <div class="layer-list" role="listbox" aria-multiselectable="true" aria-label="Layers">
+    <section v-if="userGroups.length" class="group">
+      <div class="group-head"><span>Groups</span></div>
+      <template v-for="item in userGroups" :key="`user:${item.group.id}`">
+        <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }">
+          <input
+            type="checkbox"
+            :checked="item.all"
+            :indeterminate="item.some && !item.all"
+            :aria-label="`Show all of ${item.group.label}`"
+            @change="setVisible(item.rows.map((r) => r.layer.id), checked($event))"
+          />
+          <button type="button" class="twisty" :aria-expanded="open.has(`user:${item.group.id}`)" :aria-label="`List the layers of ${item.group.label}`" @click="toggleOpen(`user:${item.group.id}`)">
+            {{ open.has(`user:${item.group.id}`) ? '▾' : '▸' }}
+          </button>
+          <button
+            type="button"
+            class="name"
+            :title="`${item.group.label}: ${item.rows.length} layers; click to pick them all, double-click to rename`"
+            @click="pickGroup(item.rows, $event)"
+            @dblclick="emit('rename', item.group.id)"
+          >
+            <span class="label">{{ item.group.label }}</span>
+            <span class="count">{{ item.rows.length }}</span>
+          </button>
+          <button type="button" class="ungroup" :aria-label="`Ungroup ${item.group.label}`" title="Ungroup: the layers stay" @click="emit('apply', ungroup(doc, [item.group.id]))">×</button>
+        </div>
+        <template v-if="open.has(`user:${item.group.id}`)">
+          <LayerRow
+            v-for="r in item.rows"
+            :key="r.layer.id"
+            :row="r"
+            :selected="selected.has(r.layer.id)"
+            nested
+            @pick="select(r.layer.id, $event)"
+            @show="setVisible([r.layer.id], $event)"
+          />
+        </template>
+      </template>
+    </section>
     <section v-for="g in groups" :key="g.origin" class="group">
       <label class="group-head">
         <input
@@ -204,6 +266,18 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.ungroup {
+  border: none;
+  background: none;
+  color: inherit;
+  opacity: 0.5;
+  padding: 0 0.2rem;
+  cursor: pointer;
+}
+.ungroup:hover {
+  opacity: 1;
 }
 
 .label {

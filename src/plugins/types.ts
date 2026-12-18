@@ -85,6 +85,19 @@ export interface CommandContribution {
 }
 
 /** Running commands by id, and what triggers them (keys and device buttons; see src/commands/bindings.ts). */
+/** A question for {@link CommandService.prompt}. */
+export interface PromptOptions {
+  title: string;
+  description?: string;
+  /** The answer it starts with (selected, so typing replaces it). */
+  value?: string;
+  placeholder?: string;
+  /** The button's text; OK by default. */
+  ok?: string;
+  /** A problem with an answer, said under the field, or '' when it will do. */
+  validate?: (value: string) => string;
+}
+
 export interface CommandService {
   /** Runs an offered, enabled command; false if there is none. */
   run(id: string): boolean;
@@ -93,6 +106,8 @@ export interface CommandService {
   /** How a trigger reads on this platform. */
   label(trigger: string): string;
   openPalette(): void;
+  /** Asks the person for a line of text; null if they cancel. One question at a time: a second waits. */
+  prompt(options: PromptOptions): Promise<string | null>;
   /** Every command there is, for listing bindings. */
   list(): readonly { id: string; title: string; category: string; description: string }[];
   /** The command a trigger runs now, if any. */

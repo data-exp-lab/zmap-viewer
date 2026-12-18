@@ -24,7 +24,8 @@ import { tinykeys } from 'tinykeys';
 import { defaultBindings, hasCommandModifier, isMac, parseTrigger, resolveBindings, setBinding, triggerLabel, triggersFor, type Trigger } from '../commands/bindings';
 import { onDeviceButton } from '../commands/deviceButtons';
 import CommandPalette from './CommandPalette.vue';
-import type { CommandService, PanelActions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
+import InputPrompt from './InputPrompt.vue';
+import type { CommandService, PanelActions, PromptOptions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
 import {
   DOCK_HEIGHT_RANGE,
   loadPreferences,
@@ -355,6 +356,14 @@ const workspace: ViewerContext['workspace'] = {
 
 const mac = isMac();
 const paletteOpen = ref(false);
+/** The question being asked, and the questions waiting their turn. */
+const prompts = ref<{ id: number; options: PromptOptions; answer: (value: string | null) => void }[]>([]);
+let promptId = 0;
+function answerPrompt(value: string | null): void {
+  const [first, ...rest] = prompts.value;
+  prompts.value = rest;
+  first?.answer(value);
+}
 const defaults = computed(() => defaultBindings(registry.value.allCommands().map((e) => e.command)));
 const bindings = computed(() => resolveBindings(defaults.value, preferences.value.bindings));
 function runCommand(id: string): boolean {
@@ -368,6 +377,7 @@ const commands: CommandService = {
   triggers: (id) => triggersFor(bindings.value, id),
   label: (trigger) => triggerLabel(trigger, mac),
   openPalette: () => (paletteOpen.value = true),
+  prompt: (options) => new Promise((answer) => (prompts.value = [...prompts.value, { id: ++promptId, options, answer }])),
   list: () =>
     registry.value.allCommands().map(({ command, plugin }) => ({ id: command.id, title: command.title, category: plugin.title, description: command.description ?? '' })),
   commandFor: (trigger) => bindings.value.get(trigger as Trigger),
@@ -397,7 +407,7 @@ function bindKeys(): void {
     if (t?.kind !== 'key') continue;
     handlers[t.keys] = (e) => {
       // An open dialog (the palette, the settings) takes the keys for itself.
-      if (paletteOpen.value || settingsSection.value !== null) return;
+      if (paletteOpen.value || settingsSection.value !== null || prompts.value.length > 0) return;
       if (e.defaultPrevented || (isEditable(e.target) && !hasCommandModifier(t.keys))) return;
       if (runCommand(id)) e.preventDefault();
     };
@@ -637,6 +647,7 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <CommandPalette v-if="paletteOpen" :ctx="ctx" :registry="registry" @close="paletteOpen = false" />
+    <InputPrompt v-if="prompts.length > 0" :key="prompts[0].id" :options="prompts[0].options" @answer="answerPrompt" />
     <SettingsDialog
       v-if="settingsSection !== null"
       :ctx="ctx"
