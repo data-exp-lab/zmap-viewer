@@ -13,7 +13,7 @@ import { cellValue, detectRoles, fromArrow, type ColumnTable } from '@data-exp-l
 import type { ViewerContext } from '../plugins/types';
 import { pointsFromTable } from '../data/pointTable';
 import { catalog, columnSummary, sqlIdentifier, type CatalogTable } from '../sql/catalog';
-import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import type { SqlDatabase } from '../sql/database';
 
 const props = defineProps<{ ctx: ViewerContext }>();
@@ -29,6 +29,8 @@ const result = shallowRef<(ColumnTable & { skipped: string[] }) | null>(null);
 const elapsed = ref(0);
 /** A query run from a button rather than the editor, shown with its result. */
 const ranText = ref('');
+/** A result as a table (a row per row), or as cards (a card per row: for Describe, a card per column). */
+const layout = ref<'table' | 'cards'>('table');
 let database: SqlDatabase | null = null;
 let view: EditorView | null = null;
 let added = 0;
@@ -100,7 +102,9 @@ const shownRows = computed(() => Math.min(result.value?.rows ?? 0, SHOWN_ROWS));
 function formatCell(table: ColumnTable, column: number, row: number): string {
   const v = cellValue(table.columns[column], row);
   if (v === null) return '';
-  return typeof v === 'number' ? String(Number(v.toPrecision(7))) : v;
+  if (typeof v === 'number') return String(Number(v.toPrecision(7)));
+  // Text that is a long decimal (DuckDB's SUMMARIZE gives its statistics as text) reads as a number.
+  return /^-?\d+\.\d{8,}$/.test(v) ? String(Number(Number(v).toPrecision(7))) : v;
 }
 
 /** Whether the result has positions: x, y (or lon, lat) and z columns, found by name. */
@@ -183,8 +187,14 @@ onBeforeUnmount(() => {
         Add as layer
       </button>
     </header>
-    <div class="left">
+    <SplitterGroup direction="horizontal" auto-save-id="zv-sql-columns" class="panes">
+    <SplitterPanel :default-size="40" :min-size="15" class="left">
+    <SplitterGroup direction="vertical" auto-save-id="zv-sql-left">
+    <SplitterPanel :default-size="65" :min-size="15" class="pane">
       <div ref="host" class="editor"></div>
+    </SplitterPanel>
+    <SplitterResizeHandle class="handle horizontal-handle" aria-label="Resize the editor and the tables" />
+    <SplitterPanel :default-size="35" :min-size="10" class="pane">
       <ul class="tables" aria-label="Tables">
         <li v-for="t in tables" :key="t.name">
           <CollapsibleRoot>
@@ -213,15 +223,31 @@ onBeforeUnmount(() => {
         </li>
         <li v-if="tables.length === 0" class="muted">No tables yet: shown point layers become tables.</li>
       </ul>
-    </div>
-    <div class="right">
+    </SplitterPanel>
+    </SplitterGroup>
+    </SplitterPanel>
+    <SplitterResizeHandle class="handle vertical-handle" aria-label="Resize the query and the result" />
+    <SplitterPanel :default-size="60" :min-size="20" class="right">
       <p v-if="message" class="message" :class="{ error: !message.startsWith('Added') }">{{ message }}</p>
       <template v-if="result">
         <p class="muted summary">
           <template v-if="ranText"><code>{{ ranText }}</code> · </template>{{ result.rows.toLocaleString() }} rows<template v-if="result.rows > shownRows">, first {{ shownRows }} shown</template> · {{ Math.round(elapsed) }} ms
           <template v-if="result.skipped.length"> · not shown: {{ result.skipped.join(', ') }}</template>
+          <span class="spacer"></span>
+          <span class="layout" role="group" aria-label="Show the result as">
+            <button type="button" :aria-pressed="layout === 'table'" title="A row per row" @click="layout = 'table'">Table</button>
+            <button type="button" :aria-pressed="layout === 'cards'" title="A card per row; for Describe, a card per column" @click="layout = 'cards'">Cards</button>
+          </span>
         </p>
-        <div class="grid">
+        <div v-if="layout === 'cards'" class="cards">
+          <dl v-for="row in shownRows" :key="row" class="card">
+            <template v-for="(c, k) in result.columns" :key="c.name">
+              <dt>{{ c.name }}</dt>
+              <dd :class="c.type">{{ formatCell(result, k, row - 1) }}</dd>
+            </template>
+          </dl>
+        </div>
+        <div v-else class="grid">
           <table>
             <thead>
               <tr>
@@ -238,7 +264,8 @@ onBeforeUnmount(() => {
           </table>
         </div>
       </template>
-    </div>
+    </SplitterPanel>
+    </SplitterGroup>
   </section>
 </template>
 
@@ -246,12 +273,100 @@ onBeforeUnmount(() => {
 .sql {
   height: 100%;
   box-sizing: border-box;
-  display: grid;
-  grid-template-columns: 2fr 3fr;
-  grid-template-rows: auto 1fr;
-  gap: 0.4rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
   padding: 0.4rem 0.8rem 0.5rem;
   font-size: 0.85rem;
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+}
+
+.pane {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.handle {
+  background: transparent;
+  flex: 0 0 auto;
+}
+.vertical-handle {
+  width: 0.6rem;
+}
+.horizontal-handle {
+  height: 0.5rem;
+}
+.handle:hover,
+.handle[data-state='drag'] {
+  background: var(--zv-rule);
+  border-radius: 3px;
+}
+
+.summary {
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex-wrap: wrap;
+}
+
+.layout button {
+  font: inherit;
+  font-size: 0.75rem;
+  color: inherit;
+  background: none;
+  border: 1px solid var(--zv-rule);
+  padding: 0 0.4rem;
+  cursor: pointer;
+}
+.layout button:first-child {
+  border-radius: 3px 0 0 3px;
+}
+.layout button:last-child {
+  border-radius: 0 3px 3px 0;
+  border-left: none;
+}
+.layout button[aria-pressed='true'] {
+  background: var(--zv-active);
+}
+
+.cards {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(14rem, 1fr));
+  gap: 0.4rem;
+  align-content: start;
+}
+
+.card {
+  margin: 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.05rem 0.6rem;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+}
+.card dt {
+  color: var(--zv-muted);
+}
+.card dd {
+  margin: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.card dt:first-of-type,
+.card dt:first-of-type + dd {
+  font-weight: 600;
+  color: inherit;
 }
 
 header {
@@ -294,7 +409,8 @@ header {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 40%;
+  flex: 1;
+  min-height: 0;
   overflow: auto;
   font-size: 0.78rem;
 }
