@@ -41,6 +41,8 @@ export interface Hole {
   id: string;
   lon: number;
   lat: number;
+  /** The projected x and y the tables gave, when the hole was placed from those; kept so it can be placed again in another coordinate system. */
+  xy?: [number, number];
   /** Ground level at the collar, feet; null when the tables do not say. */
   elevation: number | null;
   /** Deepest depth known: a total depth column, or the deepest value. Feet below the collar. */
@@ -228,7 +230,10 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     } else {
       const x = toNumber(row[roles.x ?? -1]);
       const y = toNumber(row[roles.y ?? -1]);
-      if (Number.isFinite(x) && Number.isFinite(y)) projected.set(hole, [x, y]);
+      if (Number.isFinite(x) && Number.isFinite(y)) {
+        projected.set(hole, [x, y]);
+        hole.xy = [x, y];
+      }
     }
     const elevation = toNumber(row[roles.elevation ?? -1]) * toFeet;
     if (Number.isFinite(elevation)) hole.elevation = elevation;
@@ -329,8 +334,9 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     properties.sort((a, b) => rank(a) - rank(b));
   }
 
+  // A hole with x and y is kept even when it could not be placed: it can be given a coordinate system later.
   const located = [...holes.values()].filter((h) => {
-    const ok = Number.isFinite(h.lat) && Number.isFinite(h.lon) && Math.abs(h.lat) <= 90 && Math.abs(h.lon) <= 180;
+    const ok = h.xy !== undefined || (Number.isFinite(h.lat) && Number.isFinite(h.lon) && Math.abs(h.lat) <= 90 && Math.abs(h.lon) <= 180);
     if (!ok) warnings.push(`hole ${h.id}: no valid latitude and longitude; left out`);
     return ok;
   });
@@ -381,6 +387,10 @@ export interface HoleStatus {
   properties: PropertyInfo[];
   meta: HoleSet['meta'];
   summaries: Record<string, PropertySummary>;
+  /** The coordinate system the set's x and y were read in (from its layout or schema); null when none was given. */
+  crs?: string | null;
+  /** Whether any hole was placed from projected x and y, and so can be placed in another coordinate system. */
+  projected?: boolean;
 }
 
 /** What a property spans over every hole of a set: the range of its numbers, or its categories in sorted order. */

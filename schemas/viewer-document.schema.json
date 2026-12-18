@@ -334,7 +334,7 @@
     "holeLayer": {
       "type": "object",
       "description": "A drilled hole, drawn down from its collar and colored by one of its properties.",
-      "required": ["kind", "visible", "property", "colormap", "range", "width", "collar"],
+      "required": ["kind", "visible", "property", "colormap", "range", "width", "collar", "crs"],
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "hole" },
@@ -353,6 +353,12 @@
           ]
         },
         "width": { "type": "number", "minimum": 1, "maximum": 12, "description": "Line width in pixels." },
+        "crs": {
+          "type": ["string", "null"],
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "The coordinate system of the hole's x and y (an EPSG code, proj4 or WKT), to place it again after it was read in; null for its set's own. Holes saved without it use their set's."
+        },
         "collar": { "$ref": "#/$defs/collarSource", "description": "Where the collar's elevation comes from." }
       }
     }

@@ -59,6 +59,13 @@ export class HoleLayer {
     this.rebuild();
   }
 
+  /** Moves the hole to another collar position, scene coordinates. */
+  setXY(xy: [number, number]): void {
+    if (xy[0] === this.xy[0] && xy[1] === this.xy[1]) return;
+    this.xy = xy;
+    this.rebuild();
+  }
+
   setCollar(elevation: number): void {
     if (elevation === this.collar) return;
     this.collar = elevation;

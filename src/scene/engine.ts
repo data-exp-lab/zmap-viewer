@@ -254,6 +254,9 @@ export class SceneEngine {
   private readonly holeStatuses = new WeakMap<HoleSet, HoleStatus>();
   /** Ground elevations at a set's collars from the DEM, fetched once per set when first asked for. */
   private readonly demCollars = new WeakMap<HoleSet, Promise<Map<Hole, number>>>();
+  /** The coordinate system each hole set's x and y were read in; null when none was given. */
+  private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
+  private readonly projectors = new Map<string, (x: Float64Array, y: Float64Array) => void>();
   private bundledLines: Promise<BoundaryData> | null = null;
   /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
   private crsSettled = false;
@@ -946,10 +949,9 @@ export class SceneEngine {
       case 'hole': {
         if (!this.transform) throw new Error('holes need the coordinate system');
         const { hole, set } = data;
-        const [x, y] = this.transform.lonLatToScene(hole.lon, hole.lat);
-        if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`hole ${hole.id} is outside the coordinate system`);
         entry.hole = { hole, set };
-        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, [x, y], hole.depth));
+        const xy = this.placeHole(entry);
+        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, xy, hole.depth));
         break;
       }
     }
@@ -1067,7 +1069,8 @@ export class SceneEngine {
         : findHoleSchema(this.holeSchemas, tables.map((t) => csvHeader(t.text)));
       if (layout.schema && !schema) throw new Error(`no hole schema ${layout.schema}; is its plugin turned on?`);
       const crs = layout.crs ?? schema?.crs;
-      set = readHoleTables(tables, { unit: layout.unit, schema: schema ?? undefined, toLonLat: crs ? lonLatProjector(crs) : undefined });
+      set = readHoleTables(tables, { unit: layout.unit, schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
+      this.holeSetCrs.set(set, crs ?? null);
     } catch (err) {
       console.error(`hole set ${layout.id}:`, err);
       return;
@@ -1227,6 +1230,17 @@ export class SceneEngine {
         if (has('visible')) view.setVisible(s.visible);
         if (has('width')) view.setWidth(s.width);
         if (has('property') || has('colormap') || has('range')) view.setColoring(this.holeColoring(entry.hole, s));
+        if (has('crs')) {
+          try {
+            view.setXY(this.placeHole(entry));
+            entry.error = '';
+          } catch (err) {
+            entry.error = err instanceof Error ? err.message : String(err);
+          }
+          this.demCollars.delete(entry.hole!.set);
+          if (s.collar === 'dem') this.applyCollar(entry, view, s.collar);
+          this.publishLayers();
+        }
         if (has('collar')) this.applyCollar(entry, view, s.collar);
         if (has('kind')) view.setSelected(doc.selectedLayers.includes(id));
         return;
@@ -1270,6 +1284,37 @@ export class SceneEngine {
     ground.catch(() => this.demCollars.delete(set));
     this.demCollars.set(set, ground);
     return ground;
+  }
+
+  private projector(crs: string): (x: Float64Array, y: Float64Array) => void {
+    let p = this.projectors.get(crs);
+    if (!p) {
+      p = lonLatProjector(crs);
+      this.projectors.set(crs, p);
+    }
+    return p;
+  }
+
+  /**
+   * Where a hole's collar is in the scene. A hole read from projected x and y is placed in its own
+   * coordinate system when it has one, otherwise its set's; its lon and lat follow, so the logs and
+   * the DEM see the same place. Throws when the hole cannot be placed.
+   */
+  private placeHole(entry: LayerEntry): [number, number] {
+    const { hole, set } = entry.hole!;
+    const s = this.store.doc.layers[entry.info.id];
+    if (hole.xy) {
+      const crs = (s?.kind === 'hole' ? s.crs : null) ?? this.holeSetCrs.get(set) ?? null;
+      if (!crs) throw new Error(`hole ${hole.id} has x and y but no coordinate system: give it one`);
+      const xs = Float64Array.of(hole.xy[0]);
+      const ys = Float64Array.of(hole.xy[1]);
+      this.projector(crs)(xs, ys);
+      hole.lon = xs[0];
+      hole.lat = ys[0];
+    }
+    const [x, y] = this.transform!.lonLatToScene(hole.lon, hole.lat);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`hole ${hole.id} is outside the coordinate system`);
+    return [x, y];
   }
 
   /** The collar from the hole's tables, or the DEM's ground there; 0 ft when neither has it. */
@@ -1749,7 +1794,14 @@ export class SceneEngine {
     let status = this.holeStatuses.get(set);
     if (!status) {
       const summaries = Object.fromEntries(set.properties.map((p) => [p.name, propertySummary(set, p.name)]));
-      status = { set: entry.info.group?.id ?? entry.info.id, properties: set.properties, meta: set.meta, summaries };
+      status = {
+        set: entry.info.group?.id ?? entry.info.id,
+        properties: set.properties,
+        meta: set.meta,
+        summaries,
+        crs: this.holeSetCrs.get(set) ?? null,
+        projected: set.holes.some((h) => h.xy !== undefined),
+      };
       this.holeStatuses.set(set, status);
     }
     return status;

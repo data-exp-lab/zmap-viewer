@@ -51,6 +51,8 @@ def _with_point_coloring(view: Any) -> Any:
             layer = {**layer, "colorBy": None, "range": None}
         elif isinstance(layer, dict) and layer.get("kind") == "image" and "height" not in layer:
             layer = {**layer, "height": None}
+        elif isinstance(layer, dict) and layer.get("kind") == "hole" and "crs" not in layer:
+            layer = {**layer, "crs": None}
         layers[id] = layer
     # Documents from before layer groups have none.
     return {"groups": [], **view, "layers": layers}
