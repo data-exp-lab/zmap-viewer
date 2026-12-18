@@ -12,7 +12,8 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { cellValue, detectRoles, fromArrow, type ColumnTable } from '@data-exp-lab/tables';
 import type { ViewerContext } from '../plugins/types';
 import { pointsFromTable } from '../data/pointTable';
-import { catalog, type CatalogTable } from '../sql/catalog';
+import { catalog, columnSummary, sqlIdentifier, type CatalogTable } from '../sql/catalog';
+import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger } from 'reka-ui';
 import type { SqlDatabase } from '../sql/database';
 
 const props = defineProps<{ ctx: ViewerContext }>();
@@ -26,6 +27,8 @@ const message = ref('');
 const tables = shallowRef<CatalogTable[]>([]);
 const result = shallowRef<(ColumnTable & { skipped: string[] }) | null>(null);
 const elapsed = ref(0);
+/** A query run from a button rather than the editor, shown with its result. */
+const ranText = ref('');
 let database: SqlDatabase | null = null;
 let view: EditorView | null = null;
 let added = 0;
@@ -60,10 +63,23 @@ function starter(list: readonly CatalogTable[]): string {
   return `SELECT * FROM ${t.name} LIMIT 100;\n`;
 }
 
-async function run(): Promise<void> {
+/** Puts `text` at the cursor (replacing a selection) and gives the editor the focus. */
+function insert(text: string): void {
+  if (!view) return;
+  view.dispatch(view.state.replaceSelection(text));
+  view.focus();
+}
+
+/** Each column's type, count, nulls and range, without touching the query being written. */
+function describe(t: CatalogTable): void {
+  void run(`SUMMARIZE ${sqlIdentifier(t.name)}`);
+}
+
+async function run(given?: string): Promise<void> {
   if (!view || !database || state.value !== 'ready') return;
-  const text = view.state.doc.toString();
+  const text = given ?? view.state.doc.toString();
   if (!text.trim()) return;
+  ranText.value = given ?? '';
   state.value = 'running';
   message.value = '';
   const start = performance.now();
@@ -162,7 +178,7 @@ onBeforeUnmount(() => {
     <header>
       <span class="state">{{ state === 'loading' ? 'loading DuckDB…' : state === 'running' ? 'running…' : state === 'failed' ? 'unavailable' : '' }}</span>
       <span class="spacer"></span>
-      <button type="button" :disabled="state !== 'ready'" title="Run the query (Ctrl+Enter)" @click="run">Run</button>
+      <button type="button" :disabled="state !== 'ready'" title="Run the query (Ctrl+Enter)" @click="run()">Run</button>
       <button type="button" :disabled="!placeable" title="Add the result's rows to the scene as points (needs x, y and z columns, or lon, lat and z)" @click="addAsLayer">
         Add as layer
       </button>
@@ -170,8 +186,30 @@ onBeforeUnmount(() => {
     <div class="left">
       <div ref="host" class="editor"></div>
       <ul class="tables" aria-label="Tables">
-        <li v-for="t in tables" :key="t.name" :title="t.table.columns.map((c) => `${c.name} (${c.type})`).join('\n')">
-          <code>{{ t.name }}</code> <span class="muted">{{ t.label }}, {{ t.table.rows.toLocaleString() }} rows</span>
+        <li v-for="t in tables" :key="t.name">
+          <CollapsibleRoot>
+            <div class="table-row">
+              <CollapsibleTrigger class="twisty" :aria-label="`Columns of ${t.name}`">▸</CollapsibleTrigger>
+              <button type="button" class="name" title="Insert the table's name" @click="insert(sqlIdentifier(t.name))">
+                <code>{{ t.name }}</code>
+              </button>
+              <span class="muted">{{ t.label }}, {{ t.table.rows.toLocaleString() }} rows, {{ t.table.columns.length }} columns</span>
+              <span class="spacer"></span>
+              <button type="button" class="link" :disabled="state !== 'ready'" title="Each column's type, count, nulls, range and distinct values (SUMMARIZE)" @click="describe(t)">
+                Describe
+              </button>
+            </div>
+            <CollapsibleContent>
+              <ul class="columns" :aria-label="`Columns of ${t.name}`">
+                <li v-for="c in t.table.columns" :key="c.name">
+                  <button type="button" class="name" title="Insert the column's name" @click="insert(sqlIdentifier(c.name))">
+                    <code>{{ c.name }}</code>
+                  </button>
+                  <span class="badge" :class="c.type">{{ columnSummary(c) }}</span>
+                </li>
+              </ul>
+            </CollapsibleContent>
+          </CollapsibleRoot>
         </li>
         <li v-if="tables.length === 0" class="muted">No tables yet: shown point layers become tables.</li>
       </ul>
@@ -180,14 +218,16 @@ onBeforeUnmount(() => {
       <p v-if="message" class="message" :class="{ error: !message.startsWith('Added') }">{{ message }}</p>
       <template v-if="result">
         <p class="muted summary">
-          {{ result.rows.toLocaleString() }} rows<template v-if="result.rows > shownRows">, first {{ shownRows }} shown</template> · {{ Math.round(elapsed) }} ms
+          <template v-if="ranText"><code>{{ ranText }}</code> · </template>{{ result.rows.toLocaleString() }} rows<template v-if="result.rows > shownRows">, first {{ shownRows }} shown</template> · {{ Math.round(elapsed) }} ms
           <template v-if="result.skipped.length"> · not shown: {{ result.skipped.join(', ') }}</template>
         </p>
         <div class="grid">
           <table>
             <thead>
               <tr>
-                <th v-for="c in result.columns" :key="c.name" :class="c.type">{{ c.name }}</th>
+                <th v-for="c in result.columns" :key="c.name" :class="c.type" :title="columnSummary(c)">
+                  {{ c.name }} <span class="type">{{ c.type === 'number' ? '#' : 'abc' }}</span>
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -254,9 +294,77 @@ header {
   list-style: none;
   margin: 0;
   padding: 0;
-  max-height: 4.5rem;
+  max-height: 40%;
   overflow: auto;
   font-size: 0.78rem;
+}
+
+.table-row,
+.columns li {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 0;
+}
+
+.table-row .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.twisty {
+  font: inherit;
+  color: var(--zv-muted);
+  background: none;
+  border: none;
+  padding: 0 0.1rem;
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.twisty[data-state='open'] {
+  transform: rotate(90deg);
+}
+
+.name,
+.link {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+}
+
+.name:hover code {
+  text-decoration: underline;
+}
+
+.link {
+  color: var(--zv-link);
+}
+
+.link:disabled {
+  color: var(--zv-muted);
+  cursor: default;
+}
+
+.columns {
+  list-style: none;
+  margin: 0.1rem 0 0.3rem 1.3rem;
+  padding: 0;
+}
+
+.badge {
+  color: var(--zv-muted);
+  font-size: 0.72rem;
+}
+
+th .type {
+  color: var(--zv-muted);
+  font-weight: normal;
+  font-size: 0.7rem;
 }
 
 .message,
