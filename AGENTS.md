@@ -52,6 +52,7 @@ Before you finish, run the tests you touched and `npm run typecheck`.
 
 - TypeScript strict mode; no `any` unless a library forces it. Keep modules small and pure where possible, with DOM and vtk.js access at the edges so the logic is unit-testable in Node.
 - Tests sit next to the code as `*.test.ts`. Unit tests never touch the network: inject `fetch` (as `loadDataset` does) and use fixtures written in the test or committed under `__fixtures__/`.
+- UI: build dialogs, menus, popovers, listboxes and tabs from Reka UI's headless components, styled with the theme variables; no styled component kits. See `docs/ui-toolkit.md`.
 - Comment only logic that is not obvious from the code. No comments that narrate the change.
 - Dependencies: add them with `npm install <pkg>` (or `--save-dev`), commit `package.json` and `package-lock.json` together, and give the reason in your handoff.
 - Python is used for the `python/` package and for small one-off fixture scripts, run with `uv run --with <pkg> ...` (or `uv run --project python ...` when they use the package). Commit the script next to its output. Python tests follow the same data rules: fixtures written in the test or committed, never a real dataset.
