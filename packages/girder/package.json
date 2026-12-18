@@ -1,0 +1,18 @@
+{
+  "name": "@data-exp-lab/girder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Girder 5 as a catalog, data store and workspace: a typed REST client over an injected fetch, location metadata read through a mapping, a catalog over items (a server geo search mode when present, text search or folder listing otherwise), and a Girder folder as a dataset. `/testing`: an in-memory Girder for tests.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./testing": "./src/testing/index.ts"
+  },
+  "dependencies": {
+    "@data-exp-lab/catalog": "0.1.0",
+    "@data-exp-lab/core": "0.1.0",
+    "@types/geojson": "^7946.0.16"
+  }
+}
