@@ -3,7 +3,8 @@
 Everything in the workbench besides the scene is contributed by plugins:
 - the panels in the side bar and the bottom dock;
 - the toolbar's commands;
-- the sections of Settings.
+- the sections of Settings;
+- data types: how a kind of data named in a dataset's `layout.json` is read into a layer and offered for analysis (see [`data-plugins.md`](data-plugins.md)). The built-in `point-tables` plugin reads CSV and TSV tables of points.
 
 The viewer's own panels and commands are plugins too (`src/plugins/builtin.ts`). So a new tool is added the same way whether or not it ships with the viewer, and the shell (`ZmapScene.vue`) has no tool-specific code.
 
@@ -44,7 +45,7 @@ The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.v
 
 ### Rules
 
-- **Unique ids.** Plugin ids must be unique. Panel, command and settings ids must be unique across all plugins. The registry throws on a clash.
+- **Unique ids.** Plugin ids must be unique. Panel, command, settings and data type ids must be unique across all plugins. The registry throws on a clash.
 - **Lazy loading.** Load large components with `defineAsyncComponent`, so the code is fetched when the panel first opens.
 - **Turning plugins off.** Settings → Plugins can turn a plugin off. A plugin that is off contributes nothing. Plugins marked `builtin` cannot be turned off.
 - **Visibility conditions.** `when` decides whether a contribution is offered at all; the Logs panel, for example, is offered only when the dataset has holes. `enabled` greys a command out instead.

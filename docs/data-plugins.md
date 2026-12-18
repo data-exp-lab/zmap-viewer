@@ -1,0 +1,80 @@
+# Data types as plugins
+
+The viewer started with a fixed set of things to show: ZMAP surfaces, GeoTIFF images, drilled holes and lidar. New data keeps arriving that fits none of them exactly: tables of samples with many measured columns, octree-sorted point clouds, gridded models. This note describes how such data is added as a **data type** that a plugin contributes. A data type is responsible for reading its data, drawing it with a layer kind the engine already knows, and offering its rows for analysis. It also describes the columnar path that later work (DuckDB, linked charts, a deck.gl plan view) builds on.
+
+Phase 1 is in place: Arrow-ready tables, the data type interface, and a built-in data type for point tables. The later phases are listed at the end.
+
+## The pieces
+
+```
+layout.json  data: [{ id, label, type: "point-table", files, options }]
+                                   │
+                   ViewerPlugin.dataTypes  ──►  DataType.open(files, options, { read, transform })
+                                                         │
+                                       OpenedData { data: LayerData,  table: ColumnTable,  rowOf,  mask(selection) }
+                                                         │                     │
+                                     engine draws it as its kind     analysis: records, masks,
+                                     (points: PointCloudLayer,       toArrow(table) ──► DuckDB-WASM,
+                                     coloured by any channel)        Mosaic, deck.gl, Python
+```
+
+- **`@data-exp-lab/tables`** (package) holds a table as typed columns: numbers in a `Float64Array` (`NaN` where empty) or categories as `Int32Array` codes into a list of names (`-1` where empty). It reads delimited text (CSV, TSV, semicolon, pipe; the delimiter is found from the header), finds what columns mean from their names (`x`/`easting`, `y`/`northing`, `z`/`elevation`, `depth`, `lon`, `lat`, `id`; case, punctuation and a trailing unit are ignored), and turns a table into an **Apache Arrow** table with `toArrow`. The number arrays and category codes are used as they are, without copying, and empty values become Arrow nulls. `apache-arrow` is loaded the first time `toArrow` is called, so the viewer does not pay for it until something asks for Arrow.
+- **`DataType`** (`src/data/dataTypes.ts`): `id`, `title`, the layer `kind` its data is drawn as, default settings for its layers, and `open(files, options, ctx)`. `ctx.read(path)` reads a file of the dataset, by its path inside the dataset directory. `ctx.transform` is the scene's coordinate system. `open` returns `OpenedData`:
+  - `data`: what the layer draws;
+  - `table`: every row it read;
+  - `rowOf`: the table row behind each drawn item;
+  - `mask(selection)`: which drawn items a selection covers;
+  - `warnings`: what it left out, and why.
+- **Plugins** contribute data types with `ViewerPlugin.dataTypes`. Data type ids must be unique across plugins, and the registry refuses a clash. The engine is given the data types of the enabled plugins. A layout entry whose type no enabled plugin provides shows as a layer with an error ("no data type …: is its plugin enabled?").
+- **The layout** lists data under `data` (`schemas/layout.schema.json`). Each entry has an id (unique among all layers), a label, a type, files inside the dataset directory, and options. The layout check makes sure the files stay inside the dataset directory, and the data type checks its own options, because both come from a file the viewer did not write.
+- **The engine** registers each entry as a layer that loads the first time it is shown, as dataset images do. Once loaded, it keeps the `OpenedData`, so `dataTable(id)`, `dataRecord(id, index)` (for a point from `pick`) and `dataMask(id, selection)` serve analysis. The layer's status reports its channels (`LayerStatus.points`), with a summary of each and the scale the points are coloured by.
+- **The document** gains two settings for point layers. `colorBy` names a channel, or is null for elevation. `range` is the span of a numeric channel's colormap, or null for the channel's 2nd–98th percentile. Categories get the category palette, and the properties panel lists them. Documents saved before these settings existed are upgraded on load (in the browser, and in the Jupyter widget's `view=`), and colour by elevation as before.
+
+### The built-in point table
+
+`point-table` (plugin `point-tables`, `src/data/pointTable.ts`) reads one delimited file with one point per row:
+- **Position:** scene x/y in the scene CRS's unit, or longitude and latitude, which go through the scene's coordinate system. Elevation is in feet unless `unit` is `"m"`. The columns are found from their names, or named with the `x`, `y`, `z`, `lon` and `lat` options.
+- **Channels:** every other column except the id is a channel the points can be coloured by.
+- **Rows without a full position** are left out, with a warning. `rowOf` keeps the link back to the table.
+
+```json
+"data": [
+  { "id": "assays", "label": "Assays", "type": "point-table", "files": ["points/assays.csv"], "options": { "unit": "m" } }
+]
+```
+
+The synthetic dataset has one: `points/samples.csv`, about 2,500 samples between the first and last surfaces. Its channels are two assays that rise toward an invented anomaly, a density, and the lithology of the formation each sample lies in.
+
+## Why Arrow, and where DuckDB and deck.gl come in
+
+deck.gl does not read DuckDB, and DuckDB does not draw. They meet through **Apache Arrow**:
+- DuckDB-WASM returns query results as Arrow tables and can take Arrow tables in (`insertArrowTable`).
+- deck.gl draws Arrow tables through `@geoarrow/deck.gl-layers`, without converting rows to objects.
+- Python reads the same buffers with pyarrow and polars.
+
+So every data type gives its rows as a `ColumnTable` whose columns are already in Arrow's memory layout. Any data type then feeds all three without a conversion of its own.
+
+The path stays open in both directions:
+- **Out:** `toArrow(engine.dataTable(id))` gives an Arrow table today, ready for any of the three.
+- **In:** a query result (Arrow) becomes a `ColumnTable` by reading its columns back. A data type could be backed by a query rather than a file.
+
+## Next phases
+
+Each is a separate change, in this order:
+
+1. **DuckDB-WASM, loaded on demand.**
+   - **SQL panel:** the tables of loaded `data` layers are registered as views, and a SQL panel (a plugin) shows the results.
+   - **Results as layers:** a result with positions can be added as a point layer.
+   - **Bundling:** the DuckDB bundle loads only when the panel first opens.
+   - **Extensions:** autoloading is turned off. Any extension the viewer needs (spatial, parquet) is served from the viewer's own origin. A request to DuckDB's extension repository would tell a third party which extensions were used, from where, and when; for a restricted dataset that is the same concern as basemap tiles.
+2. **Linked charts with Mosaic (vgplot)** over the same DuckDB: histograms and scatter plots of channels, with brushing that sets a selection mask on the layer. The chart specs (JSON) live in the viewer document next to the layers, so a saved view or a link restores them. Mosaic is chosen over Vega-Lite here because its queries run in DuckDB and scale to millions of rows.
+3. **COPC** (Cloud-Optimized Point Cloud) through `copc.js`, as a second octree source in `@data-exp-lab/remote` next to EPT. It uses the same planning, budget and LAZ decoder, and its extra dimensions (intensity, classification, return number) arrive as channels.
+4. **A deck.gl plan view:** a 2D map of the same layers, with GeoArrow layers for points and the existing GeoJSON for lines. Basemaps are off by default for the same reason as DuckDB's extensions: tile requests reveal the area being viewed. Turning one on is an explicit setting that names the provider.
+5. **Built-in kinds as data types:** surfaces (ZMAP), images (GeoTIFF) and hole sets move behind the same interface. The layout keeps its `surfaces`, `images` and `holes` keys, read through their data types.
+
+## Open questions
+
+- **Large tables.** A table is held in memory as columns, with limits of 5 million rows and 1,000 columns per file. Above a few million rows, data should come from an octree (COPC or EPT) or a DuckDB query with a spatial filter, not a whole file.
+- **Category colours across layers.** Holes and samples colour a category by its place among that layer's own categories, so "Shale" can differ between them. A shared colour per category name (kept in the document) would make them agree.
+- **Picking a sample.** `dataRecord` returns a picked point's row, but there is no panel that shows it yet.
+- **Plugins that can be turned off.** `point-tables` is built in. A data type from a plugin that can be turned off leaves its layers in error while it is off; the document keeps their settings.
