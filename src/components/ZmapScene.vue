@@ -396,6 +396,8 @@ function bindKeys(): void {
     const t = parseTrigger(trigger);
     if (t?.kind !== 'key') continue;
     handlers[t.keys] = (e) => {
+      // An open dialog (the palette, the settings) takes the keys for itself.
+      if (paletteOpen.value || settingsSection.value !== null) return;
       if (e.defaultPrevented || (isEditable(e.target) && !hasCommandModifier(t.keys))) return;
       if (runCommand(id)) e.preventDefault();
     };
