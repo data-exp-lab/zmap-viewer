@@ -9,10 +9,19 @@ const props = defineProps<{ ctx: ViewerContext; registry: PluginRegistry }>();
 
 const GROUPS: CommandGroup[] = ['file', 'view', 'tools'];
 const groups = computed(() =>
-  GROUPS.map((g) => props.registry.commands(props.ctx, g)).filter((commands) => commands.length > 0),
+  GROUPS.map((g) => props.registry.commands(props.ctx, g).filter((c) => c.toolbar !== false)).filter((commands) => commands.length > 0),
 );
 const enabled = (c: CommandContribution): boolean => c.enabled?.(props.ctx) ?? true;
-const tooltip = (c: CommandContribution): string => (c.description ? `${c.title}: ${c.description}` : c.title);
+/** The command's description and its first key binding. */
+function tooltip(c: CommandContribution): string {
+  const text = c.description ? `${c.title}: ${c.description}` : c.title;
+  const key = props.ctx.commands.triggers(c.id).find((t) => t.startsWith('key:'));
+  return key ? `${text} (${props.ctx.commands.label(key)})` : text;
+}
+const paletteKey = computed(() => {
+  const key = props.ctx.commands.triggers('command-palette').find((t) => t.startsWith('key:'));
+  return key ? props.ctx.commands.label(key) : '';
+});
 
 function run(c: CommandContribution): void {
   if (enabled(c)) void c.run(props.ctx);
@@ -42,6 +51,16 @@ function run(c: CommandContribution): void {
     </div>
     <span class="spacer"></span>
     <p v-if="ctx.viewMessage.value" class="message" role="status">{{ ctx.viewMessage.value }}</p>
+    <button
+      type="button"
+      class="command"
+      :title="paletteKey ? `Find and run any command (${paletteKey})` : 'Find and run any command'"
+      data-command="command-palette"
+      @click="ctx.commands.openPalette()"
+    >
+      <Icon name="command" :size="16" />
+      <span class="label">Commands</span>
+    </button>
     <button type="button" class="command" title="Settings" data-command="settings" @click="ctx.workspace.openSettings()">
       <Icon name="settings" :size="16" />
       <span class="label">Settings</span>

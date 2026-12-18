@@ -81,7 +81,14 @@ Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to repl
 
 ## The workbench
 
-The toolbar across the top holds the commands. Under File are Open folder, Open view, Save view and Copy link. Under View are Reset camera, Zoom to selection, Look down and Face north. Tools hold plugins' commands, such as Logs. Settings is at the right. In a narrow window, or a notebook cell, only the icons show.
+The toolbar across the top holds the commands. Under File are Open folder, Open view, Save view and Copy link. Under View are Reset camera, Zoom to selection, Look down and Face north. Tools hold plugins' commands, such as Logs. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
+
+**Commands** opens the command palette (Ctrl+Shift+P or Ctrl+K, ⌘ on a Mac, or F1). Type part of a command's name and press Enter to run it; the palette shows each command's keys and SpaceMouse buttons. Defaults include:
+- **Files:** Ctrl+S saves the view, Ctrl+O opens one, Ctrl+, opens Settings.
+- **Camera:** Home resets the camera, F zooms to the selection, T looks down, N faces north. The SpaceMouse's left button faces north and its right button resets the camera.
+- **Panels:** Alt+1 to Alt+5 show or hide them.
+
+Settings → Shortcuts and buttons changes any of these by pressing the new key or button.
 
 The bar down the left side opens panels:
 
@@ -90,12 +97,13 @@ The bar down the left side opens panels:
   - Click a row to select it. Ctrl/Cmd-click adds or removes one; Shift-click selects a range.
   - Below the list are the selected layers' properties. For one layer, that is all its settings (for a remote layer, also its fetch controls). For several, it is the settings they share, marked "mixed" where they differ.
 - **Scene** holds the vertical exaggeration and the coloring.
-- Below a rule are the panels of the bottom dock: **Logs** for drilled holes, and **Python**. The dock has a tab for each, and its top edge can be dragged to resize it. A side panel and a dock panel can be open together, and the side panel's edge can be dragged too.
+- Below a rule are the panels of the bottom dock: **Logs** for drilled holes, **Python** and **SQL**. The dock has a tab for each, and its top edge can be dragged to resize it. A side panel and a dock panel can be open together, and the side panel's edge can be dragged too.
 
 **Settings** has these sections:
 - **Scene information**: the dataset, its coordinate system and unit, its extent and centre, and its elevation range.
 - **Appearance**: the theme, and whether to show the navigation controls and the minimap.
 - **Navigation**: map or free rotation, and how fast flying and zooming are.
+- **Shortcuts and buttons**: what each key and SpaceMouse button runs.
 - **New datasets**: the vertical exaggeration and coloring a dataset starts with when it is opened without a saved view.
 - **Plugins**: turns optional plugins (Logs, Python) on or off.
 

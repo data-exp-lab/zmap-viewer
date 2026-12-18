@@ -12,5 +12,5 @@ export const sqlPlugin: ViewerPlugin = {
   id: 'sql',
   title: 'SQL',
   description: 'Query the point layers and data tables with SQL (DuckDB, in the browser); add results with positions as point layers.',
-  panels: [{ id: 'sql', title: 'SQL', icon: 'database', location: 'bottom', component: SqlPanel, order: 20 }],
+  panels: [{ id: 'sql', title: 'SQL', icon: 'database', location: 'bottom', component: SqlPanel, order: 20, keys: ['Alt+Digit5'] }],
 };

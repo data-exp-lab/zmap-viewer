@@ -43,9 +43,29 @@ export const measurePlugin: ViewerPlugin = {
 
 The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.vue` passes the Python and SQL plugins this way. Hosts that should not bundle a plugin, such as the notebook widget, simply leave it out.
 
+### Commands, keys and buttons
+
+Every command is in the **command palette** (Ctrl+Shift+P or Ctrl+K, ⌘ on a Mac, or F1, or "Commands" in the toolbar). The palette finds commands by fuzzy matching on title, plugin and description, and shows their bindings. Each panel also gets a command that shows or hides it (`panel:<id>`).
+
+A command declares its default bindings:
+- `keys`: tinykeys notation with physical key codes, such as `$mod+Shift+KeyP` (`$mod` is Cmd on a Mac and Ctrl elsewhere).
+- `buttons`: SpaceMouse button numbers, 0 being the left button.
+
+Panels take `keys` for their show-or-hide command. `toolbar: false` keeps a command out of the toolbar, though it stays in the palette.
+
+Keys and device buttons go through one binding table (`src/commands/bindings.ts`): defaults, with the person's changes on top. The changes are kept in preferences, and people edit them in Settings → Shortcuts and buttons by pressing the key or button.
+
+Rules for keys:
+- **Plain keys** (no Ctrl, Cmd or Alt) do nothing while typing in a field. Keys with Ctrl, Cmd or Alt work there too, unless the field handled them first.
+- **In a notebook,** only keys pressed inside the viewer count, so the notebook's own shortcuts keep working.
+- **Navigation keys** (WASD, Q/E, arrows, +/−) move the camera while the scene has the focus. Settings warns when a plain binding uses one.
+
+Components run commands with `ctx.commands.run(id)`.
+
 ### Rules
 
-- **Unique ids.** Plugin ids must be unique. Panel, command, settings and data type ids must be unique across all plugins. The registry throws on a clash.
+- **Unique ids.** Plugin ids must be unique. Panel, command, settings and data type ids must be unique across all plugins. The registry throws on a clash. Command ids starting with `panel:` are taken by the panels' commands.
+- **Default keys.** Leave keys the browser keeps for itself alone (Ctrl+T, Ctrl+W, Ctrl+N, Ctrl+Tab, Ctrl+1–9), as well as the navigation keys. Prefer a key with a modifier for anything that changes the document.
 - **Lazy loading.** Load large components with `defineAsyncComponent`, so the code is fetched when the panel first opens.
 - **Turning plugins off.** Settings → Plugins can turn a plugin off. A plugin that is off contributes nothing. Plugins marked `builtin` cannot be turned off.
 - **Visibility conditions.** `when` decides whether a contribution is offered at all; the Logs panel, for example, is offered only when the dataset has holes. `enabled` greys a command out instead.
@@ -56,6 +76,7 @@ Every panel, command and settings component gets a `ViewerContext` (`src/plugins
 
 - **State:** `doc` (the viewer document), `status` (what the engine derives) and `engine()` (the scene, for picks, holes and extents).
 - **Changes:** `store` and `actions`. Changes to the document go through the store, like any other panel's.
+- **Commands:** `commands`, to run one by id, read its bindings, or open the palette.
 - **Settings:** `preferences` and `setPreference`, for the person's settings; `theme` and `themeChoice`.
 - **Panels:** `workspace`, to open and close panels and the settings.
 - **Host:** `host`, with the dataset name, whether the viewer is embedded or in the desktop app, and skipped files.

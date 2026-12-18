@@ -20,7 +20,11 @@ import { ShareHost, type PeerView, type ViewSource } from '../sync/session';
 import { joinHash, newRoomKey } from '../sync/transport';
 import { BUILTIN_PLUGINS } from '../plugins/builtin';
 import { PluginRegistry } from '../plugins/registry';
-import type { PanelActions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
+import { tinykeys } from 'tinykeys';
+import { defaultBindings, hasCommandModifier, isMac, parseTrigger, resolveBindings, setBinding, triggerLabel, triggersFor, type Trigger } from '../commands/bindings';
+import { onDeviceButton } from '../commands/deviceButtons';
+import CommandPalette from './CommandPalette.vue';
+import type { CommandService, PanelActions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
 import {
   DOCK_HEIGHT_RANGE,
   loadPreferences,
@@ -347,6 +351,68 @@ const workspace: ViewerContext['workspace'] = {
   },
 };
 
+// Commands: run by id, from the palette, keys and device buttons, through one binding table.
+
+const mac = isMac();
+const paletteOpen = ref(false);
+const defaults = computed(() => defaultBindings(registry.value.allCommands().map((e) => e.command)));
+const bindings = computed(() => resolveBindings(defaults.value, preferences.value.bindings));
+function runCommand(id: string): boolean {
+  const entry = registry.value.allCommands(ctx).find((e) => e.command.id === id);
+  if (!entry || !(entry.command.enabled?.(ctx) ?? true)) return false;
+  void Promise.resolve(entry.command.run(ctx)).catch((err: unknown) => console.error(err));
+  return true;
+}
+const commands: CommandService = {
+  run: runCommand,
+  triggers: (id) => triggersFor(bindings.value, id),
+  label: (trigger) => triggerLabel(trigger, mac),
+  openPalette: () => (paletteOpen.value = true),
+  list: () =>
+    registry.value.allCommands().map(({ command, plugin }) => ({ id: command.id, title: command.title, category: plugin.title, description: command.description ?? '' })),
+  commandFor: (trigger) => bindings.value.get(trigger as Trigger),
+  bind(trigger, command) {
+    if (parseTrigger(trigger)) setPreference('bindings', setBinding(preferences.value.bindings, defaults.value, trigger as Trigger, command));
+  },
+  resetBindings: () => setPreference('bindings', {}),
+};
+
+const isEditable = (t: EventTarget | null): boolean =>
+  t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+const root = ref<HTMLElement | null>(null);
+let unbindKeys: (() => void) | null = null;
+/**
+ * Keys go through the bindings. Plain keys do nothing while typing in a field; keys with Ctrl,
+ * Cmd or Alt work there too, unless the field used them (the SQL editor's Ctrl+Enter). Embedded in
+ * a notebook, only keys pressed inside the viewer count, so the notebook keeps its own.
+ */
+function bindKeys(): void {
+  unbindKeys?.();
+  unbindKeys = null;
+  const target = props.embedded ? root.value : window;
+  if (!target) return;
+  const handlers: Record<string, (e: KeyboardEvent) => void> = {};
+  for (const [trigger, id] of bindings.value) {
+    const t = parseTrigger(trigger);
+    if (t?.kind !== 'key') continue;
+    handlers[t.keys] = (e) => {
+      if (e.defaultPrevented || (isEditable(e.target) && !hasCommandModifier(t.keys))) return;
+      if (runCommand(id)) e.preventDefault();
+    };
+  }
+  unbindKeys = tinykeys(target, handlers, { ignore: () => false });
+}
+watch(bindings, bindKeys);
+onMounted(bindKeys);
+const offDeviceButtons = onDeviceButton((press) => {
+  const id = bindings.value.get(`${press.device}:${press.button}`);
+  if (id) runCommand(id);
+});
+onBeforeUnmount(() => {
+  unbindKeys?.();
+  offDeviceButtons();
+});
+
 const ctx: ViewerContext = {
   store,
   doc,
@@ -359,6 +425,7 @@ const ctx: ViewerContext = {
   preferences,
   setPreference,
   workspace,
+  commands,
   host: {
     embedded: props.embedded,
     desktop: desktop !== undefined,
@@ -447,7 +514,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="zmap-scene" :class="{ chrome: panel }" :data-theme="theme">
+  <div ref="root" class="zmap-scene" :class="{ chrome: panel }" :data-theme="theme">
     <AppToolbar v-if="panel" :ctx="ctx" :registry="registry" />
     <div class="body">
       <nav v-if="panel" class="activity" aria-label="Panels">
@@ -565,6 +632,7 @@ onBeforeUnmount(() => {
         </section>
       </div>
     </div>
+    <CommandPalette v-if="paletteOpen" :ctx="ctx" :registry="registry" @close="paletteOpen = false" />
     <SettingsDialog
       v-if="settingsSection !== null"
       :ctx="ctx"

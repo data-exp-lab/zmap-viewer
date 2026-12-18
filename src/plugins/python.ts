@@ -12,5 +12,5 @@ export const pythonPlugin: ViewerPlugin = {
   id: 'python',
   title: 'Python',
   description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
-  panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10 }],
+  panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10, keys: ['Alt+Digit4'] }],
 };

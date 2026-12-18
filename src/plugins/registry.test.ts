@@ -75,4 +75,16 @@ describe('PluginRegistry', () => {
     expect(new PluginRegistry([core, tables], ['tables']).dataType('point-table')).toBeUndefined();
     expect(() => new PluginRegistry([tables, { id: 'other', title: 'Other', dataTypes: [type] }])).toThrow('data type point-table');
   });
+
+  it('lists every command with its plugin, and a show-or-hide command per panel', () => {
+    const r = new PluginRegistry([core, extra]);
+    const all = r.allCommands();
+    expect(all.map((e) => `${e.plugin.id}/${e.command.id}`)).toEqual(['core/reset', 'core/save', 'extra/measure', 'core/panel:scene', 'core/panel:layers', 'extra/panel:console']);
+    expect(r.allCommands(ctx).map((e) => e.command.id)).not.toContain('save');
+    const toggle = all.find((e) => e.command.id === 'panel:console')!.command;
+    expect([toggle.title, toggle.toolbar]).toEqual(['Console panel', false]);
+    const toggled: string[] = [];
+    void toggle.run({ workspace: { toggle: (id: string) => toggled.push(id) } } as unknown as ViewerContext);
+    expect(toggled).toEqual(['console']);
+  });
 });
