@@ -36,6 +36,7 @@ const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/F
 
 const source = ref<DataSource | undefined>(undefined);
 const sceneKey = ref(0);
+const scene = ref<{ openFiles(files: readonly File[]): Promise<void> } | null>(null);
 const datasetName = ref('the default dataset');
 const message = ref('');
 const dragging = ref(false);
@@ -96,6 +97,13 @@ function onDrop(e: DragEvent): void {
   if (!e.dataTransfer) return;
   // Entries must be taken before any await: the DataTransfer is cleared after the handler returns.
   const items = Array.from(e.dataTransfer.items);
+  // Files rather than a folder are added to the scene (#101).
+  const entries = items.filter((i) => i.kind === 'file').map((i) => i.webkitGetAsEntry());
+  if (scene.value && entries.length > 0 && entries.every((x) => x?.isFile)) {
+    const files = items.map((i) => i.getAsFile()).filter((f): f is File => f !== null);
+    void scene.value.openFiles(files);
+    return;
+  }
   if (desktop) {
     // The app opens the folder itself, so it is remembered and served like one opened from the menu.
     const file = items.length === 1 ? items[0].getAsFile() : null;
@@ -135,6 +143,7 @@ function onPick(e: Event): void {
   >
     <ZmapScene
       v-if="!viewPending"
+      ref="scene"
       :key="sceneKey"
       :source="source"
       :initial-view="initialView"
@@ -146,7 +155,7 @@ function onPick(e: Event): void {
       @browse="browse"
     />
     <input ref="picker" type="file" webkitdirectory hidden @change="onPick" />
-    <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it</div>
+    <div v-if="dragging" class="drop-overlay">Drop a dataset folder to load it, or files to add them</div>
     <div v-if="message" class="load-message" role="alert">
       {{ message }}
       <button type="button" @click="message = ''">Dismiss</button>

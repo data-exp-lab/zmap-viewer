@@ -720,6 +720,16 @@ export class SceneEngine {
     return this.setOutput(id, label, as, table, 'put', false);
   }
 
+  /** Puts in a hole set read from CSV files (a collar and interval tables, say), as a dataset's is read. */
+  putHoleFiles(id: string, label: string, files: readonly { name: string; text: string }[], schema: string | null, crs: string | null = null): { summary: string; warnings: string[] } {
+    if (!this.ready || this.disposed) throw new Error('the scene is not ready');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('an id is 1 to 64 letters, digits, _ and -');
+    for (const e of this.entries.values()) {
+      if ((e.info.id === id || e.info.group?.id === id) && e.info.origin !== 'put') throw new Error(`${id} is already a ${e.info.origin} layer`);
+    }
+    return this.setOutput(id, label, { kind: 'holes', schema, crs }, null, 'put', false, files);
+  }
+
   /** Takes out what {@link putFromTable} or {@link putLayer} put in with this id, or a table put in. Throws if there is none. */
   removePut(id: string): void {
     if (this.standalone.get(id)?.origin === 'put') return this.removeTable(id);
@@ -736,6 +746,7 @@ export class SceneEngine {
     result: ColumnTable | null,
     origin: 'derived' | 'put',
     forget: boolean,
+    holeFiles?: readonly { name: string; text: string }[],
   ): { summary: string; warnings: string[] } {
     const owned = (e: LayerEntry): boolean => e.info.origin === origin && (e.info.id === id || e.info.group?.id === id);
     const old = [...this.entries.values()].filter(owned);
@@ -756,12 +767,12 @@ export class SceneEngine {
       const points = pointsFromTable(source, options, this.transform);
       warnings = points.warnings;
       made.push({ info: { id, label, kind: 'points', origin }, data: { kind: 'points', points: points.points } });
-    } else if (result && as.kind === 'holes') {
-      const text = tableToCsv(result);
-      const schema = as.schema ? this.holeSchemas.find((s) => s.id === as.schema) : findHoleSchema(this.holeSchemas, [csvHeader(text)]);
+    } else if ((result || holeFiles) && as.kind === 'holes') {
+      const files = holeFiles ?? [{ name: label, text: tableToCsv(result!) }];
+      const schema = as.schema ? this.holeSchemas.find((s) => s.id === as.schema) : findHoleSchema(this.holeSchemas, files.map((f) => csvHeader(f.text)));
       if (as.schema && !schema) throw new Error(`no hole schema ${as.schema}; is its plugin turned on?`);
       const crs = as.crs ?? schema?.crs ?? null;
-      const set = readHoleTables([{ name: label, text }], { schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
+      const set = readHoleTables(files, { schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
       this.holeSetCrs.set(set, crs);
       warnings = set.warnings;
       const group = { id, label };
@@ -828,7 +839,9 @@ export class SceneEngine {
     this.publishLayers();
     this.render();
     const n = (k: number, one: string): string => `${k.toLocaleString()} ${one}${k === 1 ? '' : 's'}`;
-    const summary = !result
+    const summary = holeFiles
+      ? `${n(made.length, 'hole')} from ${n(holeFiles.length, 'file')}.`
+      : !result
       ? ''
       : as.kind === 'table'
         ? `A table of ${n(result.rows, 'row')}.`

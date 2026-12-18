@@ -50,7 +50,7 @@ function run(c: CommandContribution): void {
       </button>
     </div>
     <span class="spacer"></span>
-    <p v-if="ctx.viewMessage.value" class="message" role="status">{{ ctx.viewMessage.value }}</p>
+    <p v-if="ctx.viewMessage.value" class="message" role="status" :title="ctx.viewMessage.value">{{ ctx.viewMessage.value }}</p>
     <button
       type="button"
       class="command"
@@ -84,12 +84,16 @@ function run(c: CommandContribution): void {
   display: flex;
   align-items: baseline;
   gap: 0.5rem;
-  min-width: 0;
+  /* "zmap viewer" stays whole; the dataset name gives way. */
+  flex: 0 1 auto;
+  min-width: 6.5rem;
   max-width: 18rem;
   margin-right: 0.5rem;
   white-space: nowrap;
+  overflow: hidden;
 }
 .title strong {
+  flex: none;
   font-size: 0.85rem;
   letter-spacing: 0.01em;
 }
@@ -99,6 +103,7 @@ function run(c: CommandContribution): void {
   text-overflow: ellipsis;
 }
 .group {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 1px;
@@ -130,6 +135,8 @@ function run(c: CommandContribution): void {
   flex: 1;
 }
 .message {
+  flex: 0 1 24rem;
+  min-width: 0;
   margin: 0;
   max-width: 24rem;
   overflow: hidden;
@@ -138,7 +145,7 @@ function run(c: CommandContribution): void {
   color: var(--zv-warn);
 }
 /* Narrow windows and notebook cells: icons only. */
-@container workbench (max-width: 1100px) {
+@container workbench (max-width: 1200px) {
   .label {
     display: none;
   }

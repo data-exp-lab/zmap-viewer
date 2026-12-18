@@ -81,6 +81,16 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
 
+### Opening files
+
+**Open files** (Ctrl+Alt+O), or dropping files rather than a folder on the viewer, adds them to the current scene instead of replacing it:
+- **Hole tables:** CSV tables a hole schema recognises (GEOSTORM's collar and lithology tables, say) become one hole set per schema.
+- **Other tables:** delimited text (CSV, TSV, TXT) becomes a table, for SQL, Python and modifiers (such as CSV → boreholes).
+- **Grids:** ZMAP grids become surfaces.
+- **Anything else** (a `.prj`, a view) is reported and left alone.
+
+Like layers put in from Python, they last for the session.
+
 ## The workbench
 
 The toolbar across the top holds the commands. Under File are Open folder, Open view, Save view and Copy link. Under View are Reset camera, Zoom to selection, Look down and Face north. Tools hold plugins' commands, such as Drill holes. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
@@ -176,7 +186,7 @@ A modifier is a DuckDB query over named input tables, made into an item: a **tab
   - It runs in a namespace of its own each time; what it prints is shown in its status.
   - Python loads from its CDN the first time one runs. Running a Python script that a modifier uses in the Python panel sets that modifier's inputs as variables first.
 - **Reuse:** "Make it a script" moves a modifier's query into a script. Another modifier can use that script with other tables ("Duplicate" starts one). Opening the script in the SQL panel runs it with the inputs of the first modifier that uses it.
-- **Tables from files:** CSV, TSV and text files opened or dropped on the Modifiers panel come in as tables of their own, named from the file, for modifiers, SQL and Python. They last for the session: a saved view keeps the modifiers, and they run again once their tables are open.
+- **Tables from files:** CSV, TSV and text files opened with Open files (or dropped on the viewer or the Modifiers panel) come in as tables of their own, named from the file, for modifiers, SQL and Python. They last for the session: a saved view keeps the modifiers, and they run again once their tables are open.
 - **Templates:**
   - **CSV → boreholes** joins a collar table and an interval table by hole id. It finds the id columns as the hole reader does, with a hole schema's names first (GEOSTORM's `API` and `api`), and makes holes.
   - **Filter rows** and **Query** are starting points for others.

@@ -49,6 +49,17 @@ export const corePlugin: ViewerPlugin = {
       run: (ctx) => ctx.actions.browse(),
     },
     {
+      id: 'open-files',
+      title: 'Open files',
+      icon: 'files',
+      group: 'file',
+      description: 'Open files one by one: CSV tables (hole tables become a hole set), ZMAP grids',
+      order: 5,
+      enabled: ready,
+      keys: ['$mod+Alt+KeyO'],
+      run: (ctx) => ctx.actions.pickFiles(),
+    },
+    {
       id: 'open-view',
       title: 'Open view',
       icon: 'open',
@@ -172,6 +183,8 @@ export const corePlugin: ViewerPlugin = {
       order: 20,
       enabled: ready,
       keys: ['KeyT'],
+      // The scene's compass and tilt control do this too.
+      toolbar: false,
       run: (ctx) => ctx.engine()?.orient(undefined, 90),
     },
     {
@@ -182,6 +195,8 @@ export const corePlugin: ViewerPlugin = {
       order: 30,
       enabled: ready,
       keys: ['KeyN'],
+      // The scene's compass and tilt control do this too.
+      toolbar: false,
       buttons: [0],
       run: (ctx) => ctx.engine()?.orient(0),
     },
