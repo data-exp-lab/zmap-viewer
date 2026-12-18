@@ -8,7 +8,7 @@ import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkCubeSource from '@kitware/vtk.js/Filters/Sources/CubeSource';
 import type { vtkInteractorStyle } from '@kitware/vtk.js/Rendering/Core/InteractorStyle';
 import { buildElevationLut, cssGradient, formatFeet } from '../scene/colorMap';
-import type { CameraState } from '../model/camera';
+import type { CameraState } from '@data-exp-lab/navigation';
 import type { ViewerDocument } from '../model/document';
 import { ShareGuest, type DatasetInfo } from '../sync/session';
 import type { RoomKey } from '../sync/transport';

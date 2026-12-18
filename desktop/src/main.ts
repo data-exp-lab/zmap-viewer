@@ -7,6 +7,7 @@ import { datasetFiles, readLayout } from '../../scripts/surfaces.config.ts';
 import { parseRange } from '../../src/data/range.ts';
 import { candidateDirs, fingerprint, MAX_SCENE_BYTES, missingSurfaces, readScene, sceneText, SCENE_EXTENSION, type Fingerprint } from './scene';
 import { APP_ORIGIN, contentType, decodePath, fileUnder, isAppUrl, route } from './serve';
+import { chooseSpaceMouse, isSpaceMouse } from '@data-exp-lab/spacemouse/electron';
 
 /**
  * The desktop shell. The renderer is the web build, served from the app:// origin with the open
@@ -386,11 +387,6 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
-/** 3Dconnexion's own vendor id, or Logitech's (older models) with a 3Dconnexion name. */
-function isSpaceMouse(d: { vendorId: number; name: string }): boolean {
-  return d.vendorId === 0x256f || (d.vendorId === 0x046d && /space|3dconnexion/i.test(d.name));
-}
-
 /** Keeps every page on the app's origin; https links open in the system browser. */
 function lockDown(): void {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => {
@@ -400,7 +396,7 @@ function lockDown(): void {
   // and the app's own pages may open it again later without asking.
   session.defaultSession.on('select-hid-device', (event, details, callback) => {
     event.preventDefault();
-    callback(details.deviceList.find(isSpaceMouse)?.deviceId ?? null);
+    callback(chooseSpaceMouse(details.deviceList));
   });
   session.defaultSession.setDevicePermissionHandler(
     (details) => details.deviceType === 'hid' && details.origin === APP_ORIGIN && isSpaceMouse(details.device as Electron.HIDDevice),

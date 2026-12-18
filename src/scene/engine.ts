@@ -16,10 +16,27 @@ import { demElevations } from '../remote/dem/samples';
 import { crsName, loadSceneTransform, type SceneTransform } from '../geo/crs';
 import { openGeoTiff } from '../geo/geotiff';
 import { sceneToRasterCrs, type RasterCrs } from '../geo/raster';
-import { cameraDistance, domainExtent, domainFrame, fromDomainFrame, toDomainFrame, type CameraState, type DomainFrame } from '../model/camera';
+import {
+  attachNavigation,
+  CameraMotion,
+  cameraDistance,
+  domainExtent,
+  domainFrame,
+  fromDomainFrame,
+  leveled,
+  look,
+  NavigationController,
+  orbit,
+  orientation,
+  pace,
+  toDomainFrame,
+  type CameraState,
+  type DomainFrame,
+  type NavigationHost,
+  type Orientation,
+} from '@data-exp-lab/navigation';
+import { readCamera, VtkViewport, writeCamera } from '@data-exp-lab/navigation/vtk';
 import { BACKGROUNDS, type Theme } from '../theme';
-import { leveled, look, orientation, orbit, pace, type Orientation, type Ray } from '../model/navigation';
-import { attachNavigation, NavigationController, type NavigationHost } from './navigator';
 import { diffDocuments, everything, type DocumentDiff } from '../model/diff';
 import {
   COUNTY_LINES,
@@ -52,7 +69,6 @@ import { TiledImageLayer } from './tiledImageLayer';
 import { LineLayer } from './lineLayer';
 import { HoleLayer, type HoleColoring } from './holeLayer';
 import { nearestSegment, type ScreenSegment } from './pickSegments';
-import { CameraMotion } from './motion';
 import { lineTriangle } from './pick';
 import { PointCloudLayer, type PointCloudData } from './pointCloud';
 
@@ -226,8 +242,8 @@ export class SceneEngine {
 
   private readonly container: HTMLElement;
   private selector: vtkOpenGLHardwareSelector | null = null;
-  /** Reports the world position of what is drawn under a pixel, for navigation. */
-  private depthSelector: vtkOpenGLHardwareSelector | null = null;
+  /** Rays and depth picks for navigation. */
+  private readonly viewport: VtkViewport;
   readonly navigator: NavigationController;
   private navigationMode: NavigationMode = 'trackball';
   private detachNavigation: (() => void) | null = null;
@@ -252,6 +268,7 @@ export class SceneEngine {
       this.viewChanged();
     });
     this.resizeObserver.observe(container);
+    this.viewport = new VtkViewport(this.grw.getRenderer(), this.grw.getApiSpecificRenderWindow() as vtkOpenGLRenderWindow, container);
     this.motion = new CameraMotion({
       get: () => this.worldCamera(),
       set: (c) => this.setWorldCamera(c),
@@ -374,7 +391,7 @@ export class SceneEngine {
       camera: () => this.worldCamera(),
       setCamera: (c) => this.setWorldCamera(c),
       animateTo: (c) => this.motion.jumpTo(c),
-      ray: (px, py) => this.viewportRay(px, py),
+      ray: (px, py) => this.viewport.ray(px, py),
       pickPoint: (px, py) => this.pickWorld(px, py),
       speedScale: () => this.speedScale(),
       claimsDoubleClick: (px, py) => this.pickHole(px, py) !== null,
@@ -383,41 +400,11 @@ export class SceneEngine {
     };
   }
 
-  /** Display coordinates (device pixels from the bottom-left) of a CSS pixel from the top-left. */
-  private displayPoint(px: number, py: number): [number, number] | null {
-    const [width, height] = this.grw.getApiSpecificRenderWindow().getSize();
-    const rect = this.container.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    return [(px / rect.width) * width, (1 - py / rect.height) * height];
-  }
-
-  /** The ray through a viewport pixel, in drawn coordinates. */
-  private viewportRay(px: number, py: number): Ray {
-    const view = this.grw.getApiSpecificRenderWindow();
-    const renderer = this.grw.getRenderer();
-    const [x, y] = this.displayPoint(px, py) ?? [0, 0];
-    const near = view.displayToWorld(x, y, 0, renderer) as Vec3;
-    const far = view.displayToWorld(x, y, 1, renderer) as Vec3;
-    return { origin: near, direction: [far[0] - near[0], far[1] - near[1], far[2] - near[2]] };
-  }
-
   /** Where the nearest drawn thing under a viewport pixel is, in drawn coordinates. */
   private async pickWorld(px: number, py: number): Promise<Vec3 | null> {
     if (!this.ready || this.disposed) return null;
-    const d = this.displayPoint(px, py);
-    if (!d) return null;
-    const [x, y] = [Math.round(d[0]), Math.round(d[1])];
-    const view = this.grw.getApiSpecificRenderWindow();
-    const renderer = this.grw.getRenderer();
-    if (!this.depthSelector) {
-      this.depthSelector = vtkOpenGLHardwareSelector.newInstance({ captureZValues: true });
-      this.depthSelector.attach(view as vtkOpenGLRenderWindow, renderer);
-      this.depthSelector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_CELLS);
-    }
-    const [node] = await this.depthSelector.selectAsync(renderer, x, y, x, y);
-    const p = node?.getProperties().worldPosition as number[] | undefined;
-    if (this.disposed || !p || p.length < 3 || !p.every(Number.isFinite)) return null;
-    return [p[0], p[1], p[2]];
+    const hit = await this.viewport.pick(px, py);
+    return this.disposed ? null : hit;
   }
 
   private speedScale(): number {
@@ -815,8 +802,7 @@ export class SceneEngine {
     this.disposed = true;
     this.selector?.delete();
     this.selector = null;
-    this.depthSelector?.delete();
-    this.depthSelector = null;
+    this.viewport.dispose();
     this.detachNavigation?.();
     this.detachNavigation = null;
     this.navigator.dispose();
@@ -1503,27 +1489,13 @@ export class SceneEngine {
   }
 
   private worldCamera(): CameraState {
-    const camera = this.grw.getRenderer().getActiveCamera();
-    return {
-      position: camera.getPosition(),
-      focalPoint: camera.getFocalPoint(),
-      viewUp: camera.getViewUp(),
-      viewAngle: camera.getViewAngle(),
-      parallel: camera.getParallelProjection(),
-      parallelScale: camera.getParallelScale(),
-    };
+    return readCamera(this.grw.getRenderer().getActiveCamera());
   }
 
   private setWorldCamera(c: CameraState): void {
     if (this.disposed) return;
     const renderer = this.grw.getRenderer();
-    const camera = renderer.getActiveCamera();
-    camera.setPosition(...c.position);
-    camera.setFocalPoint(...c.focalPoint);
-    camera.setViewUp(...c.viewUp);
-    camera.setViewAngle(c.viewAngle);
-    camera.setParallelProjection(c.parallel);
-    camera.setParallelScale(c.parallelScale);
+    writeCamera(renderer.getActiveCamera(), c);
     renderer.resetCameraClippingRange();
     this.render();
     // Remote-layer planning follows the view, but need not run on every frame of a move.

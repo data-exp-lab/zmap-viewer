@@ -1,6 +1,6 @@
 /**
  * Map-style navigation input: mouse, wheel, touch, keyboard and continuous devices (a SpaceMouse)
- * turned into camera moves from src/model/navigation.ts. `NavigationController` holds the
+ * turned into camera moves from moves.ts. `NavigationController` holds the
  * gestures and needs no DOM; `attachNavigation` feeds it browser events.
  *
  * Mouse: drag to grab and move the ground; right- or Ctrl-drag to orbit about the point under the
@@ -9,9 +9,9 @@
  * zoom, twist to turn and move up or down together to tilt. Keys: W A S D to move, Q E down and
  * up, arrows to turn and tilt, + and - to zoom. Holding Shift speeds up moves from keys and devices.
  */
-import type { CameraState } from '../model/camera';
-import { dragGround, fly, look, orbit, range, rayAtHeight, zoomToward, type Ray } from '../model/navigation';
-import type { Vec3 } from './layers';
+import type { CameraState } from './camera';
+import { dragGround, fly, look, orbit, range, rayAtHeight, zoomToward, type Ray } from './moves';
+import type { Vec3 } from '@data-exp-lab/core';
 
 export interface NavigationHost {
   /** The camera in drawn coordinates (z exaggerated). */

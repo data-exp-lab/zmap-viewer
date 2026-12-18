@@ -1,0 +1,10 @@
+{
+  "name": "@data-exp-lab/spacemouse",
+  "version": "0.1.0",
+  "private": true,
+  "description": "3Dconnexion SpaceMouse input over WebHID: six normalized axes and buttons, for any renderer.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts", "./electron": "./src/electron.ts" }
+}

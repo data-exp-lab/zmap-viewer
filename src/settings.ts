@@ -7,7 +7,7 @@
 import { COLORMAPS, DEFAULT_COLORMAP, type ColormapName } from './model/colormaps';
 import { DEFAULT_VE, emptyDocument, VE_RANGE, type ViewerDocument } from './model/document';
 
-/** `map`: the ground stays level and you look around it (src/scene/navigator.ts). `trackball`: vtk.js's free rotation. */
+/** `map`: the ground stays level and you look around it (@data-exp-lab/navigation). `trackball`: vtk.js's free rotation. */
 export type NavigationMode = 'map' | 'trackball';
 
 export interface Preferences {

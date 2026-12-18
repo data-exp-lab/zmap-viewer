@@ -1,5 +1,6 @@
 import { PALETTE } from '../data/palette';
-import { isCameraState, isNum, isObject, isVec3, type CameraState } from '../model/camera';
+import { isNum, isObject, isVec3 } from '@data-exp-lab/core';
+import { isCameraState, type CameraState } from '@data-exp-lab/navigation';
 import { DocumentError, upgradeDocument, validateDocument, type Change, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import type { Vec3 } from '../scene/layers';

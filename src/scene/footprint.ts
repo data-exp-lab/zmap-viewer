@@ -2,7 +2,9 @@
  * What part of a horizontal ground plane the camera sees. Scene x/y are in the projection's unit
  * and z is in feet times the vertical exaggeration; rays and `maxDistance` use those numbers as is.
  */
-import type { Vec3 } from './layers';
+import type { Box, Point2, Vec3 } from '@data-exp-lab/core';
+
+export type { Box, Point2 };
 
 export const DEFAULT_GROUND_FT = 600;
 
@@ -33,10 +35,7 @@ export interface FootprintInput {
   domain?: Box;
 }
 
-/** [xmin, xmax, ymin, ymax] */
-export type Box = [number, number, number, number];
 
-export type Point2 = [number, number];
 
 export interface Footprint {
   /** Bottom-left, bottom-right, top-right and top-left of the screen. */

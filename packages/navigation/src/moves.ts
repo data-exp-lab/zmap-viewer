@@ -6,7 +6,7 @@
  * Heading is degrees clockwise from north (+y); pitch is degrees below the horizon, so 90 looks
  * straight down and negative pitch looks up (from below a surface, say).
  */
-import type { Vec3 } from '../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 import type { CameraState } from './camera';
 
 /** Pitch stays this far from straight up or down, where heading is undefined. */

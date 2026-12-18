@@ -1,9 +1,9 @@
-import type { Bounds, Vec3 } from '../scene/layers';
+import { isNum, isObject, isVec3, type Bounds, type Vec3 } from '@data-exp-lab/core';
 
 /**
- * A camera in the domain frame: the origin is the domain center, one unit is the half-diagonal of
- * the domain's horizontal extent, and z is already exaggerated (as drawn). Peers never see
- * projected coordinates or need the dataset to use it.
+ * A camera: where it is, what it looks at, which way is up, and its lens. Navigation works on
+ * cameras in drawn coordinates (z exaggerated). For saving and sharing, a camera can be put in a
+ * domain frame ({@link DomainFrame}), where it no longer depends on the data's coordinates.
  */
 export interface CameraState {
   position: Vec3;
@@ -14,7 +14,11 @@ export interface CameraState {
   parallelScale: number;
 }
 
-/** Maps world (scene) coordinates, with z exaggerated, to the domain frame and back. */
+/**
+ * Maps world (scene) coordinates, with z exaggerated, to a domain frame and back. In the frame the
+ * origin is the domain's center and one unit is the half-diagonal of its horizontal extent, so
+ * peers never see projected coordinates or need the dataset to use a camera.
+ */
 export interface DomainFrame {
   center: Vec3;
   scale: number;
@@ -132,9 +136,6 @@ export function cameraDistance(a: CameraState, b: CameraState): number {
 
 export const easeOutCubic = (t: number): number => 1 - (1 - t) ** 3;
 
-export const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null;
-export const isNum = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x);
-export const isVec3 = (x: unknown): x is Vec3 => Array.isArray(x) && x.length === 3 && x.every(isNum);
 
 /**
  * Largest coordinate accepted, in domain units (one is half the domain's horizontal diagonal).

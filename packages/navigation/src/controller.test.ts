@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { CameraState } from '../model/camera';
-import { aimed, orientation, range } from '../model/navigation';
-import type { Vec3 } from './layers';
-import { BOOST, dragModeFor, keyRates, NavigationController, NO_RATES, type NavigationHost } from './navigator';
+import type { CameraState } from './camera';
+import { aimed, orientation, range } from './moves';
+import type { Vec3 } from '@data-exp-lab/core';
+import { BOOST, dragModeFor, keyRates, NavigationController, NO_RATES, type NavigationHost } from './controller';
 
 /**
  * A fake viewport: 100 x 100 CSS pixels, orthographic-ish rays straight down the view direction
