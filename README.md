@@ -149,7 +149,14 @@ The SQL panel (the database icon, in the bottom dock) runs SQL on the layers wit
 - **surfaces:** a row per grid node (`i`, `j`, `x`, `y`, `z`), made when a query first names it;
 - **lines:** a row per vertex (`line`, `seq`, `x`, `y`).
 
-Positions are in the scene's CRS and depths and elevations in feet. DuckDB is served by the viewer itself, fetched the first time the panel opens (about 8 MB compressed). It cannot read URLs or files, or load extensions. A result with x, y and z columns can be added to the scene with "Add as layer". Ctrl+Enter runs the query. See [`docs/data-plugins.md`](docs/data-plugins.md).
+Positions are in the scene's CRS and depths and elevations in feet. DuckDB is served by the viewer itself, fetched the first time the panel opens (about 8 MB compressed). It cannot read URLs or files, or load extensions. Ctrl+Enter runs the query. While DuckDB (or, in the Python panel, Python) loads, the editor is greyed out and cannot be typed in.
+
+The buttons above a result are result actions. Plugins contribute them (`sqlResultActions`), and an action that does not fit the result is greyed out, with the reason as its tooltip. The SQL plugin's are:
+- **Add as points**: needs x, y (or lon, lat) and z columns;
+- **Add as holes**: needs a hole id column; the columns are read as hole CSVs are;
+- **Add as table**;
+- **Make a modifier**: the query becomes a modifier reading the tables it names, made again when they change;
+- **Download CSV**. See [`docs/data-plugins.md`](docs/data-plugins.md).
 
 Clicking a point in the scene shows its row in a card.
 

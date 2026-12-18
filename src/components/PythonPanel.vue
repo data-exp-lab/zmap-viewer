@@ -26,6 +26,8 @@ const runCount = ref(0);
 const picker = ref<HTMLInputElement | null>(null);
 let view: EditorView | null = null;
 const themeSlot = new Compartment();
+/** Not editable while the engine loads. */
+const editableSlot = new Compartment();
 const buffer = useScriptBuffer(props.ctx, 'python', () => view);
 const { current: openId, list: savedScripts } = buffer;
 /** The first modifier that uses the open script: its inputs are set as Table variables when the script runs here. */
@@ -124,6 +126,7 @@ onMounted(async () => {
         if (u.docChanged) buffer.edited();
       }),
       themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
+      editableSlot.of(EditorView.editable.of(state.value !== 'loading')),
       Prec.highest(keymap.of([{ key: 'Shift-Enter', run: () => (void run(), true) }])),
     ],
   });
@@ -138,6 +141,8 @@ onMounted(async () => {
     write(`Python could not load: ${err instanceof Error ? err.message : String(err)}`);
   }
 });
+
+watch(state, (s) => view?.dispatch({ effects: editableSlot.reconfigure(EditorView.editable.of(s !== 'loading')) }));
 
 watch(
   () => props.ctx.theme.value,
@@ -168,7 +173,10 @@ onBeforeUnmount(() => {
       </button>
       <input ref="picker" type="file" accept=".py,text/x-python,text/plain" hidden @change="openScript" />
     </header>
-    <div ref="host" class="editor"></div>
+    <div class="editor-wrap" :class="{ loading: state === 'loading' }" :aria-busy="state === 'loading'">
+      <div ref="host" class="editor"></div>
+      <div v-if="state === 'loading'" class="veil" role="status"><span class="spin" aria-hidden="true"></span>Loading Python…</div>
+    </div>
     <pre ref="outputEl" class="output">{{ output }}</pre>
   </section>
 </template>
@@ -238,5 +246,57 @@ button.link {
 .bound {
   font-size: 0.75rem;
   opacity: 0.75;
+}
+/* While the engine loads, the editor is greyed out and cannot be typed in. */
+.editor-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-wrap > .editor {
+  flex: 1;
+}
+
+.editor-wrap.loading > .editor {
+  opacity: 0.45;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--zv-panel-bg, #fff) 35%, transparent);
+  border-radius: 4px;
+  cursor: progress;
+}
+
+.veil .spin {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: zv-spin 0.8s linear infinite;
+}
+
+@keyframes zv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veil .spin {
+    animation-duration: 3s;
+  }
 }
 </style>

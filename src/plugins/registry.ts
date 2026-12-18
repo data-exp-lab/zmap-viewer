@@ -7,6 +7,7 @@ import type {
   PanelContribution,
   PanelLocation,
   SettingsContribution,
+  SqlResultAction,
   ViewerContext,
   ViewerPlugin,
 } from './types';
@@ -67,6 +68,11 @@ export class PluginRegistry {
   /** Enabled plugins' modifier templates, in plugin order. */
   modifierTemplates(): ModifierTemplate[] {
     return this.active.flatMap((p) => p.modifierTemplates ?? []);
+  }
+
+  /** Enabled plugins' SQL result actions, in plugin order. */
+  sqlResultActions(): SqlResultAction[] {
+    return this.active.flatMap((p) => p.sqlResultActions ?? []);
   }
 
   /** An enabled plugin's data type, by id. */
