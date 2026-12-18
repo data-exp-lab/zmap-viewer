@@ -1,6 +1,7 @@
 /** Changes to items' modifier stacks, as document changes. */
 import type { Change, StackStep, StepParam, ViewerDocument } from './document';
 import { MAX_STACK_STEPS } from './document';
+import { freeId } from './ids';
 
 const stackOf = (doc: ViewerDocument, item: string): StackStep[] => doc.stacks[item] ?? [];
 
@@ -14,10 +15,7 @@ function withStack(doc: ViewerDocument, item: string, steps: StackStep[]): Chang
 export function stepId(steps: readonly StackStep[], type: string): string {
   const taken = new Set(steps.map((s) => s.id));
   const base = type.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 56) || 'step';
-  if (!taken.has(base)) return base;
-  let n = 2;
-  while (taken.has(`${base}_${n}`)) n++;
-  return `${base}_${n}`;
+  return freeId(base, taken);
 }
 
 /** Adds a step at the end of an item's stack (the top of what is applied last), with these parameters. */

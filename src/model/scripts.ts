@@ -1,12 +1,13 @@
 /** Named scripts in the document (`doc.scripts`). Each function returns the changes to apply. */
 import type { Change, Script, ScriptLanguage, ViewerDocument } from './document';
+import { freeNumber } from './ids';
 
 const PREFIX: Record<ScriptLanguage, string> = { sql: 'query', python: 'script' };
 
 /** A new script, with an id and name not yet used: `query_1` / "Query 1", `script_2` / "Script 2". */
 export function newScript(doc: ViewerDocument, language: ScriptLanguage, text: string, label?: string): { id: string; changes: Change[] } {
-  let n = Object.values(doc.scripts).filter((s) => s.language === language).length + 1;
-  while (`${PREFIX[language]}_${n}` in doc.scripts) n++;
+  const from = Object.values(doc.scripts).filter((s) => s.language === language).length + 1;
+  const n = freeNumber((k) => `${PREFIX[language]}_${k}`, (id) => id in doc.scripts, from);
   const id = `${PREFIX[language]}_${n}`;
   const name = label?.trim().slice(0, 200) || `${PREFIX[language][0].toUpperCase()}${PREFIX[language].slice(1)} ${n}`;
   const script: Script = { label: name, language, text };

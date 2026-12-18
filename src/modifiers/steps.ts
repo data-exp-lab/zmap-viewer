@@ -4,20 +4,12 @@
  * needs neither DuckDB nor Python unless a step of theirs is in it.
  */
 import { cellValue, findColumn, takeRows, type Column, type ColumnTable } from '@data-exp-lab/tables';
-import type { StackStep, StepParam } from '../model/document';
+import type { StepParam } from '../model/document';
+import type { ParamSpec } from '../model/params';
 
 /** What a step can be applied to. */
 export type StackItemKind = 'table' | 'points';
 
-export type ParamSpec = { name: string; label: string; help?: string } & (
-  | { kind: 'column'; numeric?: boolean; default?: string }
-  | { kind: 'columns'; default?: string[] }
-  | { kind: 'number'; default: number; min?: number; max?: number; step?: number }
-  | { kind: 'text'; default: string; placeholder?: string }
-  | { kind: 'choice'; default: string; options: readonly { value: string; label: string }[] }
-  | { kind: 'boolean'; default: boolean }
-  | { kind: 'code'; language: 'sql' | 'python'; default: string }
-);
 
 /** What a step can call on: DuckDB and Python, each only from its plugin. */
 export interface StepEnv {
@@ -39,18 +31,6 @@ export interface StepType {
   run(input: ColumnTable, params: Readonly<Record<string, StepParam>>, env: StepEnv): Promise<ColumnTable> | ColumnTable;
 }
 
-/** A step's parameters with every one its type has: the step's own value, or else the default. */
-export function paramsOf(type: { params: readonly ParamSpec[] }, step: Pick<StackStep, 'params'>): Record<string, StepParam> {
-  const out: Record<string, StepParam> = {};
-  for (const p of type.params) {
-    const v = step.params[p.name];
-    const fits =
-      v !== undefined &&
-      (p.kind === 'number' ? typeof v === 'number' : p.kind === 'boolean' ? typeof v === 'boolean' : p.kind === 'columns' ? Array.isArray(v) : typeof v === 'string');
-    out[p.name] = fits ? v : (p.default ?? (p.kind === 'columns' ? [] : ''));
-  }
-  return out;
-}
 
 const text = (v: StepParam | undefined): string => (typeof v === 'string' ? v : '');
 const num = (v: StepParam | undefined, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback);

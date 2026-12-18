@@ -1,6 +1,7 @@
 import { LAYOUT_FILE, type DatasetLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
 import { PALETTE } from './palette.ts';
 import { parseZmap } from '@data-exp-lab/formats';
+import { freeId } from '../model/ids.ts';
 
 export interface SkippedFile {
   name: string;
@@ -60,8 +61,7 @@ export function resolveLayout(
   const used = new Set<string>([...(source.images ?? []).map((im) => im.id), ...(source.holes ?? []).map((h) => h.id), ...(source.data ?? []).map((d) => d.id)]);
   const surfaces: SurfaceLayout[] = loaded.map((f, k) => {
     const base = baseId(f.name);
-    let id = base;
-    for (let n = 2; used.has(id); n++) id = `${base}_${n}`;
+    const id = freeId(base, used);
     used.add(id);
     return { id, label: stem(f.name), file: f.name, color: PALETTE[k % PALETTE.length] };
   });

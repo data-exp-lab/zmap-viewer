@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** Fields for typed parameters (a stack step's, a chart's): each kind of parameter its own kind of field. */
 import type { StepParam } from '../model/document';
-import type { ParamSpec } from '../modifiers/steps';
+import type { ParamSpec } from '../model/params';
 import CodeField from './CodeField.vue';
 
 const props = defineProps<{

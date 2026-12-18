@@ -1,6 +1,7 @@
 /** Modifiers in the document (`doc.modifiers`). Each function returns the changes to apply. */
 import type { Change, Modifier, ViewerDocument } from './document';
 import { newScript } from './scripts';
+import { freeId } from './ids';
 
 /** An id for a new modifier's output from its name: unused by modifiers and layers. */
 export function modifierId(doc: ViewerDocument, label: string, taken: Iterable<string> = []): string {
@@ -12,9 +13,7 @@ export function modifierId(doc: ViewerDocument, label: string, taken: Iterable<s
       .slice(0, 56) || 'modifier';
   const used = new Set([...Object.keys(doc.modifiers), ...taken]);
   const clash = (id: string): boolean => used.has(id) || Object.keys(doc.layers).some((l) => l === id || l.startsWith(`${id}:`));
-  let id = base;
-  for (let n = 2; clash(id); n++) id = `${base}_${n}`;
-  return id;
+  return freeId(base, clash);
 }
 
 export function newModifier(doc: ViewerDocument, m: Modifier, taken: Iterable<string> = []): { id: string; changes: Change[] } {

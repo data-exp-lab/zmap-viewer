@@ -6,7 +6,8 @@
  */
 import type { ColumnTable } from '@data-exp-lab/tables';
 import type { StackStep, ViewerDocument } from '../model/document';
-import { paramsOf, type StackItemKind, type StepEnv, type StepType } from './steps';
+import { paramsOf } from '../model/params';
+import type { StackItemKind, StepEnv, StepType } from './steps';
 
 export interface StackStepStatus {
   /** Rows and columns of what it made; for a step passed over, of what went past it. */

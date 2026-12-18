@@ -1,5 +1,6 @@
 /** Delimited text files read as tables of their own (not layers): raw input for modifiers. */
 import { readDelimited, type ColumnTable } from '@data-exp-lab/tables';
+import { freeId } from '../model/ids';
 
 /** Largest file read whole into a table. */
 export const MAX_TABLE_FILE_BYTES = 200 * 1024 * 1024;
@@ -15,9 +16,7 @@ export function tableFileId(name: string, taken: ReadonlySet<string>): string {
       .replace(/^_+|_+$/g, '')
       .slice(0, 56) || 'table';
   const start = /^[a-z_]/.test(base) ? base : `t_${base}`;
-  let id = start;
-  for (let n = 2; taken.has(id); n++) id = `${start}_${n}`;
-  return id;
+  return freeId(start, taken);
 }
 
 export async function readTableFile(file: File, taken: ReadonlySet<string>): Promise<{ id: string; label: string; table: ColumnTable }> {

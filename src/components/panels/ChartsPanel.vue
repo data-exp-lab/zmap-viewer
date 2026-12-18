@@ -7,7 +7,7 @@ import { computed, ref, shallowReactive, watch } from 'vue';
 import { DropdownMenuContent, DropdownMenuItem, DropdownMenuPortal, DropdownMenuRoot, DropdownMenuTrigger } from 'reka-ui';
 import type { ChartDef, StepParam } from '../../model/document';
 import { deleteChart, newChart, renameChart, setChartParam } from '../../model/charts';
-import { paramsOf } from '../../modifiers/steps';
+import { paramsOf } from '../../model/params';
 import { pinnedId, type ChartEnv, type ChartOutput, type ChartType } from '../../charts/types';
 import type { ViewerContext } from '../../plugins/types';
 import ChartView from '../ChartView.vue';

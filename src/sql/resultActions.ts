@@ -8,6 +8,7 @@ import type { Modifier, ModifierOutputKind } from '../model/document';
 import { newModifier } from '../model/modifiers';
 import { tableToCsv } from '../modifiers/output';
 import type { SqlResult, SqlResultAction, ViewerContext } from '../plugins/types';
+import { freeNumber } from '../model/ids';
 
 /** The tables of `names` a query mentions (as words; a mention in a comment counts too). */
 export function tablesNamed(query: string, names: readonly string[]): string[] {
@@ -38,9 +39,7 @@ function freshId(ctx: ViewerContext, stem: string): string {
     ...(ctx.status.value?.tables.map((t) => t.id) ?? []),
     ...Object.keys(ctx.doc.value.modifiers),
   ]);
-  let n = 1;
-  while (taken.has(`${stem}_${n}`)) n++;
-  return `${stem}_${n}`;
+  return `${stem}_${freeNumber((n) => `${stem}_${n}`, taken)}`;
 }
 
 /** Asks for a name, offering one; null when cancelled. */

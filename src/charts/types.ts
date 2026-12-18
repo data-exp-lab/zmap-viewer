@@ -1,7 +1,7 @@
 /** Chart types, as plugins contribute them (`chartTypes`): typed parameters, and how a chart is made from them. */
 import type { Component } from 'vue';
 import type { StepParam } from '../model/document';
-import type { ParamSpec } from '../modifiers/steps';
+import type { ParamSpec } from '../model/params';
 import type { ViewerContext } from '../plugins/types';
 
 /** What a chart shows: a Vega-Lite spec, an SVG picture, or why there is nothing to show. */

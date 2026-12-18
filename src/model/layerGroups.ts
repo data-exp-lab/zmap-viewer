@@ -3,6 +3,7 @@
  * is never empty. Each function returns the changes to apply.
  */
 import type { Change, LayerGroup, ViewerDocument } from './document';
+import { freeNumber } from './ids';
 
 export function groupOf(doc: ViewerDocument, layerId: string): LayerGroup | undefined {
   return doc.groups.find((g) => g.layers.includes(layerId));
@@ -10,13 +11,13 @@ export function groupOf(doc: ViewerDocument, layerId: string): LayerGroup | unde
 
 function nextId(doc: ViewerDocument): string {
   const ids = new Set(doc.groups.map((g) => g.id));
-  for (let n = doc.groups.length + 1; ; n++) if (!ids.has(`group_${n}`)) return `group_${n}`;
+  return `group_${freeNumber((n) => `group_${n}`, ids, doc.groups.length + 1)}`;
 }
 
 /** The name a new group is offered: Group 1, Group 2, … */
 export function nextGroupLabel(doc: ViewerDocument): string {
   const labels = new Set(doc.groups.map((g) => g.label));
-  for (let n = doc.groups.length + 1; ; n++) if (!labels.has(`Group ${n}`)) return `Group ${n}`;
+  return `Group ${freeNumber((n) => `Group ${n}`, labels, doc.groups.length + 1)}`;
 }
 
 /** Puts `layers` in a new group, last in the list, taking them out of any other. */
