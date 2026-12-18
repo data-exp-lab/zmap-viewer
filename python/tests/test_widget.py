@@ -21,6 +21,7 @@ def doc_for(ids):
         "fetched": {},
         "scripts": {},
         "modifiers": {},
+        "stacks": {},
     }
 
 

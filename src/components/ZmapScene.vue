@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { openFiles } from '../data/openFiles';
+import { StackRunner } from '../modifiers/stackRunner';
+import { fromArrow } from '@data-exp-lab/tables';
 import { ModifierRunner } from '../modifiers/runner';
 import { layerTables } from '../data/layerTables';
 import { sharedDatabase } from '../sql/shared';
@@ -492,6 +494,7 @@ const ctx: ViewerContext = {
   modifierTemplates: () => registry.value.modifierTemplates(),
   sqlResultActions: () => registry.value.sqlResultActions(),
   itemMenu: () => registry.value.itemMenu(),
+  stackSteps: () => registry.value.stackSteps(),
   holeSchemas: () => registry.value.holeSchemas(),
 };
 
@@ -554,6 +557,7 @@ onMounted(() => {
   engine.onUserInteraction(() => shareHost?.userInteracted());
   // Modifiers run on DuckDB or Python, which come with their plugins.
   if (registry.value.isEnabled('sql') || registry.value.isEnabled('python')) startModifiers(engine);
+  startStacks(engine);
   emit('engine', engine);
   void engine.load();
 });
@@ -597,6 +601,51 @@ function startModifiers(e: SceneEngine): void {
   });
 }
 
+let stacks: StackRunner | null = null;
+let stackTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubscribeStacks: (() => void) | null = null;
+
+/** Runs items' modifier stacks once the scene is ready, and again as they or the data change. */
+function startStacks(e: SceneEngine): void {
+  const runner = new StackRunner({
+    doc: () => store.doc,
+    stepTypes: () => registry.value.stackSteps(),
+    input: (id) => e.stackInput(id),
+    env: {
+      sql: async (input, query) => {
+        if (!registry.value.isEnabled('sql')) throw new Error('SQL steps need the SQL plugin; turn it on in the settings.');
+        return fromArrow(await (await sharedDatabase()).over(input, query));
+      },
+      python: async (code, input) => {
+        if (!registry.value.isEnabled('python')) throw new Error('Python steps need the Python plugin; turn it on in the settings.');
+        const { runModifierPython } = await import('../python/runtime');
+        return runModifierPython(() => engine, code, { table: input });
+      },
+    },
+    output: (id, result) => e.setStackOutput(id, result),
+    status: (id, s) => e.setStackStatus(id, s),
+  });
+  stacks = runner;
+  const soon = (): void => {
+    clearTimeout(stackTimer);
+    stackTimer = setTimeout(() => {
+      if (e.status.phase === 'ready') void runner.check();
+    }, 30);
+  };
+  let seen: unknown[] = [];
+  e.onStatus((s) => {
+    const now = [s.phase, s.layers, s.tables];
+    if (now.some((v, k) => v !== seen[k])) soon();
+    seen = now;
+  });
+  let before = store.doc;
+  unsubscribeStacks = store.subscribe((d) => {
+    if (d.stacks !== before.stacks) soon();
+    before = d;
+  });
+  watch(() => registry.value.stackSteps().map((t) => t.id).join(), soon);
+}
+
 watch(theme, (t) => engine?.setTheme(t));
 
 onBeforeUnmount(() => {
@@ -608,6 +657,9 @@ onBeforeUnmount(() => {
   clearTimeout(modifierTimer);
   unsubscribeModifiers?.();
   modifiers?.dispose();
+  clearTimeout(stackTimer);
+  unsubscribeStacks?.();
+  stacks?.dispose();
   engine?.dispose();
   engine = null;
   engineRef.value = null;

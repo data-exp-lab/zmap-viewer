@@ -4,6 +4,7 @@
  */
 import { GENERATE_PYTHON, PYTHON_SCRIPT } from '../modifiers/templates';
 import { PYTHON_ITEM_MENU } from './itemMenu';
+import { CUSTOM_PYTHON } from '../modifiers/steps';
 import { defineAsyncComponent } from 'vue';
 import type { ViewerPlugin } from './types';
 
@@ -16,5 +17,6 @@ export const pythonPlugin: ViewerPlugin = {
   description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
   modifierTemplates: [PYTHON_SCRIPT, GENERATE_PYTHON],
   itemMenu: [...PYTHON_ITEM_MENU],
+  stackSteps: [CUSTOM_PYTHON],
   panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10, keys: ['Alt+Digit4'] }],
 };

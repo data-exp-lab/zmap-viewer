@@ -36,3 +36,62 @@
   color: var(--zv-text);
   color-scheme: light;
 }
+
+/* Menus (right-click and drop-down) are portalled out of their components. */
+.zv-menu {
+  min-width: 11rem;
+  padding: 0.25rem;
+  background: var(--zv-panel-bg, #fff);
+  color: var(--zv-text, inherit);
+  border: 1px solid var(--zv-rule, rgba(128, 128, 128, 0.35));
+  border-radius: 6px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  font-size: 0.82rem;
+  z-index: 1000;
+}
+
+.zv-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.3rem 0.6rem;
+  border-radius: 4px;
+  cursor: default;
+  outline: none;
+  user-select: none;
+}
+
+.zv-menu-item[data-highlighted] {
+  background: var(--zv-hover, rgba(80, 130, 220, 0.15));
+}
+
+.zv-menu-item.danger {
+  color: var(--zv-error, #c0392b);
+}
+
+.zv-menu-separator {
+  height: 1px;
+  margin: 0.25rem 0.2rem;
+  background: var(--zv-rule, rgba(128, 128, 128, 0.35));
+}
+
+.zv-menu-more {
+  opacity: 0.6;
+}
+
+.zv-menu-item[data-disabled] {
+  opacity: 0.45;
+}
+
+.zv-menu-label {
+  padding: 0.25rem 0.6rem 0.1rem;
+  font-size: 0.72rem;
+  color: var(--zv-muted);
+}
+
+.zv-menu-item .zv-menu-help {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--zv-muted);
+}

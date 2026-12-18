@@ -8,12 +8,21 @@ import Icon from './Icon.vue';
 import { selectGroup, selectLayers, setOnLayers, type SelectMode } from '../model/layerSelection';
 import type { EngineStatus } from '../scene/engine';
 import LayerRow, { type Row } from './LayerRow.vue';
+import { selectedTable } from './tableSelection';
 
 /** Every layer, grouped by where it came from: visibility here, everything else in the properties panel. */
 const props = defineProps<{ doc: ViewerDocument; status: EngineStatus }>();
 const emit = defineEmits<{ apply: [changes: Change[]]; rename: [groupId: string]; openScript: [id: string]; renameScript: [id: string] }>();
 
 /** The document's scripts, by name. */
+/** Tables that are no layer's (opened from files, put in from Python, made by modifiers). */
+const tables = computed(() => [...props.status.tables].sort((a, b) => a.label.localeCompare(b.label)));
+
+function pickTable(id: string): void {
+  selectedTable.value = id;
+  if (props.doc.selectedLayers.length) emit('apply', [{ path: ['selectedLayers'], value: [] }]);
+}
+
 const scripts = computed(() => Object.entries(props.doc.scripts).sort((a, b) => a[1].label.localeCompare(b[1].label)));
 
 /** Sections by where layers came from; kept fetches and modifiers' outputs are part of the dataset. */
@@ -63,7 +72,7 @@ function rowOf(layer: EngineStatus['layers'][number]): Row | null {
   const remote = props.status.remote[layer.id]?.state;
   const busy = layer.data === 'loading' || remote?.status === 'loading' || remote?.status === 'planning';
   const error = layer.data === 'error' ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
-  return { layer, visible: s.visible, busy, error };
+  return { layer, visible: s.visible, busy, error, stacked: Boolean(props.doc.stacks[layer.id]?.length) };
 }
 
 /** The groups a person made: shown first, and their layers are not listed again under their origin. */
@@ -204,6 +213,27 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
         </template>
       </template>
     </section>
+    <section v-if="tables.length" class="group" aria-label="Tables">
+      <div class="group-head"><span>Tables</span></div>
+      <div
+        v-for="t in tables"
+        :key="`table:${t.id}`"
+        class="row table"
+        :class="{ selected: selectedTable === t.id && !doc.selectedLayers.length }"
+        role="option"
+        :aria-selected="selectedTable === t.id && !doc.selectedLayers.length"
+        :data-item="`table:${t.id}`"
+      >
+        <Icon name="table" :size="13" class="lang" />
+        <button type="button" class="name" :title="`${t.label}: ${t.rows.toLocaleString()} rows, ${t.columns} columns`" @click="pickTable(t.id)">
+          <span class="label">{{ t.label }}</span>
+          <span v-if="doc.stacks[t.id]?.length" class="stacked" title="Has modifiers">
+            <Icon name="modifiers" :size="11" />
+          </span>
+          <span class="count">{{ t.rows.toLocaleString() }}</span>
+        </button>
+      </div>
+    </section>
     <section v-if="scripts.length" class="group" aria-label="Scripts">
       <div class="group-head"><span>Scripts</span></div>
       <div v-for="[id, s] in scripts" :key="`script:${id}`" class="row script" :data-item="`script:${id}`">
@@ -293,6 +323,12 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 .lang {
   opacity: 0.7;
   flex: none;
+}
+
+.stacked {
+  display: inline-flex;
+  margin-left: 0.25rem;
+  opacity: 0.65;
 }
 
 .ungroup {

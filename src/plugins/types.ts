@@ -5,6 +5,7 @@
  * are plugins too (builtin.ts), so a new tool is added the same way whether or not it ships with
  * the viewer. Components get the {@link ViewerContext} as their `ctx` prop.
  */
+import type { StepType } from '../modifiers/steps';
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { DataType } from '../data/dataTypes';
@@ -156,11 +157,13 @@ export interface ViewerPlugin {
   sqlResultActions?: SqlResultAction[];
   /** Entries of the menu a right-click on an item of the layer tree opens. */
   itemMenu?: ItemMenuEntry[];
+  /** Types of step for items' modifier stacks. */
+  stackSteps?: StepType[];
 }
 
-/** What a right-click in the layer tree was on: a layer, a group of the person's, a hole set, or a script. */
+/** What a right-click in the layer tree was on: a layer, a group of the person's, a hole set, a table or a script. */
 export interface TreeItem {
-  type: 'layer' | 'group' | 'set' | 'script';
+  type: 'layer' | 'group' | 'set' | 'script' | 'table';
   id: string;
 }
 
@@ -242,5 +245,6 @@ export interface ViewerContext {
   modifierTemplates(): ModifierTemplate[];
   sqlResultActions(): SqlResultAction[];
   itemMenu(): ItemMenuEntry[];
+  stackSteps(): StepType[];
   holeSchemas(): HoleSchema[];
 }

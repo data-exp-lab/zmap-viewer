@@ -40,7 +40,27 @@ export interface ViewerDocument {
   scripts: Record<string, Script>;
   /** Steps that make an item from others, by the id of the item they make (#81). */
   modifiers: Record<string, Modifier>;
+  /**
+   * Each item's modifier stack, by the item's id (a points layer, or else a table): steps applied in
+   * order to its data, the last step's result shown in its place.
+   */
+  stacks: Record<string, StackStep[]>;
 }
+
+/** A parameter's value: what the step type's parameter of that name says it is. */
+export type StepParam = string | number | boolean | string[];
+
+/** One step of a modifier stack: a step type (as plugins contribute them) and its parameters. */
+export interface StackStep {
+  /** Unique within its stack. */
+  id: string;
+  type: string;
+  enabled: boolean;
+  params: Record<string, StepParam>;
+}
+
+export const MAX_STACKS = 200;
+export const MAX_STACK_STEPS = 32;
 
 /** What a modifier's result is made into. */
 export type ModifierOutputKind = 'table' | 'points' | 'holes';
@@ -290,6 +310,7 @@ export function emptyDocument(): ViewerDocument {
     fetched: {},
     scripts: {},
     modifiers: {},
+    stacks: {},
   };
 }
 
@@ -439,7 +460,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers', 'stacks'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -556,6 +577,32 @@ export function validateDocument(x: unknown): ViewerDocument {
     check(as.crs === null || (typeof as.crs === 'string' && as.crs.length >= 1 && as.crs.length <= 4000), `${path}.as.crs`, 'not null or a coordinate system');
     check(typeof o.enabled === 'boolean', `${path}.enabled`, 'not true or false');
   }
+  check(isObject(d.stacks) && Object.keys(d.stacks).length <= MAX_STACKS, 'stacks', `not an object of at most ${MAX_STACKS} stacks`);
+  for (const [id, stack] of Object.entries(d.stacks as Record<string, unknown>)) {
+    const path = `stacks.${id}`;
+    check(/^[A-Za-z0-9_:-]{1,200}$/.test(id), path, 'not an item id');
+    check(Array.isArray(stack) && stack.length <= MAX_STACK_STEPS, path, `not a list of at most ${MAX_STACK_STEPS} steps`);
+    const seen = new Set<unknown>();
+    (stack as unknown[]).forEach((step, k) => {
+      const at = `${path}.${k}`;
+      check(isObject(step), at, 'not an object');
+      const o = step as Record<string, unknown>;
+      exactKeys(o, ['id', 'type', 'enabled', 'params'], at);
+      check(typeof o.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.id) && !seen.has(o.id), `${at}.id`, 'not an id of its own');
+      seen.add(o.id);
+      check(typeof o.type === 'string' && /^[a-z0-9-]{1,64}$/.test(o.type), `${at}.type`, 'not a step type id');
+      check(typeof o.enabled === 'boolean', `${at}.enabled`, 'not true or false');
+      check(isObject(o.params) && Object.keys(o.params).length <= 32, `${at}.params`, 'not an object of at most 32 parameters');
+      for (const [name, v] of Object.entries(o.params as Record<string, unknown>)) {
+        const ok =
+          (typeof v === 'string' && v.length <= MAX_SCRIPT_CHARS) ||
+          (typeof v === 'number' && Number.isFinite(v)) ||
+          typeof v === 'boolean' ||
+          (Array.isArray(v) && v.length <= 1000 && v.every((s) => typeof s === 'string' && s.length <= 200));
+        check(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) && ok, `${at}.params.${name}`, 'not a name with text, a number, true or false, or a list of names');
+      }
+    });
+  }
   return x as unknown as ViewerDocument;
 }
 
@@ -597,7 +644,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, ...x });
+  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, ...x });
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -621,7 +668,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {} });
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {} });
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */
