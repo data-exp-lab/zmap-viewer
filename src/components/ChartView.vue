@@ -6,6 +6,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { View } from 'vega';
 import type { ChartOutput } from '../charts/types';
+import { loadVega, vegaLiteView } from '../charts/vega';
 
 const props = defineProps<{ output: ChartOutput | null; dark: boolean }>();
 const emit = defineEmits<{ error: [message: string] }>();
@@ -13,9 +14,6 @@ const emit = defineEmits<{ error: [message: string] }>();
 const host = ref<HTMLElement | null>(null);
 let view: View | null = null;
 
-type Vega = { vega: typeof import('vega'); vl: typeof import('vega-lite') };
-let libs: Promise<Vega> | null = null;
-const loadVega = (): Promise<Vega> => (libs ??= Promise.all([import('vega'), import('vega-lite')]).then(([vega, vl]) => ({ vega, vl })));
 
 /** Axis and legend colours for the dark theme; the light theme takes Vega's own. */
 const DARK = {
@@ -35,15 +33,11 @@ async function draw(): Promise<void> {
   const out = props.output;
   if (!host.value || out?.kind !== 'vega-lite') return;
   try {
-    const { vega, vl } = await loadVega();
+    await loadVega();
     if (props.output !== out || !host.value) return;
     const spec = props.dark ? { ...out.spec, config: { ...DARK, ...((out.spec.config as object | undefined) ?? {}) } } : out.spec;
-    const loader = vega.loader();
-    const refuse = (): Promise<never> => Promise.reject(new Error('charts read no URLs or files: put the data in the chart'));
-    loader.load = refuse;
-    loader.sanitize = refuse;
     host.value.replaceChildren();
-    view = new vega.View(vega.parse(vl.compile(spec as never).spec), { renderer: 'svg', container: host.value, hover: true, loader });
+    view = await vegaLiteView(spec, host.value, 'svg');
     await view.runAsync();
   } catch (err) {
     emit('error', err instanceof Error ? err.message : String(err));

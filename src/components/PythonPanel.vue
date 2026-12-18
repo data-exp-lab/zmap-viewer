@@ -14,6 +14,7 @@ import { loadPython, runPython } from '../python/runtime';
 import { sessionScript, type Run } from '../python/session';
 import { useScriptBuffer } from './scriptBuffer';
 import { editorRequest, requestedText, takeEditorRequest } from './editorRequests';
+import { downloadText } from './download';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 const engine = (): SceneEngine | null => props.ctx.engine();
@@ -103,12 +104,7 @@ async function run(): Promise<void> {
 }
 
 function download(): void {
-  const blob = new Blob([sessionScript(runs, props.ctx.host.datasetName)], { type: 'text/x-python' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'zmap-session.py';
-  a.click();
-  URL.revokeObjectURL(a.href);
+  downloadText('zmap-session.py', sessionScript(runs, props.ctx.host.datasetName), 'text/x-python');
 }
 
 async function openScript(event: Event): Promise<void> {

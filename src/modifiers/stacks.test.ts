@@ -5,7 +5,8 @@ import { DocumentStore } from '../model/store';
 import type { Change } from '../model/document';
 import { addStep, copyStack, duplicateStep, moveStep, removeStep, setStepEnabled, setStepParam } from '../model/stacks';
 import { StackRunner, type StackStatus } from './stackRunner';
-import { CORE_STEPS, DERIVE, FILTER, paramsOf, RENAME, SAMPLE, SCALE, SELECT_COLUMNS, SORT, THIN, type StepEnv } from './steps';
+import { paramsOf } from '../model/params';
+import { CORE_STEPS, DERIVE, FILTER, RENAME, SAMPLE, SCALE, SELECT_COLUMNS, SORT, THIN, type StepEnv } from './steps';
 
 const TABLE = readDelimited('x,y,z,unit\n0,0,10,a\n1,0,20,b\n2,0,30,a\n3,0,40,\n4,0,50,c\n');
 const values = (t: ColumnTable, name: string) => {

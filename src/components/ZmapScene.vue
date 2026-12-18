@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { openFiles } from '../data/openFiles';
 import { StackRunner } from '../modifiers/stackRunner';
+import { rerunOnChange, type RerunSources } from '../modifiers/settle';
 import { pickedChart } from './chartSelection';
 import { pinnedId } from '../charts/types';
 import { fromArrow } from '@data-exp-lab/tables';
@@ -42,6 +43,7 @@ import {
   startingDocument,
   type Preferences,
 } from '../settings';
+import { downloadText } from './download';
 
 /** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
 const SHARING = import.meta.env.VITE_SHARING === '1';
@@ -224,12 +226,7 @@ const actions: PanelActions = {
       return;
     }
     try {
-      const blob = new Blob([serializeView(engine.snapshot())], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'view.json';
-      a.click();
-      URL.revokeObjectURL(a.href);
+      downloadText('view.json', serializeView(engine.snapshot()), 'application/json');
     } catch (err) {
       viewMessage.value = message(err);
     }
@@ -572,8 +569,12 @@ onMounted(() => {
 });
 
 let modifiers: ModifierRunner | null = null;
-let modifierTimer: ReturnType<typeof setTimeout> | undefined;
-let unsubscribeModifiers: (() => void) | null = null;
+let stopModifiers: (() => void) | null = null;
+
+/** The scene and the document, as what reruns a runner. */
+function rerunSources(e: SceneEngine): RerunSources<ViewerDocument> {
+  return { status: () => e.status, onStatus: (l) => e.onStatus(l), doc: () => store.doc, subscribe: (l) => store.subscribe(l) };
+}
 
 /** Runs the document's modifiers once the scene is ready, and again as it or its data change. */
 function startModifiers(e: SceneEngine): void {
@@ -591,28 +592,11 @@ function startModifiers(e: SceneEngine): void {
     status: (id, s) => e.setModifierStatus(id, s),
   });
   modifiers = runner;
-  const soon = (): void => {
-    clearTimeout(modifierTimer);
-    modifierTimer = setTimeout(() => {
-      if (e.status.phase === 'ready') void runner.check();
-    }, 50);
-  };
-  let seen: unknown[] = [];
-  e.onStatus((s) => {
-    const now = [s.phase, s.layers, s.tables];
-    if (now.some((v, k) => v !== seen[k])) soon();
-    seen = now;
-  });
-  let before = store.doc;
-  unsubscribeModifiers = store.subscribe((d) => {
-    if (d.modifiers !== before.modifiers || d.scripts !== before.scripts) soon();
-    before = d;
-  });
+  stopModifiers = rerunOnChange(rerunSources(e), () => void runner.check(), (d, before) => d.modifiers !== before.modifiers || d.scripts !== before.scripts, 50).stop;
 }
 
 let stacks: StackRunner | null = null;
-let stackTimer: ReturnType<typeof setTimeout> | undefined;
-let unsubscribeStacks: (() => void) | null = null;
+let stopStacks: (() => void) | null = null;
 
 /** Runs items' modifier stacks once the scene is ready, and again as they or the data change. */
 function startStacks(e: SceneEngine): void {
@@ -635,24 +619,12 @@ function startStacks(e: SceneEngine): void {
     status: (id, s) => e.setStackStatus(id, s),
   });
   stacks = runner;
-  const soon = (): void => {
-    clearTimeout(stackTimer);
-    stackTimer = setTimeout(() => {
-      if (e.status.phase === 'ready') void runner.check();
-    }, 30);
+  const rerun = rerunOnChange(rerunSources(e), () => void runner.check(), (d, before) => d.stacks !== before.stacks, 30);
+  const stopWatch = watch(() => registry.value.stackSteps().map((t) => t.id).join(), rerun.soon);
+  stopStacks = () => {
+    rerun.stop();
+    stopWatch();
   };
-  let seen: unknown[] = [];
-  e.onStatus((s) => {
-    const now = [s.phase, s.layers, s.tables];
-    if (now.some((v, k) => v !== seen[k])) soon();
-    seen = now;
-  });
-  let before = store.doc;
-  unsubscribeStacks = store.subscribe((d) => {
-    if (d.stacks !== before.stacks) soon();
-    before = d;
-  });
-  watch(() => registry.value.stackSteps().map((t) => t.id).join(), soon);
 }
 
 watch(theme, (t) => engine?.setTheme(t));
@@ -663,11 +635,9 @@ onBeforeUnmount(() => {
   unsubscribeEdits();
   unsubscribeSave?.();
   clearTimeout(editedTimer);
-  clearTimeout(modifierTimer);
-  unsubscribeModifiers?.();
+  stopModifiers?.();
   modifiers?.dispose();
-  clearTimeout(stackTimer);
-  unsubscribeStacks?.();
+  stopStacks?.();
   stacks?.dispose();
   engine?.dispose();
   engine = null;

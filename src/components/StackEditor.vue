@@ -14,7 +14,8 @@ import {
 } from 'reka-ui';
 import type { StackStep, StepParam } from '../model/document';
 import { addStep, duplicateStep, moveStep, removeStep, setStepEnabled, setStepParam } from '../model/stacks';
-import { paramsOf, type StackItemKind, type StepType } from '../modifiers/steps';
+import { paramsOf } from '../model/params';
+import type { StackItemKind, StepType } from '../modifiers/steps';
 import ParamFields from './ParamFields.vue';
 import type { ViewerContext } from '../plugins/types';
 import { useThemeRoot } from './themeRoot';

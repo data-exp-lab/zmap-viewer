@@ -6,6 +6,7 @@ import { DARK_CHART_COLORS, holesInBrush, LOG_PICK, logsSpec, MAX_LOGS, OVERVIEW
 import { layoutLogs, type LogHole } from '../analysis/logs';
 import type { Change, HoleSettings, LogSettings, ViewerDocument } from '../model/document';
 import type { EngineStatus } from '../scene/engine';
+import { vegaLiteView } from '../charts/vega';
 
 /**
  * The selected holes' logs side by side, and an overview map of every hole in their sets that
@@ -28,9 +29,6 @@ const loadError = ref('');
 const ground = shallowRef<Map<Hole, number> | undefined>(undefined);
 const groundError = ref('');
 
-type Vega = { vega: typeof import('vega'); vl: typeof import('vega-lite') };
-let libs: Promise<Vega> | null = null;
-const loadVega = (): Promise<Vega> => (libs ??= Promise.all([import('vega'), import('vega-lite')]).then(([vega, vl]) => ({ vega, vl })));
 
 const logs = computed(() => props.doc.logs);
 const selected = computed(() => props.holes(props.doc.selectedLayers));
@@ -108,12 +106,11 @@ async function drawOverview(): Promise<void> {
   const el = overviewEl.value;
   if (!el) return;
   try {
-    const { vega, vl } = await loadVega();
     const rows = overviewRows(pool.value, new Set(props.doc.selectedLayers), logs.value.sortBy);
     const numericKey = rows.some((r) => r.key !== null) ? sortTitle.value : null;
     const spec = overviewSpec(rows, numericKey, colormap.value, { width: Math.max(120, el.clientWidth - 110), height: Math.max(80, el.clientHeight - 50) }, themeColors(el));
     overviewView?.finalize();
-    const view = new vega.View(vega.parse(vl.compile(spec as never).spec), { renderer: 'canvas', container: el, hover: true });
+    const view = await vegaLiteView(spec, el, 'canvas');
     overviewView = view;
     view.addSignalListener(OVERVIEW_BRUSH, (_name: string, brush: Record<string, unknown>) => {
       clearTimeout(brushTimer);
@@ -133,7 +130,6 @@ async function drawLogs(): Promise<void> {
   const el = logsEl.value;
   if (!el) return;
   try {
-    const { vega, vl } = await loadVega();
     const count = Math.min(MAX_LOGS, layout.value.columns.length);
     const columnWidth = Math.max(24, Math.min(90, Math.floor((el.clientWidth - 90) / Math.max(1, count)) - 6));
     const spec = logsSpec({
@@ -147,7 +143,7 @@ async function drawLogs(): Promise<void> {
       colors: themeColors(el),
     });
     logsView?.finalize();
-    logsView = new vega.View(vega.parse(vl.compile(spec as never).spec), { renderer: 'canvas', container: el, hover: true });
+    logsView = await vegaLiteView(spec, el, 'canvas');
     // Clicking a log takes the camera to its hole, leaving the selection as it is.
     if (fill.value !== null) {
       logsView.addSignalListener(LOG_PICK, (_name: string, picked: { hole?: string[] }) => {

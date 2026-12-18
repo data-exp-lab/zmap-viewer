@@ -6,6 +6,7 @@ import { renameGroup } from '../../model/layerGroups';
 import { renameScript } from '../../model/scripts';
 import { openScript } from '../scriptBuffer';
 import LayerProperties from '../LayerProperties.vue';
+import { askName } from '../../plugins/askName';
 import type { ViewerContext } from '../../plugins/types';
 import { computed, watch } from 'vue';
 import StackEditor from '../StackEditor.vue';
@@ -38,19 +39,14 @@ watch(
 async function renameScriptPrompt(id: string): Promise<void> {
   const s = props.ctx.doc.value.scripts[id];
   if (!s) return;
-  const label = await props.ctx.commands.prompt({ title: 'Rename the script', value: s.label, ok: 'Rename', validate: (v) => (v.trim() ? '' : 'A script needs a name.') });
+  const label = await askName(props.ctx, 'script', s.label);
   if (label !== null) props.ctx.actions.apply(renameScript(props.ctx.doc.value, id, label));
 }
 
 async function rename(groupId: string): Promise<void> {
   const group = props.ctx.doc.value.groups.find((g) => g.id === groupId);
   if (!group) return;
-  const label = await props.ctx.commands.prompt({
-    title: 'Rename the group',
-    value: group.label,
-    ok: 'Rename',
-    validate: (v) => (v.trim() ? '' : 'A group needs a name.'),
-  });
+  const label = await askName(props.ctx, 'group', group.label);
   if (label !== null) props.ctx.actions.apply(renameGroup(props.ctx.doc.value, groupId, label));
 }
 </script>

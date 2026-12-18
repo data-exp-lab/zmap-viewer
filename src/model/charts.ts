@@ -1,12 +1,11 @@
 /** Charts in the document (`doc.charts`). Each function returns the changes to apply. */
 import type { Change, ChartDef, StepParam, ViewerDocument } from './document';
 import { MAX_CHARTS } from './document';
+import { freeNumber } from './ids';
 
 /** An id not taken yet: chart_1, chart_2… */
 export function chartId(doc: ViewerDocument): string {
-  let n = 1;
-  while (`chart_${n}` in doc.charts) n++;
-  return `chart_${n}`;
+  return `chart_${freeNumber((n) => `chart_${n}`, (id) => id in doc.charts)}`;
 }
 
 export function newChart(doc: ViewerDocument, chart: ChartDef): { changes: Change[]; id: string } {

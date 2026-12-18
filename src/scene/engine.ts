@@ -70,6 +70,7 @@ import type { DocumentStore, Origin } from '../model/store';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import type { NavigationMode } from '../settings';
 import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';
+import { freeNumber } from '../model/ids';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
 export const ENGINE: Origin = 'engine';
@@ -573,8 +574,7 @@ export class SceneEngine {
     if (!entry?.remote || !fetchedFor || !data) throw new Error(`${sourceId} has nothing fetched to keep`);
     if (fetchedFor.footprint.missesGround) throw new Error('the fetch was not for a view of the ground');
     const doc = this.store.doc;
-    let n = 1;
-    while (this.entries.has(`${sourceId}-${n}`) || `${sourceId}-${n}` in doc.layers) n++;
+    const n = freeNumber((k) => `${sourceId}-${k}`, (id) => this.entries.has(id) || id in doc.layers);
     const id = `${sourceId}-${n}`;
     const settings: Record<string, number | boolean> = {};
     for (const [k, v] of Object.entries(fetchedFor.settings)) if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') settings[k] = v;

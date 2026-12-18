@@ -8,7 +8,9 @@ import { tableToCsv } from '../modifiers/output';
 import { sqlIdentifier } from '../sql/catalog';
 import { requestEditor } from '../components/editorRequests';
 import { openScript } from '../components/scriptBuffer';
+import { askName } from './askName';
 import type { ItemMenuEntry, TreeItem, ViewerContext } from './types';
+import { downloadText } from '../components/download';
 
 /** The layers an item stands for: a selected layer stands for the whole selection. */
 export function itemLayers(item: TreeItem, ctx: ViewerContext): string[] {
@@ -55,14 +57,6 @@ const isPut = (item: TreeItem, ctx: ViewerContext): boolean =>
 
 function select(ctx: ViewerContext, ids: string[]): void {
   ctx.actions.set(['selectedLayers'], ids);
-}
-
-function download(name: string, text: string): void {
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv' }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
 }
 
 /**
@@ -124,7 +118,7 @@ export const CORE_ITEM_MENU: ItemMenuEntry[] = [
     run: async (item, ctx) => {
       const doc = ctx.doc.value;
       const current = item.type === 'group' ? doc.groups.find((g) => g.id === item.id)?.label : item.type === 'script' ? doc.scripts[item.id]?.label : doc.fetched[item.id]?.label;
-      const label = await ctx.commands.prompt({ title: 'Rename', value: current ?? '', ok: 'Rename', validate: (v) => (v.trim() ? '' : 'A name cannot be empty.') });
+      const label = await askName(ctx, item.type, current ?? '');
       if (label === null) return;
       const now = ctx.doc.value;
       if (item.type === 'group') ctx.actions.apply(renameGroup(now, item.id, label));
@@ -206,7 +200,7 @@ export const CORE_ITEM_MENU: ItemMenuEntry[] = [
     section: 'data',
     when: (item, ctx) => itemTables(item, ctx).length > 0,
     run: (item, ctx) => {
-      for (const t of itemTables(item, ctx)) download(`${t.name}.csv`, tableToCsv(t.table()));
+      for (const t of itemTables(item, ctx)) downloadText(`${t.name}.csv`, tableToCsv(t.table()), 'text/csv');
     },
   },
   {

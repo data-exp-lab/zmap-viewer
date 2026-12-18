@@ -1,6 +1,7 @@
 import { isCandidateFile, resolveLayout, type SkippedFile } from './autoLayout.ts';
 import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout, type SourceLayout } from './layout.ts';
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
+import { freeId } from '../model/ids.ts';
 
 /** Read access to a dataset directory. Paths use forward slashes and are relative to the dataset root ('.' is the root). */
 export interface DatasetFiles {
@@ -44,8 +45,7 @@ export function discoverHoleSets(
   const used = new Set<string>();
   for (const [schema, names] of bySchema) {
     const base = schema.id.replace(/[^a-z0-9_]+/g, '_');
-    let id = base;
-    for (let n = 2; taken.has(id); n++) id = `${base}_${n}`;
+    const id = freeId(base, taken);
     taken.add(id);
     holes.push({ id, label: schema.title, files: names.map((n) => joinPath(source.gridDir, n)), schema: schema.id });
     for (const n of names) used.add(n);
