@@ -13,7 +13,7 @@ Every layer goes through one model, whatever its data's origin:
   remote sources' fetch settings (outline, and the source's own settings). Version 1 documents,
   views and links are upgraded when read (`upgradeDocument`): the state and county lines become
   the layers `census-state` and `census-county`.
-- **Origin** (`src/data/layerData.ts`) only says where the data came from: `dataset`, `remote`,
+- **Origin** (`src/data/layerData.ts`; kinds and data are in `@data-exp-lab/layers`) only says where the data came from: `dataset`, `remote`,
   `bundled` (the Census lines) or `put`. It is not in the document, so a saved view applies to
   whatever layers a viewer has.
 - **Data** (`LayerData`) is per kind: a `RegularGrid`, a point cloud, or polylines in lon/lat or
@@ -40,7 +40,7 @@ To add a kind (an `image` layer, say): its settings in `document.ts` and the sch
 | Selection applied to data | `src/analysis/select.ts` (`gridMask`, `pointsMask`, `maskedStats`) | Not called yet |
 | Contours | `src/analysis/contours.ts` (`contourGrid`, `contourLevels`): vtk.js's marching squares, with cells that touch an empty node dropped and segments joined into lines | Not called yet |
 | GeoJSON in and out | `@data-exp-lab/geo` `geojson.ts`: `readGeoJson`/`parseGeoJson` (untrusted input, geometry only), `linesFeature`, `drapedPolylines`, `contoursToGeoJson`, `selectionToGeoJson`, `selectionFromGeoJson` | Not called by the UI |
-| Picking | `SceneEngine.pick(px, py)`: vtk.js's hardware selector finds the drawn surface triangle or point, then `lineTriangle` (`src/scene/pick.ts`) places the hit exactly | Not called by the UI |
+| Picking | `SceneEngine.pick(px, py)`: vtk.js's hardware selector finds the drawn surface triangle or point, then `lineTriangle` (`@data-exp-lab/layers`) places the hit exactly | Not called by the UI |
 
 ## GeoTIFF as a height field
 
@@ -74,7 +74,7 @@ are. Selected in the layer list, an image shows its opacity and its own drape ta
 - CRS: `sceneToRasterCrs` (`@data-exp-lab/geo`, `raster.ts`) takes scene x/y into the image's CRS: WGS84 or
   NAD83 lon/lat, Web Mercator, or the scene's own CRS given as the same WKT. Others need their
   proj4 definitions and are refused for now.
-- Texture: `rasterTexture` (`src/scene/imageDrape.ts`) makes RGBA (1 band gray, 2 gray and alpha,
+- Texture: `rasterTexture` (`@data-exp-lab/layers`, `imageDrape.ts`) makes RGBA (1 band gray, 2 gray and alpha,
   3 RGB, 4 RGBA; bands outside 0–255 stretched; empty pixels transparent) with a one-pixel
   transparent border. vtk.js's `vtkTexture` holds it, clamped to its edge, so the image ends at
   its own edge, not at the mesh's.
@@ -82,7 +82,7 @@ are. Selected in the layer list, an image shows its opacity and its own drape ta
   coarse, following the target's triangles and leaving out the cells the surface leaves out.
   Each node's texture coordinate comes from taking it into the image's CRS and then to its pixel,
   so the image is placed exactly at the nodes without being warped first. `ImageLayer`
-  (`src/scene/imageLayer.ts`) draws it with a polygon offset toward the camera, unlit, and in the
+  (`@data-exp-lab/layers/vtk`, `imageLayer.ts`) draws it with a polygon offset toward the camera, unlit, and in the
   translucent pass (the border and empty pixels are transparent). It is not pickable: picks go
   through to the surface.
 - Run time: `putLayer(info, { kind: 'image', raster })` adds an image from Python or a file. One
@@ -128,14 +128,14 @@ only less network traffic.
   coarsest level at least as sharp as the screen at the view's center, and the tiles of it in
   view, nearest the center first. A level that would need more than 64 tiles or a mosaic over
   2048 pixels a side (`MOSAIC_MAX_SIZE`, 16 MB) gives way to the next coarser one.
-- Mosaic (`src/scene/tileMosaic.ts`): the plan's tiles go into one texture on one draped mesh, so
+- Mosaic (`@data-exp-lab/layers`, `tileMosaic.ts`): the plan's tiles go into one texture on one draped mesh, so
   tiles meet without seams and translucency does not double where they overlap. A slot shows the
   finest coarser level loaded until its own tile arrives; the coarsest level is always loaded
   when it is a few tiles. A plan inside the current mosaic keeps it, so small moves allocate
   nothing.
 - Loader (`@data-exp-lab/geo`, `tileLoader.ts`): six requests at a time in the plan's order, requests the
   view stops wanting aborted, and an LRU cache of 64 MB of tile data.
-- Layer (`src/scene/tiledImageLayer.ts`): wraps `ImageLayer` (`setTexture`), plans on every view
+- Layer (`@data-exp-lab/layers/vtk`, `tiledImageLayer.ts`): wraps `ImageLayer` (`setTexture`), plans on every view
   change, and uploads arriving tiles together at most every 60 ms. The texture is resizable, so a
   mosaic of a new size reallocates the GPU copy.
 - Synthetic data: `images/synthetic_map_tiled.tif` is a COG at 0.0001° (256-pixel tiles, deflate,

@@ -2,7 +2,7 @@
  * The minimap's geometry: layer footprints and the view seen from straight above, fitted into a
  * small canvas. Scene x/y are east and north; canvas y runs down. Nothing here touches the DOM.
  */
-import type { LayerKind } from '../model/document';
+import type { LayerKind } from '@data-exp-lab/layers';
 import type { RegularGrid } from '@data-exp-lab/formats';
 import type { Box, Point2 } from '@data-exp-lab/core';
 

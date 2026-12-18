@@ -3,7 +3,7 @@ import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { EngineStatus, SceneEngine } from '../scene/engine';
 import type { Point2 } from '@data-exp-lab/core';
 import { clampToCanvas, fitFrame, layersAt, mapArea, scaleBarLength, type LayerExtent, type MapFrame, type ViewOutline } from '../scene/minimap';
-import type { LayerKind } from '../model/document';
+import type { LayerKind } from '@data-exp-lab/layers';
 
 const props = defineProps<{ engine: SceneEngine | null; status: EngineStatus; open: boolean }>();
 const emit = defineEmits<{ 'update:open': [open: boolean] }>();

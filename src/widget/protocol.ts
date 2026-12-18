@@ -1,6 +1,7 @@
 import { DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
 import type { DocumentStore } from '../model/store';
-import type { LayerData, LayerInfo } from '../data/layerData';
+import type { LayerData } from '@data-exp-lab/layers';
+import type { LayerInfo } from '../data/layerData';
 import { layerFromMessage, layerParts, type WireLayer } from './layers';
 
 /** Bumped when messages change incompatibly; the Python side checks it. */

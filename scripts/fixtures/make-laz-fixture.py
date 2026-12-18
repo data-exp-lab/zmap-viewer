@@ -9,7 +9,7 @@ from pathlib import Path
 import laspy
 import numpy as np
 
-FIXTURES = Path(__file__).resolve().parents[2] / "src" / "remote" / "ept" / "__fixtures__"
+FIXTURES = Path(__file__).resolve().parents[2] / "packages" / "remote" / "src" / "ept" / "__fixtures__"
 SCALE = 0.01
 OFFSET = (-9_815_000.0, 4_870_000.0, 100.0)
 # Classes repeat with this cycle: per 10 points, three 1, four 2, one 7 and two 18.

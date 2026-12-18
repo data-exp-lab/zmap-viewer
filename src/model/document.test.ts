@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it, vi } from 'vitest';
-import { COLORMAPS } from './colormaps';
+import { COLORMAPS } from '@data-exp-lab/layers';
 import { diffDocuments } from './diff';
 import { COUNTY_LINES, defaultLayerSettings, documentFor, emptyDocument, STATE_LINES, upgradeDocument, validateDocument, type ViewerDocument } from './document';
 import { DocumentStore } from './store';

@@ -1,6 +1,5 @@
 <script lang="ts">
-import type { RemoteState } from '../remote/controller';
-import type { SettingField } from '../remote/types';
+import { type RemoteState, type SettingField, statusLines } from '@data-exp-lab/remote';
 
 /** A remote layer's fetching, for the properties panel; its display settings are edited as any layer's. */
 export interface RemoteRow {
@@ -21,8 +20,7 @@ export interface RemoteRow {
 
 <script setup lang="ts">
 import { computed } from 'vue';
-import { statusLines } from '../remote/format';
-import { formatFeet } from '../scene/colorMap';
+import { formatFeet } from '@data-exp-lab/layers';
 
 const props = defineProps<{ row: RemoteRow }>();
 const emit = defineEmits<{

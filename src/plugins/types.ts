@@ -7,7 +7,7 @@
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { Change, ViewerDocument } from '../model/document';
-import type { RemoteSource } from '../remote/types';
+import type { RemoteSource } from '@data-exp-lab/remote';
 import type { DocumentStore } from '../model/store';
 import type { EngineStatus, SceneEngine } from '../scene/engine';
 import type { Preferences } from '../settings';

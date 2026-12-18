@@ -1,6 +1,6 @@
 import { createLazPerf } from 'laz-perf/lib/worker';
 import wasmUrl from 'laz-perf/lib/worker/laz-perf.wasm?url';
-import { createHandler, type WorkerRequest } from './handler';
+import { createHandler, type WorkerRequest } from '@data-exp-lab/remote';
 
 const handle = createHandler(
   {

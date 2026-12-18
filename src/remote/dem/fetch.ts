@@ -1,6 +1,6 @@
 /** Fetches a planned DEM image and decodes it into a positioned grid. */
 import { fromArrayBuffer } from 'geotiff';
-import type { RemoteFetch } from '../types';
+import type { RemoteFetch } from '@data-exp-lab/remote';
 import type { DemPlan, DemRequest } from './plan';
 
 /** Pixel (column, row) is centered at (x0 + (column + 0.5) dx, y0 - (row + 0.5) dy). */

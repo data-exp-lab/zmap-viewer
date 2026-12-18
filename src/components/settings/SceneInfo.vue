@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /** A summary of the scene: what the dataset is, where it lies, and what it holds. */
 import { computed } from 'vue';
-import type { LayerKind } from '../../model/document';
+import type { LayerKind } from '@data-exp-lab/layers';
 import type { ViewerContext } from '../../plugins/types';
-import { formatFeet } from '../../scene/colorMap';
+import { formatFeet } from '@data-exp-lab/layers';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 

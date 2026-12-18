@@ -6,7 +6,7 @@ import type { DataSource } from '../data/droppedFiles';
 import { DocumentError, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
-import type { RemoteSource } from '../remote/types';
+import type { RemoteSource } from '@data-exp-lab/remote';
 import { SceneEngine, type EngineStatus } from '../scene/engine';
 import NavControls from './NavControls.vue';
 import Minimap from './Minimap.vue';

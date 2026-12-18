@@ -4,7 +4,7 @@
  * shared link carries the document, never these. Read back through {@link readPreferences},
  * which keeps what is valid and puts defaults in place of the rest.
  */
-import { COLORMAPS, DEFAULT_COLORMAP, type ColormapName } from './model/colormaps';
+import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP } from '@data-exp-lab/layers';
 import { DEFAULT_VE, emptyDocument, VE_RANGE, type ViewerDocument } from './model/document';
 
 /** `map`: the ground stays level and you look around it (@data-exp-lab/navigation). `trackball`: vtk.js's free rotation. */

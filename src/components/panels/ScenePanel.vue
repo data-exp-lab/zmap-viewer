@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** What applies to the whole scene: vertical exaggeration and how surfaces are colored. */
-import { COLORMAPS, formatFeet } from '../../scene/colorMap';
+import { COLORMAPS, formatFeet } from '@data-exp-lab/layers';
 import { VE_RANGE } from '../../model/document';
 import type { ViewerContext } from '../../plugins/types';
 

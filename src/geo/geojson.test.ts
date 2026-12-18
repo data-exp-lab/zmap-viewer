@@ -1,7 +1,7 @@
 import { contoursToGeoJson, drapedPolylines, FEET_TO_METERS, linesFeature, parseGeoJson } from '@data-exp-lab/geo';
 import { describe, expect, it } from 'vitest';
 import { contourGrid } from '../analysis/contours';
-import { drapeLines, projectLines } from '../scene/boundaries/drape';
+import { drapeLines, projectLines } from '@data-exp-lab/layers';
 
 /** Scene units are thousandths of a degree; lon/lat outside [-10, 10] cannot be mapped. */
 const transform = {

@@ -2,7 +2,7 @@
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { toProjectEntry, type BoundaryFeature } from '../src/remote/ept/index.ts';
+import { type BoundaryFeature, toProjectEntry } from '@data-exp-lab/remote';
 
 const INDEX_URL = 'https://raw.githubusercontent.com/hobu/usgs-lidar/master/boundaries/resources.geojson';
 const OUT_PATH = resolve(import.meta.dirname, '../src/remote/ept/il-index.json');
