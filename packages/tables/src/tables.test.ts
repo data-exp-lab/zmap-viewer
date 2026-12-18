@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { tableFromIPC, tableToIPC } from 'apache-arrow';
+import { Bool, Date_, DateUnit, Field, Float64, Int64, List, Table, tableFromIPC, tableToIPC, vectorFromArray } from 'apache-arrow';
+import { fromArrow } from './fromArrow.ts';
 import { toArrow } from './arrow.ts';
 import { cellValue, rowRecord, summarizeColumn, takeRows } from './columns.ts';
 import { detectDelimiter, MAX_COLUMNS, readDelimited } from './delimited.ts';
@@ -96,5 +97,30 @@ describe('toArrow', () => {
     const table = await toArrow(t);
     const values = t.columns[0].type === 'number' ? t.columns[0].values : null;
     expect(table.getChild('v')?.data[0].values.buffer).toBe(values?.buffer);
+  });
+});
+
+describe('fromArrow', () => {
+  it('reads back what toArrow writes', async () => {
+    const t = readDelimited(CSV);
+    const back = await fromArrow(tableFromIPC(tableToIPC(await toArrow(t))));
+    expect(back.rows).toBe(3);
+    expect(back.skipped).toEqual([]);
+    expect(back.columns.map((c) => [c.name, c.type])).toEqual(t.columns.map((c) => [c.name, c.type]));
+    expect(rowRecord(back, 1)).toEqual(rowRecord(t, 1));
+  });
+
+  it('turns integers, dates and booleans into numbers and categories, and skips lists', async () => {
+    const table = new Table({
+      n: vectorFromArray([1n, null, 3n], new Int64()),
+      d: vectorFromArray([new Date(0), new Date(86_400_000), null], new Date_(DateUnit.MILLISECOND)),
+      ok: vectorFromArray([true, false, null], new Bool()),
+      l: vectorFromArray([[1], [2], []], new List(new Field('item', new Float64()))),
+    });
+    const back = await fromArrow(table);
+    expect(back.skipped).toEqual(['l']);
+    expect(rowRecord(back, 0)).toEqual({ n: 1, d: 0, ok: 'true' });
+    expect(rowRecord(back, 1)).toEqual({ n: null, d: 86_400_000, ok: 'false' });
+    expect(rowRecord(back, 2)).toEqual({ n: 3, d: null, ok: null });
   });
 });
