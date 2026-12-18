@@ -1,4 +1,5 @@
 import type { DataType } from '../data/dataTypes';
+import type { HoleSchema } from '@data-exp-lab/formats';
 import type {
   CommandContribution,
   CommandGroup,
@@ -54,6 +55,12 @@ export class PluginRegistry {
       .flatMap((p) => p.panels ?? [])
       .filter((c) => c.location === location && (c.when?.(ctx) ?? true))
       .sort(byOrder);
+  }
+
+  /** Enabled plugins' hole schemas: other plugins' before the built-in presets, so theirs win. */
+  holeSchemas(): HoleSchema[] {
+    const ordered = [...this.active.filter((p) => !p.builtin), ...this.active.filter((p) => p.builtin)];
+    return ordered.flatMap((p) => p.holeSchemas ?? []);
   }
 
   /** An enabled plugin's data type, by id. */

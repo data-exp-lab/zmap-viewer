@@ -3,7 +3,10 @@ export { parseZmap, type ZmapGrid } from './zmap.ts';
 export { DEFAULT_FORMAT, GRID_READERS, gridReader, type GridReader } from './readers.ts';
 export { checkedGrid, checkGeometry, MAX_SURFACE_NODES, type GridGeometry } from './gridSurface.ts';
 export {
+  csvHeader,
   detectColumns,
+  findHoleSchema,
+  schemaMatches,
   MAX_HOLE_ROWS,
   MAX_HOLES,
   propertySummary,
@@ -12,7 +15,10 @@ export {
   type Hole,
   type HoleSet,
   type HoleStatus,
+  type HoleSchema,
   type HoleTable,
+  type ReadHoleOptions,
+  type ToLonLat,
   type HoleValues,
   type LengthUnit,
   type PropertyInfo,
@@ -20,3 +26,4 @@ export {
   type PropertySummary,
   type ValueType,
 } from './holes.ts';
+export { HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';

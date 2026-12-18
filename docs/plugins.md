@@ -43,6 +43,27 @@ export const measurePlugin: ViewerPlugin = {
 
 The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.vue` passes the Python and SQL plugins this way. Hosts that should not bundle a plugin, such as the notebook widget, simply leave it out.
 
+### Hole schemas
+
+A plugin that knows a family of drilled-hole tables contributes a `HoleSchema` (from `@data-exp-lab/formats`). It gives each role's column names, the columns to ignore, the depth unit, the CRS of x/y, the properties to list first, and the column signatures that recognise the tables:
+
+```ts
+holeSchemas: [
+  {
+    id: 'my-survey',
+    title: 'My survey boreholes',
+    columns: { hole: ['WELL_NO'], x: ['EAST'], y: ['NORTH'], from: ['TOP_FT'], to: ['BOT_FT'], elevation: ['KB'] },
+    ignore: ['TOP_M', 'BOT_M'],
+    unit: 'ft',
+    crs: 'EPSG:26915',
+    preferred: ['UNIT'],
+    recognize: [['WELL_NO', 'TOP_FT', 'BOT_FT'], ['WELL_NO', 'EAST', 'NORTH']],
+  },
+],
+```
+
+A layout's hole set names a schema by id, or the first schema whose signatures every table matches is used. Schemas from other plugins are tried before the built-in presets (`HOLE_SCHEMAS`, such as `isgs-geostorm`).
+
 ### Commands, keys and buttons
 
 Every command is in the **command palette** (Ctrl+Shift+P or Ctrl+K, ⌘ on a Mac, or F1, or "Commands" in the toolbar). The palette finds commands by fuzzy matching on title, plugin and description, and shows their bindings. Each panel also gets a command that shows or hides it (`panel:<id>`).

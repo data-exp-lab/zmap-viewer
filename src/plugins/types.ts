@@ -8,6 +8,7 @@
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { DataType } from '../data/dataTypes';
+import type { HoleSchema } from '@data-exp-lab/formats';
 import type { Change, ViewerDocument } from '../model/document';
 import type { RemoteSource } from '@data-exp-lab/remote';
 import type { DocumentStore } from '../model/store';
@@ -122,6 +123,8 @@ export interface ViewerPlugin {
   settings?: SettingsContribution[];
   /** Data types, by id; a dataset's layout names one for each entry of its `data`. */
   dataTypes?: DataType[];
+  /** Layouts of drilled-hole tables (see HoleSchema); a hole set names one, or one is found from its columns. */
+  holeSchemas?: HoleSchema[];
 }
 
 /** Opening and closing panels. A side panel and a bottom panel can be open at once, one of each. */

@@ -4,6 +4,7 @@
 import { defineAsyncComponent } from 'vue';
 import LayersPanel from '../components/panels/LayersPanel.vue';
 import ScenePanel from '../components/panels/ScenePanel.vue';
+import { HOLE_SCHEMAS } from '@data-exp-lab/formats';
 import { pointTablesPlugin } from './pointTables';
 import type { ViewerContext, ViewerPlugin } from './types';
 
@@ -26,6 +27,8 @@ export const corePlugin: ViewerPlugin = {
   title: 'Viewer',
   description: 'Layers, scene settings, saved views and the camera.',
   builtin: true,
+  // Preset layouts of drilled-hole tables; other plugins add their own.
+  holeSchemas: [...HOLE_SCHEMAS],
   panels: [
     { id: 'layers', title: 'Layers', icon: 'layers', location: 'side', component: LayersPanel, order: 0, keys: ['Alt+Digit1'] },
     { id: 'scene', title: 'Scene', icon: 'scene', location: 'side', component: ScenePanel, order: 10, keys: ['Alt+Digit2'] },

@@ -7,7 +7,8 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
+import { csvHeader, findHoleSchema, gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSchema, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
+import { lonLatProjector } from '@data-exp-lab/geo';
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
@@ -153,6 +154,8 @@ export interface EngineOptions {
   navigation?: NavigationMode;
   /** Data types that read the layout's `data` entries, from the enabled plugins. */
   dataTypes?: readonly DataType[];
+  /** Layouts of drilled-hole tables, tried in order when a hole set names none. */
+  holeSchemas?: readonly HoleSchema[];
 }
 
 export type { NavigationMode };
@@ -210,6 +213,7 @@ export class SceneEngine {
   private readonly initialView?: ViewerDocument;
   private readonly sources: RemoteSource<object>[];
   private readonly dataTypes: readonly DataType[];
+  private readonly holeSchemas: readonly HoleSchema[];
 
   private grw: vtkGenericRenderWindow;
   private resizeObserver: ResizeObserver;
@@ -272,6 +276,7 @@ export class SceneEngine {
     this.initialView = opts.initialView;
     this.sources = opts.sources;
     this.dataTypes = opts.dataTypes ?? [];
+    this.holeSchemas = opts.holeSchemas ?? [];
 
     this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUNDS[opts.theme ?? 'dark'], listenWindowResize: false });
     this.grw.setContainer(container);
@@ -1052,7 +1057,12 @@ export class SceneEngine {
           return { name: file, text: await response.text() };
         }),
       );
-      set = readHoleTables(tables, { unit: layout.unit });
+      const schema = layout.schema
+        ? (this.holeSchemas.find((s) => s.id === layout.schema) ?? null)
+        : findHoleSchema(this.holeSchemas, tables.map((t) => csvHeader(t.text)));
+      if (layout.schema && !schema) throw new Error(`no hole schema ${layout.schema}; is its plugin turned on?`);
+      const crs = layout.crs ?? schema?.crs;
+      set = readHoleTables(tables, { unit: layout.unit, schema: schema ?? undefined, toLonLat: crs ? lonLatProjector(crs) : undefined });
     } catch (err) {
       console.error(`hole set ${layout.id}:`, err);
       return;

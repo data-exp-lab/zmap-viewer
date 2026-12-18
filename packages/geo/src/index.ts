@@ -50,3 +50,4 @@ export {
   type GeoJsonShapes,
   type LonLat,
 } from './geojson.ts';
+export { crsDefinition, lonLatProjector } from './projector.ts';
