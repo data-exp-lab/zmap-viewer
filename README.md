@@ -155,7 +155,7 @@ Shown remote layers that have data always share one color range covering all of 
 
 The boundary drape's "Flat, top of data" plane rises above the highest point of the shown remote layers, so lines stay visible over them.
 
-To add a source, implement `RemoteSource` (`src/remote/types.ts`) and add it to `src/remote/sources.ts`.
+To add a source, implement `RemoteSource` (from `@data-exp-lab/remote`) and add it to `src/remote/sources.ts`. The controller and the EPT reader are in that package; which services the viewer uses (the ISGS DEM and the Illinois 3DEP index) is set in `src/remote/`.
 
 ## Restricted data and AI assistants
 

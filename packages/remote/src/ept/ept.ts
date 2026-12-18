@@ -1,6 +1,6 @@
 /** Entwine Point Tile (EPT) metadata and lazy hierarchy loading. */
 import type { Vec3 } from '@data-exp-lab/core';
-import type { RemoteFetch } from '../types';
+import type { RemoteFetch } from '../types.ts';
 
 /** [xmin, ymin, zmin, xmax, ymax, zmax]: x/y in EPSG:3857, z in meters. */
 export type Bounds3 = [number, number, number, number, number, number];
@@ -275,4 +275,3 @@ export class EptCache {
 }
 
 /** Lives as long as the page. */
-export const eptCache = new EptCache((url, init) => fetch(url, init));

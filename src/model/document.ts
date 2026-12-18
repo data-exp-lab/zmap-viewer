@@ -1,4 +1,4 @@
-import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP, FLAT_TARGET_ID } from '@data-exp-lab/layers';
+import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP, FLAT_TARGET_ID, type LayerKind } from '@data-exp-lab/layers';
 import { isNum, isObject } from '@data-exp-lab/core';
 import { isCameraState, type CameraState } from '@data-exp-lab/navigation';
 
@@ -64,8 +64,6 @@ export interface SceneSettings {
   surfacesShareScale: boolean;
 }
 
-export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole';
-export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole'];
 
 export interface SurfaceSettings {
   kind: 'surface';

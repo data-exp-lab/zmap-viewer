@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Footprint } from '@data-exp-lab/geo';
-import { layerDataSize, type LayerData } from '../data/layerData';
-import { coerceSetting, RemoteLayerController, type RemoteView } from './controller';
-import { POINT_MEMORY_BYTES, type Progress, type RemotePlan, type RemoteSource, type SettingField } from './types';
+import { layerDataSize, type LayerData } from '@data-exp-lab/layers';
+import { coerceSetting, RemoteLayerController, type RemoteView } from './controller.ts';
+import { POINT_MEMORY_BYTES, type Progress, type RemotePlan, type RemoteSource, type SettingField } from './types.ts';
 
 interface Settings {
   spacing: number;

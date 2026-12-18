@@ -1,5 +1,5 @@
 import type { Footprint } from '@data-exp-lab/geo';
-import { layerDataSize, type LayerData } from '../data/layerData';
+import { layerDataSize, type LayerData } from '@data-exp-lab/layers';
 import {
   POINT_MEMORY_BYTES,
   type Progress,
@@ -8,7 +8,7 @@ import {
   type RemoteSource,
   type SettingField,
   type SettingValue,
-} from './types';
+} from './types.ts';
 
 export const REPLAN_DEBOUNCE_MS = 300;
 

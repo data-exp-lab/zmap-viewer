@@ -2,11 +2,11 @@ import proj4 from 'proj4';
 import { describe, expect, it, vi } from 'vitest';
 import type { Footprint } from '@data-exp-lab/geo';
 import type { Point2 } from '@data-exp-lab/core';
-import type { RemoteFetch } from '../types';
-import { EptCache, type Bounds3 } from './ept';
-import type { EptProject, Ring } from './index';
-import { POINT_MEMORY_BYTES } from '../types';
-import { DEFAULT_EPT_SETTINGS, GROUND_ONLY_MEMORY_NOTE, eptFetchArea, planEpt, ringIntersectsPolygon, type EptSettings } from './plan';
+import type { RemoteFetch } from '../types.ts';
+import { EptCache, type Bounds3 } from './ept.ts';
+import type { EptProject, Ring } from './index.ts';
+import { POINT_MEMORY_BYTES } from '../types.ts';
+import { DEFAULT_EPT_SETTINGS, GROUND_ONLY_MEMORY_NOTE, eptFetchArea, planEpt, ringIntersectsPolygon, type EptSettings } from './plan.ts';
 
 const X = -9_900_000;
 const Y = 4_800_000;

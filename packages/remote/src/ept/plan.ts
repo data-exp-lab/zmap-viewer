@@ -2,10 +2,10 @@
 import proj4 from 'proj4';
 import type { SceneTransform, Footprint } from '@data-exp-lab/geo';
 import type { Point2 } from '@data-exp-lab/core';
-import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
-import { nodeBounds, nodeSpacing, type EptCache, type EptDataset, type EptNode } from './ept';
-import { contains, ringIntersectsPolygon } from './geometry';
-import type { EptProject, Ring } from './index';
+import { POINT_MEMORY_BYTES, type RemotePlan } from '../types.ts';
+import { nodeBounds, nodeSpacing, type EptCache, type EptDataset, type EptNode } from './ept.ts';
+import { contains, ringIntersectsPolygon } from './geometry.ts';
+import type { EptProject, Ring } from './index.ts';
 
 export { ringIntersectsPolygon };
 

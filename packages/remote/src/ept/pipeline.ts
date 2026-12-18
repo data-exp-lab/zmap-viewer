@@ -3,10 +3,10 @@ import type { LazPerf } from 'laz-perf';
 import type { SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '@data-exp-lab/core';
 import type { PointCloudData } from '@data-exp-lab/layers';
-import type { Progress, RemoteFetch } from '../types';
-import { decodeLaz, type DecodeOptions } from './decode';
-import { contains } from './geometry';
-import type { Ring } from './index';
+import type { Progress, RemoteFetch } from '../types.ts';
+import { decodeLaz, type DecodeOptions } from './decode.ts';
+import { contains } from './geometry.ts';
+import type { Ring } from './index.ts';
 
 export const NODE_CONCURRENCY = 6;
 

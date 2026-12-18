@@ -1,14 +1,23 @@
 import { readFileSync } from 'node:fs';
 import { createLazPerf } from 'laz-perf';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '@data-exp-lab/core';
-import type { Progress, RemoteFetch } from '../types';
-import { createEptFetcher, type EptWorker } from './fetch';
-import { createHandler, type WorkerRequest } from './handler';
-import { NODE_CONCURRENCY } from './pipeline';
-import type { EptPlan } from './plan';
+import type { Progress, RemoteFetch } from '../types.ts';
+import { createEptFetcher, type EptWorker } from './fetch.ts';
+import { createHandler, type WorkerRequest } from './handler.ts';
+import { NODE_CONCURRENCY } from './pipeline.ts';
+import type { EptPlan } from './plan.ts';
+
+/** A WGS84 transverse Mercator in US feet. */
+const SYNTHETIC_PRJ =
+  'PROJCS["Synthetic_Transverse_Mercator",' +
+  'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
+  'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
+  'PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],' +
+  'PARAMETER["Central_Meridian",-88.3],PARAMETER["Scale_Factor",1.0],' +
+  'PARAMETER["Latitude_Of_Origin",39.3],' +
+  'UNIT["Foot_US",0.3048006096012192]]';
 
 const BASE = 'https://example.invalid/IL_Made_Up_2021/';
 const laz = readFileSync(new URL('./__fixtures__/synthetic.laz', import.meta.url));

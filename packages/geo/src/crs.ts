@@ -78,7 +78,9 @@ export function datumFamily(prjText: string): DatumFamily {
 
 async function registerGrid(data: ArrayBuffer): Promise<void> {
   const tiff = await fromArrayBuffer(data);
-  await proj4.nadgrid(CONUS_GRID_KEY, tiff).ready;
+  // Under Node resolution proj4's typings see geotiff's CommonJS declarations and this module its
+  // ESM ones: the same class, typed twice.
+  await proj4.nadgrid(CONUS_GRID_KEY, tiff as unknown as Parameters<typeof proj4.nadgrid>[1]).ready;
 }
 
 function datumReport(family: DatumFamily, name: string, gridError?: string): Pick<SceneTransform, 'datumStatus' | 'datumWarning'> {

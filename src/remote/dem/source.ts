@@ -1,5 +1,5 @@
 /** The ISGS statewide lidar DEM as a remote layer. */
-import type { RemoteSource } from '../types';
+import type { RemoteSource } from '@data-exp-lab/remote';
 import { fetchDemGrid } from './fetch';
 import { DEFAULT_DEM_SETTINGS, demFetchArea, planDem, type DemPlan, type DemSettings } from './plan';
 import { demGridToPoints } from './points';

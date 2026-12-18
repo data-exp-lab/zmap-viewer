@@ -1,6 +1,6 @@
 import { writeArrayBuffer } from 'geotiff';
 import { describe, expect, it, vi } from 'vitest';
-import type { RemoteFetch } from '../types';
+import type { RemoteFetch } from '@data-exp-lab/remote';
 import { fetchDemGrid } from './fetch';
 import type { DemRequest } from './plan';
 

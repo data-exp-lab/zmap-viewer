@@ -3,8 +3,8 @@ import type { LazPerf } from 'laz-perf';
 import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '@data-exp-lab/core';
 import type { PointCloudData } from '@data-exp-lab/layers';
-import type { Progress, RemoteFetch } from '../types';
-import { loadNodes, type NodeRequest } from './pipeline';
+import type { Progress, RemoteFetch } from '../types.ts';
+import { loadNodes, type NodeRequest } from './pipeline.ts';
 
 export type WorkerRequest =
   | ({ type: 'init'; origin: Vec3 } & SceneTransform['definition'])

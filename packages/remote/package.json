@@ -1,0 +1,17 @@
+{
+  "name": "@data-exp-lab/remote",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remote layers fetched for the current view: a controller that plans, budgets, confirms and loads them, and USGS 3DEP lidar from Entwine Point Tiles (hierarchy, planning, LAZ decoding in a worker).",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@data-exp-lab/core": "0.1.0",
+    "@data-exp-lab/geo": "0.1.0",
+    "@data-exp-lab/layers": "0.1.0",
+    "laz-perf": "^0.0.7",
+    "proj4": "^2.23.0"
+  }
+}

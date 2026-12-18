@@ -1,6 +1,6 @@
 /** Plans an `exportImage` request against the ISGS statewide lidar DEM for a view footprint. */
 import type { SceneTransform, Footprint } from '@data-exp-lab/geo';
-import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
+import { POINT_MEMORY_BYTES, type RemotePlan } from '@data-exp-lab/remote';
 
 export const DEM_SERVICE_URL =
   'https://data.isgs.illinois.edu/arcgis/rest/services/Elevation/IL_Statewide_Lidar_DEM_WGS/ImageServer';

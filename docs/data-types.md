@@ -13,7 +13,7 @@ Every layer goes through one model, whatever its data's origin:
   remote sources' fetch settings (outline, and the source's own settings). Version 1 documents,
   views and links are upgraded when read (`upgradeDocument`): the state and county lines become
   the layers `census-state` and `census-county`.
-- **Origin** (`src/data/layerData.ts`) only says where the data came from: `dataset`, `remote`,
+- **Origin** (`src/data/layerData.ts`; kinds and data are in `@data-exp-lab/layers`) only says where the data came from: `dataset`, `remote`,
   `bundled` (the Census lines) or `put`. It is not in the document, so a saved view applies to
   whatever layers a viewer has.
 - **Data** (`LayerData`) is per kind: a `RegularGrid`, a point cloud, or polylines in lon/lat or

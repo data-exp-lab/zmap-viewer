@@ -1,7 +1,4 @@
-import type { LayerKind } from '../model/document';
-import type { PointCloudData, Line2 } from '@data-exp-lab/layers';
-import type { TileSource, GeoRaster } from '@data-exp-lab/geo';
-import type { RegularGrid, Hole, HoleSet } from '@data-exp-lab/formats';
+import type { LayerKind } from '@data-exp-lab/layers';
 
 /**
  * Layers, wherever their data comes from. Every layer has a kind, which decides how it is drawn
@@ -29,37 +26,4 @@ export interface LayerInfo {
   attribution?: string;
   /** Layers listed together, such as the holes of one hole set: picking the group picks them all. */
   group?: { id: string; label: string };
-}
-
-/**
- * A layer's data, by kind. Data stays out of the document. A tiled image holds a tile source
- * rather than pixels; see docs/data-types.md.
- */
-export type LayerData =
-  | { kind: 'surface'; grid: RegularGrid }
-  | { kind: 'points'; points: PointCloudData }
-  /** Polylines in WGS84 lon/lat (projected with the scene's CRS) or already in scene x/y. */
-  | { kind: 'lines'; lines: Line2[]; coordinates: 'lonlat' | 'scene' }
-  /** A whole image in its own CRS: 1 band (gray), 2 (gray, alpha), 3 (RGB) or 4 (RGBA). */
-  | { kind: 'image'; raster: GeoRaster }
-  /** A tiled image with overviews, loaded a tile at a time for the view. */
-  | { kind: 'image'; tiles: TileSource }
-  /** One drilled hole, with the set it belongs to: holes of a set share color scales and categories. */
-  | { kind: 'hole'; hole: Hole; set: HoleSet };
-
-/** Grid nodes, points or line vertices: what a layer's data holds, for progress and budgets. */
-export function layerDataSize(data: LayerData): number {
-  switch (data.kind) {
-    case 'surface':
-      return data.grid.nx * data.grid.ny;
-    case 'points':
-      return data.points.elevations.length;
-    case 'lines':
-      return data.lines.reduce((n, l) => n + l.length, 0);
-    case 'image':
-      if ('tiles' in data) return (data.tiles.levels[0]?.width ?? 0) * (data.tiles.levels[0]?.height ?? 0);
-      return data.raster.width * data.raster.height;
-    case 'hole':
-      return Object.values(data.hole.values).reduce((n, v) => n + v.from.length, 0);
-  }
 }

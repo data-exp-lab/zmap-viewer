@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { RemoteFetch } from '../types';
+import type { RemoteFetch } from '../types.ts';
 import {
   EptCache,
   EptHierarchy,
@@ -8,7 +8,7 @@ import {
   parseEptMetadata,
   ROOT_KEY,
   type Bounds3,
-} from './ept';
+} from './ept.ts';
 
 const BASE = 'https://example.invalid/IL_Made_Up_2021/';
 const CUBE: Bounds3 = [1000, 2000, -512, 2024, 3024, 512];

@@ -1,5 +1,5 @@
-import type { LoadedSummary, RemoteState } from './controller';
-import type { RemoteEstimate, RemotePlan } from './types';
+import type { LoadedSummary, RemoteState } from './controller.ts';
+import type { RemoteEstimate, RemotePlan } from './types.ts';
 
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1 });
 

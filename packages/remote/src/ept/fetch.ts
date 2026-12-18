@@ -2,11 +2,11 @@
 import type { SceneTransform } from '@data-exp-lab/geo';
 import type { Vec3 } from '@data-exp-lab/core';
 import type { PointCloudData } from '@data-exp-lab/layers';
-import type { Progress, RemoteContext } from '../types';
-import type { WorkerRequest, WorkerResponse } from './handler';
-import { concatPoints, type NodeRequest } from './pipeline';
-import type { EptPlan } from './plan';
-import { recordTransfer } from './sizes';
+import type { Progress, RemoteContext } from '../types.ts';
+import type { WorkerRequest, WorkerResponse } from './handler.ts';
+import { concatPoints, type NodeRequest } from './pipeline.ts';
+import type { EptPlan } from './plan.ts';
+import { recordTransfer } from './sizes.ts';
 
 export interface EptWorker {
   postMessage(request: WorkerRequest): void;
@@ -124,6 +124,5 @@ export function createEptFetcher(createWorker: () => EptWorker, record: typeof r
   };
 }
 
-export const fetchEptPoints = createEptFetcher(
-  () => new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }),
-);
+/** Fetches a plan's points: what {@link createEptFetcher} returns. */
+export type EptPointFetcher = ReturnType<typeof createEptFetcher>;

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { clearMeasuredSizes, measuredBytesPerPoint, recordTransfer } from './sizes';
+import { clearMeasuredSizes, measuredBytesPerPoint, recordTransfer } from './sizes.ts';
 
 afterEach(clearMeasuredSizes);
 

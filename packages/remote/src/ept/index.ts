@@ -1,4 +1,7 @@
-/** The committed index of Illinois USGS 3DEP Entwine Point Tile (EPT) projects. Built by `scripts/make-3dep-index.ts`. */
+/**
+ * An index of USGS 3DEP Entwine Point Tile (EPT) projects: names, URLs, years and simplified
+ * boundaries, built from the USGS boundaries GeoJSON with {@link toProjectEntry}.
+ */
 import proj4 from 'proj4';
 
 export const MAX_RING_VERTICES = 64;

@@ -2,7 +2,8 @@
  * Layers between the widget and Python: layers sent to the kernel, and layers received from it.
  * Everything received is checked before it reaches the scene. See docs/widget-protocol.md.
  */
-import type { LayerData, LayerInfo } from '../data/layerData';
+import type { LayerData } from '@data-exp-lab/layers';
+import type { LayerInfo } from '../data/layerData';
 import { checkedGrid, checkGeometry, type GridGeometry, type RegularGrid } from '@data-exp-lab/formats';
 import type { Line2 } from '@data-exp-lab/layers';
 

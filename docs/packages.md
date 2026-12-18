@@ -4,11 +4,12 @@ Parts of the viewer that other projects may use live in `packages/` as npm works
 
 | Package | What | Depends on |
 | --- | --- | --- |
-| `core` | `Vec3`, `Bounds`, `Box`, `Point2`; guards for untrusted values | nothing |
+| `core` | `Vec3`, `Bounds`, `Box`, `Point2`, the `Fetch` loaders take; guards for untrusted values | nothing |
 | `spacemouse` | 3Dconnexion SpaceMouse over WebHID: reports, normalized six axes, buttons, connection. `/electron`: choosing and allowing the device in Electron's main process | nothing |
 | `formats` | `RegularGrid` and sampling, ZMAP parsing, grid readers by format name, checked grids from untrusted values (Python), drilled-hole tables from CSV (columns found by name, samples and intervals) | `d3-dsv` |
 | `geo` | Coordinate systems and datums with proj4 (WKT `.prj`, the NAD27 grid shift, honest reports of what was applied), geo-registered rasters, GeoTIFF and Cloud-Optimized GeoTIFF reading with tiles over HTTP ranges, view footprints, tile planning and a tile cache, selections, GeoJSON in and out | `core`, `formats`, `proj4`, `geotiff` |
 | `layers` | What to draw for each kind of layer, renderer-neutral: draping lines and images on height fields, image meshes and tile mosaics, colormap names, color scales and categories, point-cloud statistics, drilled-hole geometry, picking maths. `/vtk`: the vtk.js view of each kind (surface, point cloud, lines, holes, image, tiled image) and colormap lookup tables | `core`, `formats`, `geo`; vtk.js (optional, `/vtk` only) |
+| `remote` | Layers fetched for the view: `RemoteSource` and a controller that plans, checks the budget, asks for confirmation and loads; status text. USGS 3DEP lidar from Entwine Point Tiles over any project index: hierarchy and planning, newest-project selection, LAZ decoding in a worker the app creates (`createEptFetcher`, `createHandler`) | `core`, `geo`, `layers`, `laz-perf`, `proj4` |
 | `navigation` | Map-style camera: camera state and domain frame, moves (orbit, look, drag the ground, zoom toward, fly), the gesture controller for mouse, touch and keys, six-axis rates, eased motion. `/vtk`: vtk.js camera, rays and depth picks | `core`; vtk.js (optional, `/vtk` only) |
 
 The SpaceMouse driver does not know about navigation, and navigation does not know about the SpaceMouse: the driver reports axes, `ratesFromSixAxis` maps any six-axis device's axes to camera rates. Navigation talks to the renderer only through `NavigationHost` (camera, ray, pick), so it can serve vtk.js, three.js, Cesium or a 2D map.
@@ -17,15 +18,15 @@ The SpaceMouse driver does not know about navigation, and navigation does not kn
 
 ## Planned
 
-In this order, each in its own change, with the app working after each:
-1. **`remote`**: streamed sources (3DEP EPT/LAZ point clouds, DEM) and their planner.
-2. **`catalog`**: STAC search and spatial queries.
+- **`catalog`**: STAC search and spatial queries, once that work is merged.
+- **A DEM source for any ArcGIS ImageServer:** the DEM layer in `src/remote/dem/` is written for one service (its URL, extent and pixel size); with those as options it can join `remote`.
 
 Staying in the app for now:
 - **The viewer document, store and sync:** their shape is this app's.
 - **The dataset `layout.json` and its loading:** a convention of this viewer, until another app shares it.
 - **The engine:** it is what ties the others together.
 - **The minimap and the remote fetch outline:** views of this app's state.
+- **Which remote services the app offers:** `src/remote/sources.ts`, with the Illinois 3DEP index and the worker that loads the LAZ decoder (bundler-specific: it imports the `.wasm` with `?url`).
 - **The plugin workbench:** it can become a package once a second app wants it.
 
 ## Working on a package

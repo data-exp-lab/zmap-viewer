@@ -25,7 +25,7 @@ inputs:
     changes: static
     mode: >-
       fetched by the viewer at scene load, only for NAD27 datasets; a cropped copy for tests is in
-      src/geo/__fixtures__/
+      packages/geo/src/__fixtures__/
     status: public domain
   - name: ISGS statewide lidar DEM
     location: https://data.isgs.illinois.edu/arcgis/rest/services/Elevation/IL_Statewide_Lidar_DEM_WGS/ImageServer

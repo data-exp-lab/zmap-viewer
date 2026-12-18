@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { RemoteState } from './controller';
-import { formatEstimate, NOT_CHECKED, statusLines } from './format';
+import type { RemoteState } from './controller.ts';
+import { formatEstimate, NOT_CHECKED, statusLines } from './format.ts';
 
 const base: RemoteState<object> = {
   status: 'ready',

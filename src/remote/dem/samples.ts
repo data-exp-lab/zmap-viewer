@@ -1,5 +1,5 @@
 /** Ground elevations at points from the DEM service's `getSamples` operation: one request per batch of points. */
-import type { RemoteFetch } from '../types';
+import type { RemoteFetch } from '@data-exp-lab/remote';
 import { DEM_SERVICE_URL } from './plan';
 
 /** Points per request: `getSamples` takes the points in the query, which servers cap in length. */

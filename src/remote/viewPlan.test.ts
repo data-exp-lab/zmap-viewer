@@ -5,10 +5,7 @@ import { computeFootprint, createSceneTransform, DEFAULT_GROUND_FT, type Footpri
 import type { Box } from '@data-exp-lab/core';
 import type { Vec3 } from '@data-exp-lab/core';
 import { DEM_MAX_HEIGHT, DEM_MAX_WIDTH, planDem } from './dem/plan';
-import { EptCache, type Bounds3 } from './ept/ept';
-import type { EptProject } from './ept/index';
-import { DEFAULT_EPT_SETTINGS, planEpt } from './ept/plan';
-import type { RemoteFetch } from './types';
+import { type Bounds3, DEFAULT_EPT_SETTINGS, EptCache, type EptProject, planEpt, type RemoteFetch } from '@data-exp-lab/remote';
 
 /** As in `ZmapScene.vue`. */
 const VE = 25;

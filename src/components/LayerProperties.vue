@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
+import { coerceSetting, type RemoteSource } from '@data-exp-lab/remote';
 import { HOLE_WIDTH_RANGE, LINE_WIDTH_RANGE, POINT_SIZE_RANGE, type LayerSettings, type ViewerDocument } from '../model/document';
 import { categoryColors, type ColormapName, COLORMAPS, FLAT_TARGET_ID } from '@data-exp-lab/layers';
 import { buildElevationLut, cssGradient } from '@data-exp-lab/layers/vtk';
 import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
-import { coerceSetting } from '../remote/controller';
-import type { RemoteSource } from '../remote/types';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
 import type { PanelActions } from '../plugins/types';

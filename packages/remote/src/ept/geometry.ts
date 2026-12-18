@@ -1,5 +1,5 @@
 /** Polygon tests shared by the planner and the worker. No dependencies, so the worker can load it. */
-import type { Ring } from './index';
+import type { Ring } from './index.ts';
 
 function segmentsCross(a: number[], b: number[], c: number[], d: number[]): boolean {
   const side = (p: number[], q: number[], r: number[]) =>

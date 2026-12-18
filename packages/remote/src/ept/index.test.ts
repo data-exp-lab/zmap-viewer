@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_RING_VERTICES, parseProjectYear, simplifyRing, toProjectEntry, type Ring } from './index';
+import { MAX_RING_VERTICES, parseProjectYear, simplifyRing, toProjectEntry, type Ring } from './index.ts';
 
 describe('parseProjectYear', () => {
   it.each([

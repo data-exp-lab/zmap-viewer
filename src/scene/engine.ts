@@ -8,7 +8,9 @@ import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/Hardware
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
 import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
-import type { LayerData, LayerInfo } from '../data/layerData';
+import type { LayerData } from '@data-exp-lab/layers';
+import type { LayerInfo } from '../data/layerData';
+import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { HoleSetLayout } from '../data/layout';
 import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
@@ -55,8 +57,6 @@ import {
   type ViewerDocument,
 } from '../model/document';
 import type { DocumentStore, Origin } from '../model/store';
-import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
-import type { RemoteSource } from '../remote/types';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import type { NavigationMode } from '../settings';
 import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';

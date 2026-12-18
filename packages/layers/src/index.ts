@@ -13,6 +13,7 @@ export {
   type DrapeTarget,
   type Line2,
 } from './drape.ts';
+export { LAYER_KINDS, layerDataSize, type LayerData, type LayerKind } from './layer.ts';
 export { holeGeometry, type HoleColoring, type HoleGeometry } from './holes.ts';
 export {
   drapeImage,

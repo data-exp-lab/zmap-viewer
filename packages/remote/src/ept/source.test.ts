@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Footprint } from '@data-exp-lab/geo';
 import type { Point2 } from '@data-exp-lab/core';
-import { remoteSources } from '../sources';
-import type { RemoteContext } from '../types';
-import { EptCache, type Bounds3 } from './ept';
-import type { fetchEptPoints } from './fetch';
-import type { EptProject, Ring } from './index';
-import { DEFAULT_EPT_SETTINGS } from './plan';
-import { createEptSource, eptSource } from './source';
+import type { RemoteContext } from '../types.ts';
+import { EptCache, type Bounds3 } from './ept.ts';
+import type { EptPointFetcher } from './fetch.ts';
+import type { EptProject, Ring } from './index.ts';
+import { DEFAULT_EPT_SETTINGS } from './plan.ts';
+import { createEptSource } from './source.ts';
 
 // Around the equator, where EPSG:3857 units are close to ground meters.
 const SIZE = 1024;
@@ -75,14 +74,13 @@ function view(origin: number): Footprint {
 }
 
 const signal = new AbortController().signal;
-const fetchPoints = vi.fn<typeof fetchEptPoints>();
+const fetchPoints = vi.fn<EptPointFetcher>();
 const source = createEptSource({ projects: [project], cache }, fetchPoints);
 
-describe('eptSource', () => {
-  it('is registered, with the documented defaults', () => {
-    expect(remoteSources).toContain(eptSource);
-    expect(Object.fromEntries(eptSource.settingsSchema.map((f) => [f.key, f.default]))).toEqual(DEFAULT_EPT_SETTINGS);
-    expect(eptSource.livePlanning).toBe(false);
+describe('createEptSource', () => {
+  it('has the documented defaults, and plans only on request', () => {
+    expect(Object.fromEntries(source.settingsSchema.map((f) => [f.key, f.default]))).toEqual(DEFAULT_EPT_SETTINGS);
+    expect(source.livePlanning).toBe(false);
   });
 
   it('describes the plan and what the finest spacing resolves to', async () => {
