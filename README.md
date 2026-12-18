@@ -180,6 +180,7 @@ A modifier is a DuckDB query over named input tables, made into an item: a **tab
 - **Templates:**
   - **CSV → boreholes** joins a collar table and an interval table by hole id. It finds the id columns as the hole reader does, with a hole schema's names first (GEOSTORM's `API` and `api`), and makes holes.
   - **Filter rows** and **Query** are starting points for others.
+  - **Generate data** (SQL or Python) reads no tables: the query or script makes all of the data (`generate_series`, NumPy), which the modifier can make points or holes.
 
   Plugins can add templates (`modifierTemplates`).
 - **Output settings:**

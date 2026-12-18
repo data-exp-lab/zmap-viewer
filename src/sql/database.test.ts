@@ -151,3 +151,10 @@ describe('run', () => {
     expect(rowRecord(back, 0).s).toBe(3);
   });
 });
+
+describe('results', () => {
+  it('read decimals at their scale, negative and fractional ones too', async () => {
+    const back = await fromArrow(await db.query('SELECT 12.5 AS a, -3.25 AS b, 99 * 100.0 AS c, CAST(-0.001 AS DECIMAL(18, 3)) AS d, CAST(123456789.123 AS DECIMAL(38, 3)) AS e'));
+    expect(rowRecord(back, 0)).toEqual({ a: 12.5, b: -3.25, c: 9900, d: -0.001, e: 123456789.123 });
+  });
+});

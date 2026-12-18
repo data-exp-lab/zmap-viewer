@@ -103,5 +103,39 @@ export const PYTHON_SCRIPT: ModifierTemplate = {
   }),
 };
 
-/** The SQL plugin's; the Python plugin contributes {@link PYTHON_SCRIPT}. */
-export const BUILTIN_TEMPLATES: readonly ModifierTemplate[] = [CSV_TO_BOREHOLES, FILTER_ROWS, BLANK_QUERY];
+/** Data made by the query alone, from no inputs (#100). */
+export const GENERATE_SQL: ModifierTemplate = {
+  id: 'generate-sql',
+  title: 'Generate data (SQL)',
+  description: 'A table made by the query itself, from no inputs: generate_series, random(), VALUES and so on. Make it points or holes in the modifier.',
+  inputs: [],
+  make: () => ({
+    label: 'Generated',
+    query: ['-- 100 points on a line; make it points with "Makes: Points".', 'SELECT i * 100.0 AS x, i * 50.0 AS y, 500 - i AS z', 'FROM generate_series(0, 99) AS t(i)'].join('\n'),
+    as: { kind: 'table', schema: null, crs: null },
+  }),
+};
+
+export const GENERATE_PYTHON: ModifierTemplate = {
+  id: 'generate-python',
+  op: 'python',
+  title: 'Generate data (Python)',
+  description: 'A table made by the script itself, from no inputs; it sets result. Make it points or holes in the modifier.',
+  inputs: [],
+  make: () => ({
+    label: 'Generated',
+    query: [
+      '# Set result to a dict of arrays (or a Table or a DataFrame).',
+      'import numpy as np',
+      '',
+      'rng = np.random.default_rng(0)',
+      'n = 200',
+      'result = {"x": rng.uniform(0, 10000, n), "y": rng.uniform(0, 10000, n), "z": rng.normal(500, 50, n)}',
+      '',
+    ].join('\n'),
+    as: { kind: 'table', schema: null, crs: null },
+  }),
+};
+
+/** The SQL plugin's; the Python plugin contributes {@link PYTHON_SCRIPT} and {@link GENERATE_PYTHON}. */
+export const BUILTIN_TEMPLATES: readonly ModifierTemplate[] = [CSV_TO_BOREHOLES, FILTER_ROWS, BLANK_QUERY, GENERATE_SQL];
