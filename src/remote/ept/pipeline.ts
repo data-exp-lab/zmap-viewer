@@ -1,8 +1,8 @@
 /** Fetches EPT nodes and turns them into scene-ready points. No DOM access. */
 import type { LazPerf } from 'laz-perf';
 import type { SceneTransform } from '@data-exp-lab/geo';
-import type { Vec3 } from '../../scene/layers';
-import type { PointCloudData } from '../../scene/pointCloud';
+import type { Vec3 } from '@data-exp-lab/core';
+import type { PointCloudData } from '@data-exp-lab/layers';
 import type { Progress, RemoteFetch } from '../types';
 import { decodeLaz, type DecodeOptions } from './decode';
 import { contains } from './geometry';

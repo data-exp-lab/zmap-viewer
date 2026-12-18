@@ -4,7 +4,7 @@
  */
 import type { LayerData, LayerInfo } from '../data/layerData';
 import { checkedGrid, checkGeometry, type GridGeometry, type RegularGrid } from '@data-exp-lab/formats';
-import type { Line2 } from '../scene/boundaries/drape';
+import type { Line2 } from '@data-exp-lab/layers';
 
 export { MAX_SURFACE_NODES } from '@data-exp-lab/formats';
 /** Largest point layer accepted from Python. */

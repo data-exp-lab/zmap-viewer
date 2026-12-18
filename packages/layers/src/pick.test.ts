@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { lineTriangle, type Vec3 } from './pick';
+import type { Vec3 } from '@data-exp-lab/core';
+import { lineTriangle } from './pick.ts';
 
 const a: Vec3 = [0, 0, 10];
 const b: Vec3 = [10, 0, 20];

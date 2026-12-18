@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { COLORMAPS } from '../../model/colormaps';
+import { COLORMAPS } from '@data-exp-lab/layers';
 import { VE_RANGE } from '../../model/document';
 import type { ViewerContext } from '../../plugins/types';
 import type { Preferences } from '../../settings';

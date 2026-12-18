@@ -1,6 +1,6 @@
 /** Decodes one EPT LAZ node. No DOM access, so it runs in a Web Worker and in Node. */
 import type { LazPerf } from 'laz-perf';
-import type { Vec3 } from '../../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 
 const GROUND_CLASS = 2;
 /** Low and high noise. */

@@ -1,7 +1,7 @@
 /** Main-thread side: runs a planned point cloud fetch in the worker. */
 import type { SceneTransform } from '@data-exp-lab/geo';
-import type { Vec3 } from '../../scene/layers';
-import type { PointCloudData } from '../../scene/pointCloud';
+import type { Vec3 } from '@data-exp-lab/core';
+import type { PointCloudData } from '@data-exp-lab/layers';
 import type { Progress, RemoteContext } from '../types';
 import type { WorkerRequest, WorkerResponse } from './handler';
 import { concatPoints, type NodeRequest } from './pipeline';

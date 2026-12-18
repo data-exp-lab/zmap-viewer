@@ -1,4 +1,3 @@
-import { unionRange } from './colorMap';
 
 export type Range = [number, number];
 
@@ -19,4 +18,20 @@ export function colorRanges(members: readonly ScaleMember[], shared: boolean): (
   const taking = members.filter((m) => m.contributes !== null);
   const union = shared && taking.length > 1 ? unionRange(taking.map((m) => m.contributes)) : null;
   return members.map((m) => (union && m.contributes ? union : m.own));
+}
+
+/** The smallest range covering every given range, or null if there are none. */
+export function unionRange(ranges: readonly ([number, number] | null)[]): [number, number] | null {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const r of ranges) {
+    if (!r) continue;
+    lo = Math.min(lo, r[0]);
+    hi = Math.max(hi, r[1]);
+  }
+  return lo <= hi ? [lo, hi] : null;
+}
+
+export function formatFeet(z: number): string {
+  return `${Math.round(z).toLocaleString()} ft`;
 }

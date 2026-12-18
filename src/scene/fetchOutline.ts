@@ -4,7 +4,8 @@ import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import type { SceneTransform } from '@data-exp-lab/geo';
 import type { Point2 } from '@data-exp-lab/core';
-import { hexToRgb, type Vec3 } from './layers';
+import { hexToRgb } from '@data-exp-lab/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 
 /** Longest outline segment, as a fraction of the ring's larger side. */
 const MAX_SEGMENT_FRACTION = 1 / 16;

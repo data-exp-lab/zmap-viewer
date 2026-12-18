@@ -3,7 +3,7 @@ import { createLazPerf } from 'laz-perf';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform, type SceneTransform } from '@data-exp-lab/geo';
-import type { Vec3 } from '../../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 import type { Progress, RemoteFetch } from '../types';
 import { createEptFetcher, type EptWorker } from './fetch';
 import { createHandler, type WorkerRequest } from './handler';

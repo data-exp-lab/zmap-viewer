@@ -22,7 +22,7 @@ export interface RemoteRow {
 <script setup lang="ts">
 import { computed } from 'vue';
 import { statusLines } from '../remote/format';
-import { formatFeet } from '../scene/colorMap';
+import { formatFeet } from '@data-exp-lab/layers';
 
 const props = defineProps<{ row: RemoteRow }>();
 const emit = defineEmits<{

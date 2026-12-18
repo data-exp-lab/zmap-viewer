@@ -1,5 +1,5 @@
 /** Entwine Point Tile (EPT) metadata and lazy hierarchy loading. */
-import type { Vec3 } from '../../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 import type { RemoteFetch } from '../types';
 
 /** [xmin, ymin, zmin, xmax, ymax, zmax]: x/y in EPSG:3857, z in meters. */

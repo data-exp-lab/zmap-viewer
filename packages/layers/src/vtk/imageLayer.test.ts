@@ -1,7 +1,7 @@
 import type vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import { describe, expect, it } from 'vitest';
 import type { GeoRaster } from '@data-exp-lab/geo';
-import { ImageLayer } from './imageLayer';
+import { ImageLayer } from './imageLayer.ts';
 
 const target = {
   id: 't',

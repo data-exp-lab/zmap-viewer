@@ -1,5 +1,5 @@
 import type { TileArray, TileData, TileLevel, GeoRaster, TilePlan } from '@data-exp-lab/geo';
-import type { ImageTexture } from './imageDrape';
+import type { ImageTexture } from './imageDrape.ts';
 
 /** Looks up a loaded tile. */
 export type TileLookup = (level: number, tx: number, ty: number) => TileData | undefined;

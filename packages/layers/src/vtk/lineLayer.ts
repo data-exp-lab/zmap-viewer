@@ -2,8 +2,9 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
-import { drapeLines, type DrapeTarget, type Line2 } from './boundaries/drape';
-import { hexToRgb, type Vec3 } from './layers';
+import { drapeLines, type DrapeTarget, type Line2 } from '../drape.ts';
+import type { Vec3 } from '@data-exp-lab/core';
+import { hexToRgb } from '../color.ts';
 
 export interface LineStyle {
   /** `#rrggbb` */

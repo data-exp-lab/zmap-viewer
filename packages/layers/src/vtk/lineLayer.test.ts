@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LineLayer } from './lineLayer';
+import { LineLayer } from './lineLayer.ts';
 
 const target = {
   id: 't',

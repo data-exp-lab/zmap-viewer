@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { nearestSegment, segmentDistance } from './pickSegments';
+import { nearestSegment, segmentDistance } from './pickSegments.ts';
 
 describe('segment picking', () => {
   it('measures to the segment, not the line through it', () => {

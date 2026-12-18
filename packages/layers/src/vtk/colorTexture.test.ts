@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { buildElevationLut } from './colorMap';
-import { elevationTCoords, fillColorTexels } from './colorTexture';
+import { buildElevationLut } from './colorMap.ts';
+import { elevationTCoords, fillColorTexels } from './colorTexture.ts';
 
 describe('elevationTCoords', () => {
   it('puts zmin and zmax on the first and last texel centers', () => {

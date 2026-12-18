@@ -2,9 +2,7 @@ import vtkLookupTable from '@kitware/vtk.js/Common/Core/LookupTable';
 import vtkColorTransferFunction from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
 import vtkColorMaps from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction/ColorMaps';
 
-import { COLORMAPS, DEFAULT_COLORMAP, type ColormapName } from '../model/colormaps';
-
-export { COLORMAPS, DEFAULT_COLORMAP, type ColormapName };
+import { DEFAULT_COLORMAP, type ColormapName } from '../colormaps.ts';
 
 const LEGEND_STOPS = 16;
 
@@ -27,22 +25,6 @@ export function buildElevationLut(zmin: number, zmax: number, colormap: Colormap
   if (preset) lut.applyColorMap(preset);
   applyElevationRange(lut, zmin, zmax);
   return lut;
-}
-
-/** The smallest range covering every given range, or null if there are none. */
-export function unionRange(ranges: readonly ([number, number] | null)[]): [number, number] | null {
-  let lo = Infinity;
-  let hi = -Infinity;
-  for (const r of ranges) {
-    if (!r) continue;
-    lo = Math.min(lo, r[0]);
-    hi = Math.max(hi, r[1]);
-  }
-  return lo <= hi ? [lo, hi] : null;
-}
-
-export function formatFeet(z: number): string {
-  return `${Math.round(z).toLocaleString()} ft`;
 }
 
 /** CSS gradient for a legend bar, `zmin` at the bottom (or left). */

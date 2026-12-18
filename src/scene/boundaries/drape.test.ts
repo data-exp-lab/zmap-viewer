@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SCENE_CENTER, SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic.ts';
 import { createSceneTransform } from '@data-exp-lab/geo';
-import { drapeLines, flatDrapeTarget, projectLines, type DrapedLines, type DrapeGrid, type Line2 } from './drape.ts';
+import { type DrapedLines, type DrapeGrid, drapeLines, flatDrapeTarget, type Line2, projectLines } from '@data-exp-lab/layers';
 
 function grid(nx: number, ny: number, xmin: number, ymin: number, d: number, f: (x: number, y: number) => number): DrapeGrid {
   const values = new Float32Array(nx * ny);

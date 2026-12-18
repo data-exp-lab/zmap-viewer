@@ -4,8 +4,7 @@
  * when it opens, and tests compile these specs in Node.
  */
 import type { HoleStatus } from '@data-exp-lab/formats';
-import { categoryColors, MISSING_COLOR } from '../model/categories';
-import type { ColormapName } from '../model/colormaps';
+import { categoryColors, type ColormapName, MISSING_COLOR } from '@data-exp-lab/layers';
 import { logRows, sortValue, type LogHole, type LogLayout } from './logs';
 
 /** Most logs drawn at once; past it the view says how many it left out. */

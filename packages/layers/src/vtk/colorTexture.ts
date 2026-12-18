@@ -1,5 +1,5 @@
 import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/ColorTransferFunction';
-import type { Vec3 } from './layers';
+import type { Vec3 } from '@data-exp-lab/core';
 
 /**
  * Surfaces are colored through a 1-D texture sampled over their own elevation range, so a

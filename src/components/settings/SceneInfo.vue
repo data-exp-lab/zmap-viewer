@@ -3,7 +3,7 @@
 import { computed } from 'vue';
 import type { LayerKind } from '../../model/document';
 import type { ViewerContext } from '../../plugins/types';
-import { formatFeet } from '../../scene/colorMap';
+import { formatFeet } from '@data-exp-lab/layers';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 

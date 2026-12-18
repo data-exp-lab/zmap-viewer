@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Vec3 } from '../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 import type { CameraState } from '@data-exp-lab/navigation';
 import { documentFor, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';

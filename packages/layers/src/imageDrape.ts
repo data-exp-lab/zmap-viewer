@@ -1,6 +1,6 @@
 import { cellZ, type RegularGrid } from '@data-exp-lab/formats';
 import { crsToPixel, type GeoRaster, type ToRasterCrs } from '@data-exp-lab/geo';
-import type { Vec3 } from './layers';
+import type { Vec3 } from '@data-exp-lab/core';
 
 /** Texture side limit: 4096 is the most WebGL guarantees in practice. */
 export const MAX_TEXTURE_SIZE = 4096;

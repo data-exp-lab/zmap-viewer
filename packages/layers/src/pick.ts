@@ -1,8 +1,8 @@
 /**
- * The exact hit once vtk.js's hardware selector has said which triangle is drawn under a pixel
- * (see SceneEngine.pick): the selector's depth is too coarse to place the point itself.
+ * The exact hit once a picker (such as vtk.js's hardware selector) has said which triangle is
+ * drawn under a pixel: its depth is too coarse to place the point itself.
  */
-export type Vec3 = [number, number, number];
+import type { Vec3 } from '@data-exp-lab/core';
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];

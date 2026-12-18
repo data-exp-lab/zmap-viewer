@@ -1,21 +1,12 @@
 import type { SceneTransform } from '@data-exp-lab/geo';
 import { cellZ, type RegularGrid } from '@data-exp-lab/formats';
-import type { Vec3 } from '../layers';
+import type { Point2, Vec3 } from '@data-exp-lab/core';
 
-export type Point2 = [number, number];
 export type Line2 = Point2[];
-
-/** The shape of `il-boundaries.json`, written by `npm run boundaries`. */
-export interface BoundaryData {
-  source: string;
-  vintage: number;
-  state: Line2[];
-  county: Line2[];
-}
 
 export type DrapeGrid = RegularGrid;
 
-/** A surface to drape lines on: a ZMAP surface, or the flat plane from {@link flatDrapeTarget}. */
+/** A surface to drape lines on: a height field, or the flat plane from {@link flatDrapeTarget}. */
 export interface DrapeTarget {
   id: string;
   label: string;

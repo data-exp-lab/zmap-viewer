@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { colorRanges, type ScaleMember } from './colorScale';
+import { colorRanges, unionRange, type ScaleMember } from './colorScale.ts';
 
 const surfaces: ScaleMember = { own: [0, 1000], contributes: [200, 800] };
 const dem: ScaleMember = { own: [500, 900], contributes: [500, 900] };
@@ -36,5 +36,16 @@ describe('colorRanges', () => {
   it('shares nothing with fewer than two members taking part', () => {
     expect(colorRanges([surfaces, { own: null, contributes: null }], true)).toEqual([[0, 1000], null]);
     expect(colorRanges([], true)).toEqual([]);
+  });
+});
+
+describe('unionRange', () => {
+  it('covers every range and skips nulls', () => {
+    expect(unionRange([[10, 20], null, [-5, 12]])).toEqual([-5, 20]);
+  });
+
+  it('is null without ranges', () => {
+    expect(unionRange([])).toBeNull();
+    expect(unionRange([null, null])).toBeNull();
   });
 });

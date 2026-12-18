@@ -8,11 +8,23 @@ import type { vtkColorTransferFunction } from '@kitware/vtk.js/Rendering/Core/Co
 import vtkPolyDataNormals, {
   type vtkPolyDataNormals as vtkPolyDataNormalsFilter,
 } from '@kitware/vtk.js/Filters/Core/PolyDataNormals';
-import type { Surface } from '../data/dataset';
-import { COLOR_TEXELS, elevationTCoords, fillColorTexels } from './colorTexture';
+import { COLOR_TEXELS, elevationTCoords, fillColorTexels } from './colorTexture.ts';
+import type { RegularGrid } from '@data-exp-lab/formats';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
+import { hexToRgb } from '../color.ts';
 
 export type { Bounds, Vec3 };
+
+/** A height field to draw: its grid, its elevation range (feet) and its own color. */
+export interface SurfaceData {
+  id: string;
+  label: string;
+  /** `#rrggbb`. */
+  color: string;
+  grid: RegularGrid;
+  zmin: number;
+  zmax: number;
+}
 
 
 export interface SceneLayer {
@@ -35,11 +47,6 @@ export interface SurfaceLayerOptions {
   origin?: Vec3;
 }
 
-export function hexToRgb(hex: string): Vec3 {
-  const v = parseInt(hex.replace('#', ''), 16);
-  return [((v >> 16) & 255) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255];
-}
-
 export class SurfaceLayer implements SceneLayer {
   readonly id: string;
   readonly label: string;
@@ -59,7 +66,7 @@ export class SurfaceLayer implements SceneLayer {
   /** What the texture was last filled from, so unchanged calls cost nothing. */
   private texelsFrom: { lut: vtkColorTransferFunction | null; mtime: number } | null = null;
 
-  constructor(entry: Surface, options: SurfaceLayerOptions = {}) {
+  constructor(entry: SurfaceData, options: SurfaceLayerOptions = {}) {
     const { nx, ny, xmin, ymin, dx, dy, values } = entry.grid;
     this.id = entry.id;
     this.label = entry.label;

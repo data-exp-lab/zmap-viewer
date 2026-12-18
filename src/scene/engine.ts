@@ -10,7 +10,10 @@ import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Datas
 import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
 import type { LayerData, LayerInfo } from '../data/layerData';
 import type { HoleSetLayout } from '../data/layout';
-import { categoryColors } from '../model/categories';
+import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
+import type { BoundaryData } from './boundaries/boundaryData.ts';
+import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
+import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform } from '@data-exp-lab/geo';
 import { loadSceneTransform } from '../geo/sceneCrs.ts';
@@ -54,21 +57,9 @@ import {
 import type { DocumentStore, Origin } from '../model/store';
 import { RemoteLayerController, type RemoteState, type RemoteView } from '../remote/controller';
 import type { RemoteSource } from '../remote/types';
-import { FLAT_TARGET_ID, flatDrapeTarget, projectLines, type BoundaryData, type DrapeTarget, type Line2 } from './boundaries/drape';
-import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } from './colorMap';
-import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import type { NavigationMode } from '../settings';
 import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';
-import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
-import { rasterValueRange } from './imageDrape';
-import { ImageLayer } from './imageLayer';
-import { TiledImageLayer } from './tiledImageLayer';
-import { LineLayer } from './lineLayer';
-import { HoleLayer, type HoleColoring } from './holeLayer';
-import { nearestSegment, type ScreenSegment } from './pickSegments';
-import { lineTriangle } from './pick';
-import { PointCloudLayer, type PointCloudData } from './pointCloud';
 
 /** Origin of document changes the engine makes itself, such as recording the camera. */
 export const ENGINE: Origin = 'engine';

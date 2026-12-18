@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createLazPerf, type LazPerf } from 'laz-perf';
 import { beforeAll, describe, expect, it } from 'vitest';
-import type { Vec3 } from '../../scene/layers';
+import type { Vec3 } from '@data-exp-lab/core';
 import { decodeLaz } from './decode';
 import { concatPoints, processNode } from './pipeline';
 

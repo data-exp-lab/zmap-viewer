@@ -1,10 +1,10 @@
 import type vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
 import { type Footprint, planTiles, type TileKey, TileLoader, type TilePlan, type TileSource, type ToRasterCrs } from '@data-exp-lab/geo';
-import type { DrapeTarget } from './boundaries/drape';
-import { ImageLayer } from './imageLayer';
-import type { Vec3 } from './layers';
-import { TileMosaic } from './tileMosaic';
-import type { ColormapName } from '../model/colormaps';
+import type { DrapeTarget } from '../drape.ts';
+import { ImageLayer } from './imageLayer.ts';
+import type { Vec3 } from '@data-exp-lab/core';
+import { TileMosaic } from '../tileMosaic.ts';
+import type { ColormapName } from '../colormaps.ts';
 
 /** Tiles of the coarsest level are always wanted, as a fallback, when there are at most this many. */
 const FALLBACK_TILES = 16;

@@ -1,7 +1,7 @@
 /** Turns a decoded DEM grid into points in scene coordinates. */
 import type { SceneTransform } from '@data-exp-lab/geo';
-import type { Vec3 } from '../../scene/layers';
-import type { PointCloudData } from '../../scene/pointCloud';
+import type { Vec3 } from '@data-exp-lab/core';
+import type { PointCloudData } from '@data-exp-lab/layers';
 import type { DemGrid } from './fetch';
 
 /** One point per pixel center, skipping NaN pixels and points that cannot be transformed. */

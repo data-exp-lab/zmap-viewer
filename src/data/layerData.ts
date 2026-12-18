@@ -1,6 +1,5 @@
 import type { LayerKind } from '../model/document';
-import type { PointCloudData } from '../scene/pointCloud';
-import type { Line2 } from '../scene/boundaries/drape';
+import type { PointCloudData, Line2 } from '@data-exp-lab/layers';
 import type { TileSource, GeoRaster } from '@data-exp-lab/geo';
 import type { RegularGrid, Hole, HoleSet } from '@data-exp-lab/formats';
 

@@ -8,21 +8,24 @@ Parts of the viewer that other projects may use live in `packages/` as npm works
 | `spacemouse` | 3Dconnexion SpaceMouse over WebHID: reports, normalized six axes, buttons, connection. `/electron`: choosing and allowing the device in Electron's main process | nothing |
 | `formats` | `RegularGrid` and sampling, ZMAP parsing, grid readers by format name, checked grids from untrusted values (Python), drilled-hole tables from CSV (columns found by name, samples and intervals) | `d3-dsv` |
 | `geo` | Coordinate systems and datums with proj4 (WKT `.prj`, the NAD27 grid shift, honest reports of what was applied), geo-registered rasters, GeoTIFF and Cloud-Optimized GeoTIFF reading with tiles over HTTP ranges, view footprints, tile planning and a tile cache, selections, GeoJSON in and out | `core`, `formats`, `proj4`, `geotiff` |
+| `layers` | What to draw for each kind of layer, renderer-neutral: draping lines and images on height fields, image meshes and tile mosaics, colormap names, color scales and categories, point-cloud statistics, drilled-hole geometry, picking maths. `/vtk`: the vtk.js view of each kind (surface, point cloud, lines, holes, image, tiled image) and colormap lookup tables | `core`, `formats`, `geo`; vtk.js (optional, `/vtk` only) |
 | `navigation` | Map-style camera: camera state and domain frame, moves (orbit, look, drag the ground, zoom toward, fly), the gesture controller for mouse, touch and keys, six-axis rates, eased motion. `/vtk`: vtk.js camera, rays and depth picks | `core`; vtk.js (optional, `/vtk` only) |
 
 The SpaceMouse driver does not know about navigation, and navigation does not know about the SpaceMouse: the driver reports axes, `ratesFromSixAxis` maps any six-axis device's axes to camera rates. Navigation talks to the renderer only through `NavigationHost` (camera, ray, pick), so it can serve vtk.js, three.js, Cesium or a 2D map.
 
+`layers` follows the same split: what a layer looks like (draped line vertices, an image mesh and its texture, a hole's segments and colors) is computed without a renderer, and `/vtk` turns it into vtk.js actors. Another renderer would add its own subpath next to it.
+
 ## Planned
 
 In this order, each in its own change, with the app working after each:
-1. **`vtk-layers`**: the vtk.js views by layer kind, colormaps, draping.
-2. **`remote`**: streamed sources (3DEP EPT/LAZ point clouds, DEM) and their planner.
-3. **`catalog`**: STAC search and spatial queries.
+1. **`remote`**: streamed sources (3DEP EPT/LAZ point clouds, DEM) and their planner.
+2. **`catalog`**: STAC search and spatial queries.
 
 Staying in the app for now:
 - **The viewer document, store and sync:** their shape is this app's.
 - **The dataset `layout.json` and its loading:** a convention of this viewer, until another app shares it.
 - **The engine:** it is what ties the others together.
+- **The minimap and the remote fetch outline:** views of this app's state.
 - **The plugin workbench:** it can become a package once a second app wants it.
 
 ## Working on a package
