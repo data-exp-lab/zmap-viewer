@@ -38,6 +38,6 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:widget
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2
       - working-directory: python
         run: uv run --with pytest --with numpy --with-editable . pytest -q tests
