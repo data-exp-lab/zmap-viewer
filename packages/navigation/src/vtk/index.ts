@@ -73,7 +73,11 @@ export class VtkViewport {
     if (!this.selector) {
       this.selector = vtkOpenGLHardwareSelector.newInstance({ captureZValues: true });
       this.selector.attach(this.view, this.renderer);
-      this.selector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_CELLS);
+      // Only the depth is used. With cells, vtk.js rebuilds every mapper's buffers going into and
+      // out of each selection (it flattens them for cell ids), which on a large point cloud made
+      // each zoom and each end of a move upload hundreds of megabytes. Points need no rebuild, and
+      // the hit and its depth still come from the actor pass, as drawn.
+      this.selector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_POINTS);
     }
     const [node] = await this.selector.selectAsync(this.renderer, x, y, x, y);
     const p = node?.getProperties().worldPosition as number[] | undefined;
