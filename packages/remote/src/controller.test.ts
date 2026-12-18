@@ -405,3 +405,23 @@ describe('coerceSetting', () => {
     expect(coerceSetting({ key: 'a', label: 'A', type: 'checkbox', default: true }, false)).toBe(false);
   });
 });
+
+describe('fetchedFor', () => {
+  it('is the view and settings of the data in the layer, not of a later plan', async () => {
+    const { controller, getView, load, start, source } = setup({ livePlanning: false });
+    expect(controller.fetchedFor).toBeNull();
+    const first = { footprint: { center: [1, 2] }, ctx: {} } as unknown as RemoteView;
+    getView.mockReturnValue(first);
+    await load(3);
+    expect(controller.fetchedFor?.footprint).toBe(first.footprint);
+    expect(controller.fetchedFor?.settings).toEqual({ spacing: 10 });
+    // A fetch for another view that is still running leaves it as it was.
+    getView.mockReturnValue({ footprint: { center: [5, 6] }, ctx: {} } as unknown as RemoteView);
+    controller.viewChanged();
+    await start();
+    expect(controller.fetchedFor?.footprint).toBe(first.footprint);
+    source.fetches.at(-1)!.resolve(cloud(1));
+    await flush();
+    expect(controller.fetchedFor?.footprint).toEqual({ center: [5, 6] });
+  });
+});

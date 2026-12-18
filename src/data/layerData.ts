@@ -13,7 +13,9 @@ export type LayerOrigin =
   /** Shipped with the viewer: the state and county lines. */
   | 'bundled'
   /** Put in at run time (SceneEngine.putLayer): from Python, a file, or an analysis. */
-  | 'put';
+  | 'put'
+  /** Kept from a remote fetch: the document says what to fetch again (`fetched`). */
+  | 'fetched';
 
 export interface LayerInfo {
   id: string;

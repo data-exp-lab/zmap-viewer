@@ -185,6 +185,8 @@ interface LayerEntry {
   /** For data that loads the first time the layer is shown (bundled lines, dataset images). */
   load?: () => Promise<LayerData>;
   remote?: { controller: RemoteLayerController<object>; outline: FetchOutlineLayer; source: RemoteSource<object> };
+  /** A kept fetch: what its data was fetched for (to tell when to fetch again), and the fetch running. */
+  kept?: { key: string; job: AbortController | null };
   data: LayerStatus['data'];
   error: string;
   image?: ImageStatus;
@@ -254,6 +256,8 @@ export class SceneEngine {
   private readonly holeStatuses = new WeakMap<HoleSet, HoleStatus>();
   /** Ground elevations at a set's collars from the DEM, fetched once per set when first asked for. */
   private readonly demCollars = new WeakMap<HoleSet, Promise<Map<Hole, number>>>();
+  /** The data of a fetch just kept, for its new entry to take instead of fetching again. */
+  private readonly keptData = new Map<string, LayerData>();
   /** The coordinate system each hole set's x and y were read in; null when none was given. */
   private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
   private readonly projectors = new Map<string, (x: Float64Array, y: Float64Array) => void>();
@@ -526,6 +530,113 @@ export class SceneEngine {
       // A new layer whose data cannot be shown leaves nothing behind.
       if (!existing) this.removeLayer(info.id);
       throw err;
+    }
+  }
+
+  /**
+   * Keeps what a remote layer has fetched as a layer of its own, named `<source>-<n>` for now: the
+   * same data, its own settings, and in the document what to fetch it again with. Returns its id.
+   */
+  keepFetch(sourceId: string): string {
+    const entry = this.entries.get(sourceId);
+    const fetchedFor = entry?.remote?.controller.fetchedFor;
+    const data = this.layerData(sourceId);
+    if (!entry?.remote || !fetchedFor || !data) throw new Error(`${sourceId} has nothing fetched to keep`);
+    if (fetchedFor.footprint.missesGround) throw new Error('the fetch was not for a view of the ground');
+    const doc = this.store.doc;
+    let n = 1;
+    while (this.entries.has(`${sourceId}-${n}`) || `${sourceId}-${n}` in doc.layers) n++;
+    const id = `${sourceId}-${n}`;
+    const settings: Record<string, number | boolean> = {};
+    for (const [k, v] of Object.entries(fetchedFor.settings)) if ((typeof v === 'number' && Number.isFinite(v)) || typeof v === 'boolean') settings[k] = v;
+    this.keptData.set(id, data);
+    const display = doc.layers[sourceId];
+    this.store.apply(
+      [
+        { path: ['layers', id], value: { ...(display ?? defaultLayerSettings(entry.info.kind)), visible: true } },
+        { path: ['fetched', id], value: { source: sourceId, label: `${entry.remote.source.label} ${n}`, footprint: structuredClone(fetchedFor.footprint), settings } },
+      ],
+      ENGINE,
+    );
+    return id;
+  }
+
+  /** Takes out a kept fetch and its document entries. */
+  removeFetched(id: string): void {
+    const doc = this.store.doc;
+    if (!(id in doc.fetched)) throw new Error(`no kept fetch ${id}`);
+    const { [id]: _f, ...fetched } = doc.fetched;
+    const { [id]: _l, ...layers } = doc.layers;
+    this.store.apply(
+      [
+        { path: ['fetched'], value: fetched },
+        { path: ['layers'], value: layers },
+        { path: ['selectedLayers'], value: doc.selectedLayers.filter((s) => s !== id) },
+        { path: ['groups'], value: doc.groups.map((g) => ({ ...g, layers: g.layers.filter((l) => l !== id) })).filter((g) => g.layers.length > 0) },
+      ],
+      ENGINE,
+    );
+  }
+
+  /** A kept fetch's entry follows the document: made, renamed, fetched again or taken out. */
+  private applyFetched(id: string, doc: ViewerDocument): void {
+    const f = doc.fetched[id];
+    let entry = this.entries.get(id);
+    if (!f) {
+      if (entry?.info.origin !== 'fetched') return;
+      entry.kept?.job?.abort();
+      this.removeView(entry);
+      this.entries.delete(id);
+      if (entry.info.kind === 'points') this.pointsTopChanged();
+      this.colorScalesChanged();
+      this.publishLayers();
+      this.render();
+      return;
+    }
+    const source = this.sources.find((s) => s.id === f.source);
+    // Sources come with the coordinate system; createRemoteLayers applies kept fetches then.
+    if (!source || !this.transform || (entry && entry.info.origin !== 'fetched')) return;
+    if (!entry) {
+      entry = this.register({ id, label: f.label, kind: source.kind, origin: 'fetched', attribution: source.attribution });
+      if (source.kind === 'points') this.attachView(entry, new PointCloudLayer(id, f.label));
+    }
+    if (entry.info.label !== f.label) {
+      entry.info = { ...entry.info, label: f.label };
+      this.publishLayers();
+    }
+    const key = JSON.stringify([f.source, f.footprint, f.settings]);
+    if (entry.kept?.key === key) return;
+    entry.kept?.job?.abort();
+    const data = this.keptData.get(id);
+    this.keptData.delete(id);
+    if (data) {
+      entry.kept = { key, job: null };
+      this.setLayerData(entry, data);
+      return;
+    }
+    const job = new AbortController();
+    entry.kept = { key, job };
+    void this.fetchKept(entry, source, f, job);
+  }
+
+  private async fetchKept(entry: LayerEntry, source: RemoteSource<object>, f: ViewerDocument['fetched'][string], job: AbortController): Promise<void> {
+    entry.data = 'loading';
+    entry.error = '';
+    this.publishLayers();
+    try {
+      const ctx = { transform: this.transform!, origin: this.sceneOrigin, fetch: (url: string, init?: RequestInit) => fetch(url, init) };
+      const settings = { ...source.defaultSettings, ...f.settings };
+      const plan = await source.plan(f.footprint, settings, ctx, job.signal);
+      const data = await source.fetch(plan, ctx, job.signal, () => {});
+      if (job.signal.aborted || this.disposed) return;
+      this.setLayerData(entry, data);
+    } catch (err) {
+      if (job.signal.aborted || this.disposed) return;
+      entry.data = 'error';
+      entry.error = err instanceof Error ? err.message : String(err);
+      this.publishLayers();
+    } finally {
+      if (entry.kept?.job === job) entry.kept.job = null;
     }
   }
 
@@ -1117,6 +1228,9 @@ export class SceneEngine {
     this.update({ remote: runtime });
     const doc = this.store.doc;
     for (const [id, d] of Object.entries(everything(doc).remote)) this.applyRemote(id, d, doc);
+    // Kept fetches wait for the sources and the coordinate system.
+    for (const id of Object.keys(doc.fetched)) this.applyFetched(id, doc);
+    for (const id of Object.keys(doc.fetched)) this.applyLayer(id, Object.keys(doc.layers[id] ?? {}), doc);
     this.render();
   }
 
@@ -1163,6 +1277,8 @@ export class SceneEngine {
 
   private applyDiff(d: DocumentDiff, doc: ViewerDocument, origin: Origin): void {
     if (d.verticalExaggeration) this.applyVerticalExaggeration(doc.scene.verticalExaggeration);
+    // Before the layers: a new kept fetch needs its entry for its settings to reach.
+    for (const id of d.fetched) this.applyFetched(id, doc);
     let colors = d.colorMode || d.colormap || d.surfacesShareScale;
     for (const [id, fields] of Object.entries(d.layers)) {
       const kind = this.entries.get(id)?.info.kind;

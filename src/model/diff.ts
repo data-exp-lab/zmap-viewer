@@ -16,6 +16,8 @@ export interface DocumentDiff {
   camera: boolean;
   selectedLayers: boolean;
   logs: boolean;
+  /** Ids of kept fetches added, removed or changed. */
+  fetched: string[];
 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -48,6 +50,7 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
     camera: !same(prev.camera, next.camera),
     selectedLayers: !same(prev.selectedLayers, next.selectedLayers),
     logs: !same(prev.logs, next.logs),
+    fetched: changedKeys(prev.fetched, next.fetched),
   };
 }
 
@@ -67,5 +70,6 @@ export function everything(doc: ViewerDocument): DocumentDiff {
     camera: true,
     selectedLayers: true,
     logs: true,
+    fetched: Object.keys(doc.fetched),
   };
 }

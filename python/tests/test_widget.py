@@ -18,6 +18,7 @@ def doc_for(ids):
         "selectedLayers": [],
         "logs": {"sortBy": None, "descending": False, "datum": "depth", "flattenOn": None, "fill": None, "curve": None, "collar": "file"},
         "groups": [],
+        "fetched": {},
     }
 
 

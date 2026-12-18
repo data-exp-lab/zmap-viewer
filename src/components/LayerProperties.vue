@@ -18,7 +18,7 @@ const props = defineProps<{
   actions: PanelActions;
 }>();
 
-const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote' };
+const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote', fetched: 'kept fetch' };
 
 const selected = computed(() =>
   props.doc.selectedLayers.flatMap((id) => {
@@ -224,6 +224,18 @@ const legend = computed(() => {
   const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
   return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
 });
+
+/** A single kept fetch: its name, and where it came from. */
+const keptRow = computed(() => {
+  const s = single.value;
+  const f = s && props.doc.fetched[s.layer.id];
+  if (!s || !f) return null;
+  return { id: s.layer.id, label: f.label, source: props.sources.find((src) => src.id === f.source)?.label ?? f.source };
+});
+function renameKept(text: string): void {
+  const v = text.trim().slice(0, 200);
+  if (keptRow.value && v) props.actions.set(['fetched', keptRow.value.id, 'label'], v);
+}
 
 const remoteRow = computed<RemoteRow | null>(() => {
   const s = single.value;
@@ -435,7 +447,17 @@ const dataNote = computed(() => {
       @cancel="actions.cancelRemote(remoteRow.id)"
       @setting="(key, value) => setRemoteSetting(remoteRow!, key, value)"
       @outline="actions.set(['remote', remoteRow.id, 'outline'], $event)"
+      @keep="actions.keepFetch(remoteRow.id)"
     />
+
+    <div v-if="keptRow" class="kept">
+      <label class="row">
+        <span>Name</span>
+        <input type="text" maxlength="200" :value="keptRow.label" @change="renameKept(el($event).value)" />
+      </label>
+      <p class="note">Fetched from {{ keptRow.source }}; saved views fetch it again for the same area.</p>
+      <button type="button" @click="actions.removeFetched(keptRow.id)">Remove</button>
+    </div>
 
     <div v-if="holes.length" class="hole-actions">
       <button type="button" title="Move the camera to these holes" @click="actions.frameLayers(holeIds)">Zoom to</button>

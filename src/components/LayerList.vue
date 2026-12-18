@@ -11,8 +11,9 @@ import LayerRow, { type Row } from './LayerRow.vue';
 const props = defineProps<{ doc: ViewerDocument; status: EngineStatus }>();
 const emit = defineEmits<{ apply: [changes: Change[]]; rename: [groupId: string] }>();
 
-const GROUPS: { origin: LayerOrigin; label: string }[] = [
-  { origin: 'dataset', label: 'Dataset' },
+/** Sections by where layers came from; kept fetches are part of the dataset. */
+const GROUPS: { origin: LayerOrigin; also?: LayerOrigin; label: string }[] = [
+  { origin: 'dataset', also: 'fetched', label: 'Dataset' },
   { origin: 'put', label: 'Added' },
   { origin: 'bundled', label: 'Reference' },
   { origin: 'remote', label: 'Remote' },
@@ -77,9 +78,9 @@ const userGroups = computed(() => {
 const inUserGroup = computed(() => new Set(props.doc.groups.flatMap((g) => g.layers)));
 
 const groups = computed(() =>
-  GROUPS.map(({ origin, label }) => {
+  GROUPS.map(({ origin, also, label }) => {
     const rows: Row[] = props.status.layers.flatMap((layer) => {
-      if (layer.origin !== origin || inUserGroup.value.has(layer.id)) return [];
+      if ((layer.origin !== origin && layer.origin !== also) || inUserGroup.value.has(layer.id)) return [];
       const row = rowOf(layer);
       return row ? [row] : [];
     });

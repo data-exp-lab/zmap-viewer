@@ -49,9 +49,12 @@ export interface RemoteControllerOptions<S extends object> {
   debounceMs?: number;
 }
 
-interface Planned {
+interface Planned<S> {
   plan: RemotePlan;
   ctx: RemoteContext;
+  /** The view footprint and settings it was planned for. */
+  footprint: Footprint;
+  settings: S;
   /** View and settings version the plan was made for. */
   version: number;
 }
@@ -74,7 +77,8 @@ function message(err: unknown): string {
  */
 export class RemoteLayerController<S extends object> {
   private current: RemoteState<S>;
-  private planned: Planned | null = null;
+  private planned: Planned<S> | null = null;
+  private loadedFor: { footprint: Footprint; settings: S } | null = null;
   /** Counts view and settings changes. */
   private version = 0;
   private active = false;
@@ -98,6 +102,11 @@ export class RemoteLayerController<S extends object> {
 
   get state(): RemoteState<S> {
     return this.current;
+  }
+
+  /** The footprint and settings the data now in the layer was fetched for; null before a fetch. */
+  get fetchedFor(): { footprint: Footprint; settings: S } | null {
+    return this.loadedFor;
   }
 
   /** Inactive (hidden) layers do not plan by themselves. A running fetch is not affected. */
@@ -169,6 +178,7 @@ export class RemoteLayerController<S extends object> {
       });
       if (job.signal.aborted) return;
       this.options.layer.setData(data);
+      this.loadedFor = { footprint: this.planned!.footprint, settings: { ...this.planned!.settings } };
       const points = layerDataSize(data);
       const loaded: LoadedSummary = {
         points,
@@ -225,12 +235,13 @@ export class RemoteLayerController<S extends object> {
     }
   }
 
-  private async makePlan(signal: AbortSignal): Promise<Planned | null> {
+  private async makePlan(signal: AbortSignal): Promise<Planned<S> | null> {
     const view = this.options.getView();
     if (!view) return null;
     const { version } = this;
-    const plan = await this.options.source.plan(view.footprint, { ...this.current.settings }, view.ctx, signal);
-    return { plan, ctx: view.ctx, version };
+    const settings = { ...this.current.settings };
+    const plan = await this.options.source.plan(view.footprint, settings, view.ctx, signal);
+    return { plan, ctx: view.ctx, version, footprint: view.footprint, settings };
   }
 
   private isStale(): boolean {
@@ -253,7 +264,7 @@ export class RemoteLayerController<S extends object> {
     if (this.isStale()) this.scheduleReplan();
   }
 
-  private usePlan(planned: Planned): void {
+  private usePlan(planned: Planned<S>): void {
     this.planned = planned;
     this.update({ plan: planned.plan });
   }

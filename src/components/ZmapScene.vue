@@ -192,6 +192,15 @@ const actions: PanelActions = {
   fetchRemote: (id) => engine?.fetchRemote(id),
   checkRemote: (id) => engine?.checkRemote(id),
   cancelRemote: (id) => engine?.cancelRemote(id),
+  keepFetch(id) {
+    try {
+      const kept = engine?.keepFetch(id);
+      if (kept) store.apply([{ path: ['selectedLayers'], value: [kept] }], UI);
+    } catch (err) {
+      console.error(err);
+    }
+  },
+  removeFetched: (id) => engine?.removeFetched(id),
   browse: () => emit('browse'),
   saveView(saveAs = false) {
     if (!engine) return;

@@ -342,3 +342,54 @@ describe('hole coordinate systems', () => {
     expect(validateDocument(upgradeDocument({ ...d, layers: { h: old } })).layers.h).toMatchObject({ crs: null });
   });
 });
+
+describe('kept fetches', () => {
+  const footprint = {
+    corners: [[0, 0], [10, 0], [10, 10], [0, 10]],
+    polygon: [[0, 0], [10, 0], [10, 10], [0, 10]],
+    bbox: [0, 0, 10, 10],
+    center: [5, 5],
+    groundMetersPerPixel: 2,
+    clipped: false,
+    missesGround: false,
+  };
+  function withKept(): ViewerDocument {
+    const d = emptyDocument();
+    d.layers['dem-1'] = defaultLayerSettings('points', { visible: true });
+    d.fetched = { 'dem-1': { source: 'dem', label: 'DEM 1', footprint, settings: { budget: 5 } } } as unknown as ViewerDocument['fetched'];
+    return d;
+  }
+
+  it('validates them, and upgrades documents without any', () => {
+    expect(validateDocument(withKept()).fetched['dem-1'].label).toBe('DEM 1');
+    const orphan = withKept();
+    delete (orphan.layers as Record<string, unknown>)['dem-1'];
+    expect(() => validateDocument(orphan)).toThrow(/no entry in layers/);
+    const blind = withKept();
+    blind.fetched['dem-1'].footprint = { ...footprint, missesGround: true } as never;
+    expect(() => validateDocument(blind)).toThrow(/footprint/);
+    const { fetched: _, ...old } = emptyDocument();
+    expect((upgradeDocument(old) as ViewerDocument).fetched).toEqual({});
+  });
+
+  it('keeps a kept fetch whose source the viewer has, with its settings, and drops it otherwise', () => {
+    const view = withKept();
+    view.layers['dem-1'] = { ...view.layers['dem-1'], pointSize: 5 } as never;
+    const { doc, ignored } = documentFor({ layers: [], remote: [{ id: 'dem', defaultSettings: {} }] }, view);
+    expect(doc.fetched['dem-1'].label).toBe('DEM 1');
+    expect(doc.layers['dem-1']).toMatchObject({ pointSize: 5 });
+    expect(ignored).toEqual([]);
+    const other = documentFor({ layers: [], remote: [] }, view);
+    expect(other.doc.fetched).toEqual({});
+    expect(other.doc.layers).toEqual({});
+    expect(other.ignored).toEqual(['dem-1']);
+  });
+
+  it('marks changed kept fetches in diffs', () => {
+    const a = withKept();
+    const b = structuredClone(a);
+    b.fetched['dem-1'].label = 'Renamed';
+    expect(diffDocuments(a, b).fetched).toEqual(['dem-1']);
+    expect(diffDocuments(a, a).fetched).toEqual([]);
+  });
+});
