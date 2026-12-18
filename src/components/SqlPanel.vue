@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * SQL (DuckDB) over the layers' tables: each loaded data layer's table and each point layer's
- * points. A result with positions can be added to the scene as a point layer.
+ * points. What can be done with a result (add it as points, holes or a table, and so on) comes from
+ * plugins' result actions.
  */
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { basicSetup, EditorView } from 'codemirror';
@@ -9,9 +10,9 @@ import { keymap } from '@codemirror/view';
 import { Compartment, Prec } from '@codemirror/state';
 import { sql, type SQLNamespace } from '@codemirror/lang-sql';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { cellValue, detectRoles, fromArrow, type ColumnTable } from '@data-exp-lab/tables';
-import type { ViewerContext } from '../plugins/types';
-import { pointsFromTable } from '../data/pointTable';
+import { cellValue, fromArrow, type ColumnTable } from '@data-exp-lab/tables';
+import type { SqlResult, SqlResultAction, ViewerContext } from '../plugins/types';
+import { tablesNamed } from '../sql/resultActions';
 import { catalog, columnSummary, sqlIdentifier, tablesFor, type CatalogTable } from '../sql/catalog';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import type { SqlDatabase } from '../sql/database';
@@ -43,8 +44,9 @@ const boundBy = computed(() => {
   const found = id ? Object.values(props.ctx.doc.value.modifiers).find((m) => m.op === 'sql' && m.script === id) : undefined;
   return found && Object.keys(found.inputs).length ? found : null;
 });
-let added = 0;
 const themeSlot = new Compartment();
+/** Not editable while the engine loads. */
+const editableSlot = new Compartment();
 const schemaSlot = new Compartment();
 
 function currentTables(): CatalogTable[] {
@@ -148,6 +150,7 @@ async function run(given?: string): Promise<void> {
     const inputs = given === undefined ? (boundBy.value?.inputs ?? {}) : {};
     await refreshTables(`${text}\n${Object.values(inputs).join(' ')}`);
     result.value = await fromArrow(await database.run(new Map(), inputs, text));
+    resultQuery.value = text;
     elapsed.value = performance.now() - start;
   } catch (err) {
     result.value = null;
@@ -168,25 +171,22 @@ function formatCell(table: ColumnTable, column: number, row: number): string {
   return /^-?\d+\.\d{8,}$/.test(v) ? String(Number(Number(v).toPrecision(7))) : v;
 }
 
-/** Whether the result has positions: x, y (or lon, lat) and z columns, found by name. */
-const placeable = computed(() => {
+/** The query the result came from, for result actions. */
+const resultQuery = ref('');
+const actions = computed(() => props.ctx.sqlResultActions());
+const sqlResult = computed<SqlResult | null>(() => {
   const r = result.value;
-  if (!r || r.rows === 0) return false;
-  const roles = detectRoles(r.columns.filter((c) => c.type === 'number').map((c) => c.name));
-  const flat = (roles.x && roles.y) || (roles.lon && roles.lat && props.ctx.engine()?.sceneTransform);
-  return Boolean(flat && roles.z);
+  if (!r) return null;
+  return { table: r, query: resultQuery.value, tables: tablesNamed(resultQuery.value, tables.value.map((t) => t.name)) };
 });
-
-function addAsLayer(): void {
-  const engine = props.ctx.engine();
-  const r = result.value;
-  if (!engine || !r) return;
+function unavailable(a: SqlResultAction): string | null {
+  return sqlResult.value ? (a.unavailable?.(sqlResult.value, props.ctx) ?? null) : 'Run a query first.';
+}
+async function runAction(a: SqlResultAction): Promise<void> {
+  if (!sqlResult.value) return;
   try {
-    const { points, warnings } = pointsFromTable(r, {}, engine.sceneTransform);
-    added++;
-    const id = `sql_result_${added}`;
-    engine.putLayer({ id, label: `SQL result ${added}`, kind: 'points' }, { kind: 'points', points });
-    message.value = `Added ${points.elevations.length} points as "SQL result ${added}".${warnings.length ? ` ${warnings.join('; ')}.` : ''}`;
+    const said = await a.run(sqlResult.value, props.ctx);
+    if (said) message.value = said;
   } catch (err) {
     message.value = err instanceof Error ? err.message : String(err);
   }
@@ -210,6 +210,7 @@ onMounted(async () => {
       }),
       schemaSlot.of(sql({ schema: schema(list), upperCaseKeywords: true })),
       themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
+      editableSlot.of(EditorView.editable.of(state.value !== 'loading')),
       Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => (void run(), true) }, { key: 'Shift-Enter', run: () => (void run(), true) }])),
     ],
   });
@@ -231,6 +232,8 @@ watch(
     if (state.value === 'ready') void refreshTables().catch((err: unknown) => (message.value = String(err)));
   },
 );
+
+watch(state, (s) => view?.dispatch({ effects: editableSlot.reconfigure(EditorView.editable.of(s !== 'loading')) }));
 
 watch(
   () => props.ctx.theme.value,
@@ -257,15 +260,25 @@ onBeforeUnmount(() => {
       <span v-if="boundBy" class="bound" :title="Object.entries(boundBy.inputs).map(([n, t]) => `${n} = ${t}`).join(', ')">inputs as in “{{ boundBy.label }}”</span>
       <span class="spacer"></span>
       <button type="button" :disabled="state !== 'ready'" title="Run the query (Ctrl+Enter)" @click="run()">Run</button>
-      <button type="button" :disabled="!placeable" title="Add the result's rows to the scene as points (needs x, y and z columns, or lon, lat and z)" @click="addAsLayer">
-        Add as layer
+      <button
+        v-for="a in actions"
+        :key="a.id"
+        type="button"
+        :disabled="unavailable(a) !== null"
+        :title="unavailable(a) ?? a.description ?? a.title"
+        @click="runAction(a)"
+      >
+        {{ a.title }}
       </button>
     </header>
     <SplitterGroup direction="horizontal" auto-save-id="zv-sql-columns" class="panes">
     <SplitterPanel :default-size="40" :min-size="15" class="left">
     <SplitterGroup direction="vertical" auto-save-id="zv-sql-left">
     <SplitterPanel :default-size="65" :min-size="15" class="pane">
-      <div ref="host" class="editor"></div>
+      <div class="editor-wrap" :class="{ loading: state === 'loading' }" :aria-busy="state === 'loading'">
+        <div ref="host" class="editor"></div>
+        <div v-if="state === 'loading'" class="veil" role="status"><span class="spin" aria-hidden="true"></span>Loading DuckDB…</div>
+      </div>
     </SplitterPanel>
     <SplitterResizeHandle class="handle horizontal-handle" aria-label="Resize the editor and the tables" />
     <SplitterPanel :default-size="35" :min-size="10" class="pane">
@@ -607,5 +620,57 @@ th {
 .bound {
   font-size: 0.75rem;
   opacity: 0.75;
+}
+/* While the engine loads, the editor is greyed out and cannot be typed in. */
+.editor-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor-wrap > .editor {
+  flex: 1;
+}
+
+.editor-wrap.loading > .editor {
+  opacity: 0.45;
+  filter: grayscale(1);
+  pointer-events: none;
+}
+
+.veil {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--zv-panel-bg, #fff) 35%, transparent);
+  border-radius: 4px;
+  cursor: progress;
+}
+
+.veil .spin {
+  width: 1.1rem;
+  height: 1.1rem;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: zv-spin 0.8s linear infinite;
+}
+
+@keyframes zv-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .veil .spin {
+    animation-duration: 3s;
+  }
 }
 </style>

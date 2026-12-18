@@ -9,6 +9,7 @@ import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { DataType } from '../data/dataTypes';
 import type { ModifierTemplate } from '../modifiers/templates';
+import type { ColumnTable } from '@data-exp-lab/tables';
 import type { HoleSchema } from '@data-exp-lab/formats';
 import type { Change, ViewerDocument } from '../model/document';
 import type { RemoteSource } from '@data-exp-lab/remote';
@@ -147,6 +148,26 @@ export interface ViewerPlugin {
   holeSchemas?: HoleSchema[];
   /** Templates for new modifiers (see docs/data-model.md). */
   modifierTemplates?: ModifierTemplate[];
+  /** Things to do with a SQL result, shown as buttons in the SQL panel. */
+  sqlResultActions?: SqlResultAction[];
+}
+
+/** A SQL query's result, as result actions get it. */
+export interface SqlResult {
+  table: ColumnTable;
+  query: string;
+  /** The layers' tables the query names. */
+  tables: readonly string[];
+}
+
+export interface SqlResultAction {
+  id: string;
+  title: string;
+  description?: string;
+  /** Why it cannot be done with this result (shown on the greyed-out button); null when it can. */
+  unavailable?(result: SqlResult, ctx: ViewerContext): string | null;
+  /** Does it; what it returns is shown under the query. */
+  run(result: SqlResult, ctx: ViewerContext): Promise<string | void> | string | void;
 }
 
 /** Opening and closing panels. A side panel and a bottom panel can be open at once, one of each. */
@@ -193,5 +214,6 @@ export interface ViewerContext {
   readonly plugins: readonly ViewerPlugin[];
   /** Enabled plugins' modifier templates and hole schemas. */
   modifierTemplates(): ModifierTemplate[];
+  sqlResultActions(): SqlResultAction[];
   holeSchemas(): HoleSchema[];
 }
