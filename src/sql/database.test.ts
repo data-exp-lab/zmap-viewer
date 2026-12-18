@@ -1,0 +1,92 @@
+import { createRequire } from 'node:module';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { ConsoleLogger, createDuckDB, LogLevel, NODE_RUNTIME } from '@duckdb/duckdb-wasm/blocking';
+import { fromArrow, readDelimited, rowRecord } from '@data-exp-lab/tables';
+import { catalog, pointsTable } from './catalog';
+import { quoteIdent, SqlDatabase, tableName } from './database';
+
+const require = createRequire(import.meta.url);
+const dist = require.resolve('@duckdb/duckdb-wasm/dist/duckdb-eh.wasm').replace(/duckdb-eh\.wasm$/, '');
+
+let db: SqlDatabase;
+
+beforeAll(async () => {
+  const duck = await createDuckDB(
+    {
+      mvp: { mainModule: `${dist}duckdb-mvp.wasm`, mainWorker: `${dist}duckdb-node-mvp.worker.cjs` },
+      eh: { mainModule: `${dist}duckdb-eh.wasm`, mainWorker: `${dist}duckdb-node-eh.worker.cjs` },
+    },
+    new ConsoleLogger(LogLevel.ERROR),
+    NODE_RUNTIME,
+  );
+  await duck.instantiate();
+  db = await SqlDatabase.open(duck.connect());
+}, 60_000);
+
+afterAll(async () => {
+  await db?.close();
+});
+
+const samples = readDelimited('sample_id,x,y,z,Au_ppb,lith\nA,1,2,-5,1.5,Shale\nB,3,4,-6,,Sand\nC,5,6,-7,9,Shale\n');
+
+describe('SqlDatabase', () => {
+  it('queries tables put in, and reads results back as columns', async () => {
+    await db.sync(new Map([['samples', samples]]));
+    const result = await db.query('SELECT lith, count(*)::INT AS n, avg(Au_ppb) AS au FROM samples GROUP BY lith ORDER BY lith');
+    const back = await fromArrow(result);
+    expect([rowRecord(back, 0), rowRecord(back, 1)]).toEqual([
+      { lith: 'Sand', n: 1, au: null },
+      { lith: 'Shale', n: 2, au: 5.25 },
+    ]);
+  });
+
+  it('puts a table in again only when it changes, and drops tables that are gone', async () => {
+    await db.sync(new Map([['samples', samples]]));
+    await db.query('INSERT INTO samples VALUES (\'D\', 0, 0, 0, 0, \'Shale\')');
+    await db.sync(new Map([['samples', samples]]));
+    expect((await db.query('SELECT count(*)::INT AS n FROM samples')).get(0)?.toJSON()).toEqual({ n: 4 });
+    const fewer = readDelimited('sample_id,x\nA,1\n');
+    await db.sync(new Map([['samples', fewer], ['other', samples]]));
+    expect((await db.query('SELECT count(*)::INT AS n FROM samples')).get(0)?.toJSON()).toEqual({ n: 1 });
+    await db.sync(new Map([['other', samples]]));
+    expect(db.names).toEqual(['other']);
+    await expect(db.query('SELECT * FROM samples')).rejects.toThrow(/samples/);
+  });
+
+  it('reads no URLs or files, installs no extensions, and cannot be opened up again', async () => {
+    await expect(db.query("SELECT * FROM read_csv('https://example.com/x.csv')")).rejects.toThrow(/disabled by configuration/);
+    await expect(db.query("SELECT * FROM read_csv('/etc/hostname')")).rejects.toThrow(/disabled by configuration/);
+    await expect(db.query('LOAD spatial')).rejects.toThrow(/disabled through configuration/);
+    await expect(db.query('SELECT ST_Point(1, 2)')).rejects.toThrow(/spatial extension/);
+    await expect(db.query('SET enable_external_access = true')).rejects.toThrow(/while database is running/);
+  });
+});
+
+describe('names', () => {
+  it('makes layer ids into table names and quotes identifiers', () => {
+    expect(tableName('synthetic_samples')).toBe('synthetic_samples');
+    expect(tableName('wells:SYN-001')).toBe('wells_syn_001');
+    expect(tableName('3dep')).toBe('t_3dep');
+    expect(quoteIdent('a"b')).toBe('"a""b"');
+  });
+});
+
+describe('catalog', () => {
+  it('lists data tables and point layers, with unique names', () => {
+    const points = { positions: new Float32Array([1, 2, 3]), origin: [100, 200, 0] as [number, number, number], elevations: new Float32Array([3]), channels: [{ name: 'Z', type: 'number' as const, values: new Float64Array([7]) }] };
+    const layers = [
+      { id: 'samples', label: 'Samples', kind: 'points', origin: 'dataset', data: 'ready', error: '' },
+      { id: 'Samples', label: 'Lidar', kind: 'points', origin: 'remote', data: 'ready', error: '' },
+      { id: 'late', label: 'Late', kind: 'points', origin: 'dataset', data: 'none', error: '' },
+      { id: 'top', label: 'Top', kind: 'surface', origin: 'dataset', data: 'ready', error: '' },
+    ] as const;
+    const list = catalog({
+      layers: layers as never,
+      dataTable: (id) => (id === 'samples' ? samples : null),
+      layerData: (id) => (id === 'Samples' ? { kind: 'points', points } : null),
+    });
+    expect(list.map((t) => [t.name, t.layer])).toEqual([['samples', 'samples'], ['samples_2', 'Samples']]);
+    expect(rowRecord(list[1].table, 0)).toEqual({ x: 101, y: 202, z: 3, Z_channel: 7 });
+    expect(pointsTable(points)).toBe(list[1].table);
+  });
+});

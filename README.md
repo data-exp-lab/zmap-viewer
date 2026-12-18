@@ -119,6 +119,12 @@ The document lives in a store (`src/model/`) that is the only thing the UI chang
 
 The Python panel (the terminal icon on the left, in the bottom dock) opens a Python editor working on the scene's layers, in the page itself ([Pyodide](https://pyodide.org), loaded from its CDN the first time the panel opens). The `viewer` module lists the layers, reads one as a NumPy array (`get`), and replaces or adds a surface (`put`). Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
 
+## SQL panel
+
+The SQL panel (the database icon, in the bottom dock) runs SQL on the point layers with [DuckDB](https://duckdb.org) in the page. Each shown point layer is a table: a point table's every column, or a point cloud's `x`, `y`, `z` and channels. DuckDB is served by the viewer itself, fetched the first time the panel opens (about 8 MB compressed). It cannot read URLs or files, or load extensions. A result with x, y and z columns can be added to the scene with "Add as layer". Ctrl+Enter runs the query. See [`docs/data-plugins.md`](docs/data-plugins.md).
+
+Clicking a point in the scene shows its row in a card.
+
 ## Jupyter widget
 
 [`python/`](python/README.md) is a Python package that runs the viewer in a notebook cell with [anywidget](https://anywidget.dev). It loads a dataset folder or surfaces made from NumPy arrays, mirrors the viewer document in Python (`v.set("scene.verticalExaggeration", 40)`, `v.document`, `v.on_change(...)`), and checks everything the browser sends against the document schema. `npm run build:widget` builds its bundle into `python/src/zmap_viewer/static/`, which is not committed. The widget sends data only from the kernel to the browser showing the cell; sharing is off in it.

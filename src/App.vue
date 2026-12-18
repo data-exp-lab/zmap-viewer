@@ -19,6 +19,7 @@ import {
 import { resolveDatasetLayout } from './data/resolveDataset';
 import { remoteSources } from './remote/sources';
 import { pythonPlugin } from './plugins/python';
+import { sqlPlugin } from './plugins/sql';
 
 /** A follower link opens the follower view, which loads no dataset. */
 /** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
@@ -30,7 +31,7 @@ const themeChoice = ref<ThemeChoice>(isThemeChoice(storedTheme) ? storedTheme : 
 watch(themeChoice, (c) => localStorage.setItem(THEME_KEY, c));
 const theme = useTheme(() => themeChoice.value);
 watchEffect(() => (document.documentElement.dataset.theme = theme.value));
-const plugins = [pythonPlugin];
+const plugins = [pythonPlugin, sqlPlugin];
 const FollowerView = SHARING ? defineAsyncComponent(() => import('./components/FollowerView.vue')) : null;
 
 const source = ref<DataSource | undefined>(undefined);

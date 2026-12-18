@@ -108,7 +108,8 @@ let shareGeneration = 0;
 const phase = computed(() => status.value?.phase ?? 'loading');
 /**
  * A click (not a drag) on a hole picks it; Ctrl/Cmd-click adds it or takes it out. A double click
- * on a hole frames it. Clicks elsewhere leave the selection alone: they are how views are turned.
+ * on a hole frames it. A click on a point (within a few pixels) shows its row in a card. Clicks
+ * elsewhere leave the selection alone: they are how views are turned.
  */
 let down: { x: number; y: number } | null = null;
 function viewportPoint(e: MouseEvent): { x: number; y: number } {
@@ -125,11 +126,29 @@ function onPointerUp(e: PointerEvent): void {
   const p = viewportPoint(e);
   if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
   const id = engine.pickHole(p.x, p.y);
-  if (!id) return;
+  if (!id) {
+    void showPoint(p);
+    return;
+  }
+  pointInfo.value = null;
   const sel = doc.value.selectedLayers;
   const toggle = e.ctrlKey || e.metaKey;
   actions.set(['selectedLayers'], toggle ? (sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]) : [id]);
 }
+/** A point clicked on: its layer and what is known of it, shown in a card at the click. */
+const pointInfo = ref<{ label: string; at: { x: number; y: number }; record: [string, string][] } | null>(null);
+async function showPoint(at: { x: number; y: number }): Promise<void> {
+  const hit = await engine?.pickPoint(at.x, at.y);
+  const record = hit && engine?.pointRecord(hit.layer, hit.index);
+  if (!hit || !record) {
+    pointInfo.value = null;
+    return;
+  }
+  const label = engine?.status.layers.find((l) => l.id === hit.layer)?.label ?? hit.layer;
+  const format = (v: number | string | null): string => (v === null ? '—' : typeof v === 'number' ? String(Number(v.toPrecision(7))) : v);
+  pointInfo.value = { label, at, record: Object.entries(record).map(([k, v]) => [k, format(v)]) };
+}
+
 function onDoubleClick(e: MouseEvent): void {
   if (!engine) return;
   const p = viewportPoint(e);
@@ -474,6 +493,24 @@ onBeforeUnmount(() => {
       <div ref="mainArea" class="main">
         <div class="stage">
           <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
+          <aside
+            v-if="pointInfo"
+            class="point-info"
+            :style="{ left: `${pointInfo.at.x + 12}px`, top: `${pointInfo.at.y + 12}px` }"
+            aria-label="Picked point"
+            @keydown.esc="pointInfo = null"
+          >
+            <header>
+              <strong>{{ pointInfo.label }}</strong>
+              <button type="button" class="close" title="Close" @click="pointInfo = null">×</button>
+            </header>
+            <dl>
+              <template v-for="[k, v] in pointInfo.record" :key="k">
+                <dt>{{ k }}</dt>
+                <dd>{{ v }}</dd>
+              </template>
+            </dl>
+          </aside>
           <div v-if="phase === 'ready' && status" class="overlay-right">
             <NavControls
               v-if="preferences.navControls"
@@ -674,6 +711,49 @@ onBeforeUnmount(() => {
 .viewport {
   position: absolute;
   inset: 0;
+}
+.point-info {
+  position: absolute;
+  z-index: 2;
+  max-width: 18rem;
+  max-height: 50%;
+  overflow: auto;
+  padding: 0.35rem 0.55rem 0.45rem;
+  border: 1px solid var(--zv-rule);
+  border-radius: 6px;
+  background: var(--zv-overlay-bg);
+  color: var(--zv-text);
+  font-size: 0.78rem;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 25%);
+}
+.point-info header {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.2rem;
+}
+.point-info .close {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+}
+.point-info dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.05rem 0.6rem;
+  margin: 0;
+}
+.point-info dt {
+  color: var(--zv-muted);
+}
+.point-info dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 .overlay-right {
   position: absolute;
