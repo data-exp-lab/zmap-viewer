@@ -194,6 +194,13 @@ The **Charts** panel (in the bottom dock, Alt+6) holds charts of the data. Chart
 
 Plugins add chart types (`chartTypes`).
 
+**Load example** (in the toolbar, and at the foot of the chart list) shows these off on whatever is loaded:
+- an Altair chart of a points layer with linked brushing (drag a box on the map and the histogram follows);
+- a matplotlib section through all the surfaces in their own colours, and a contour map of the first;
+- a modifier stack on the points layer: thin, keep the deeper half, and a switched-off lift of 500 ft to try.
+
+The charts read the points after their stack, so changing the stack and pressing Run shows the difference. The charts need the Python plugin; the stack does not.
+
 ## Modifiers
 
 ### Modifier stacks

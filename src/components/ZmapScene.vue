@@ -191,6 +191,9 @@ const actions: PanelActions = {
     }
   },
   removeLayer: (id) => engine?.removeLayer(id),
+  say: (message: string) => {
+    viewMessage.value = message;
+  },
   showLogs: () => {
     pickedChart.value = pinnedId('logs');
     workspace.open('charts');

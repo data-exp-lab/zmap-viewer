@@ -48,6 +48,8 @@ export interface PanelActions {
   copyViewLink(): Promise<void>;
   /** Opens the log view of the selected holes. */
   showLogs(): void;
+  /** Says something in the toolbar's message, as opening files does. */
+  say(message: string): void;
   /** Moves the camera to frame these layers. */
   frameLayers(ids: string[]): void;
 }
