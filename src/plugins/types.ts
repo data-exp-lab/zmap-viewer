@@ -154,6 +154,28 @@ export interface ViewerPlugin {
   modifierTemplates?: ModifierTemplate[];
   /** Things to do with a SQL result, shown as buttons in the SQL panel. */
   sqlResultActions?: SqlResultAction[];
+  /** Entries of the menu a right-click on an item of the layer tree opens. */
+  itemMenu?: ItemMenuEntry[];
+}
+
+/** What a right-click in the layer tree was on: a layer, a group of the person's, a hole set, or a script. */
+export interface TreeItem {
+  type: 'layer' | 'group' | 'set' | 'script';
+  id: string;
+}
+
+export interface ItemMenuEntry {
+  id: string;
+  /** Its text; a function for one that depends on the item ("Show" or "Hide"). */
+  title: string | ((item: TreeItem, ctx: ViewerContext) => string);
+  /** Entries of a section are together, sections apart: view, edit, data, then remove. */
+  section: 'view' | 'edit' | 'data' | 'remove';
+  order?: number;
+  /** Whether it is offered for this item; always when not given. */
+  when?(item: TreeItem, ctx: ViewerContext): boolean;
+  /** A submenu: its entries, made for the item. */
+  submenu?(item: TreeItem, ctx: ViewerContext): { id: string; title: string; run(): void | Promise<void> }[];
+  run?(item: TreeItem, ctx: ViewerContext): void | Promise<void>;
 }
 
 /** A SQL query's result, as result actions get it. */
@@ -219,5 +241,6 @@ export interface ViewerContext {
   /** Enabled plugins' modifier templates and hole schemas. */
   modifierTemplates(): ModifierTemplate[];
   sqlResultActions(): SqlResultAction[];
+  itemMenu(): ItemMenuEntry[];
   holeSchemas(): HoleSchema[];
 }

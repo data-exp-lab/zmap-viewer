@@ -93,7 +93,7 @@ Like layers put in from Python, they last for the session.
 
 ## The workbench
 
-The toolbar across the top holds the commands. Under File are Open folder, Open view, Save view and Copy link. Under View are Reset camera, Zoom to selection, Look down and Face north. Tools hold plugins' commands, such as Drill holes. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
+The toolbar across the top holds the commands. Under File are Open folder, Open files, Open view, Save view and Copy link. Under View are Reset camera and Zoom to selection; Look down and Face north are in the scene's tilt control and compass, and in the palette. Tools hold plugins' commands, such as Drill holes. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
 
 **Commands** opens the command palette (Ctrl+Shift+P or Ctrl+K, ⌘ on a Mac, or F1). Type part of a command's name and press Enter to run it; the palette shows each command's keys and SpaceMouse buttons. Defaults include:
 - **Files:** Ctrl+S saves the view, Ctrl+O opens one, Ctrl+, opens Settings.
@@ -107,6 +107,7 @@ The bar down the left side opens panels:
 - **Layers** lists every layer, grouped by where it came from: the dataset's surfaces and images, layers added at run time (from Python, a file or an analysis), the reference state and county lines, and the remote layers.
   - The checkbox on a row shows or hides it. The checkbox on a group does so for the whole group.
   - Click a row to select it. Ctrl/Cmd-click adds or removes one; Shift-click selects a range.
+  - **Right-click** a row for a menu: Show/Hide, Zoom to, Rename, Group or Ungroup, Query in SQL, Open in Python, Export CSV and Remove, as fit the item. On a selected layer, it acts on the whole selection. A hole set's menu acts on the set. Plugins add entries (`itemMenu`).
   - **Height from values:** a one-band image that is read whole (a DEM GeoTIFF, say) can be drawn at its own values as heights in place of draping: turn on *Height from values* in its properties and set the scale (feet per unit: 3.28084 for metres) and an offset in feet. It covers the data's extent, as the flat plane does.
   - **Groups:** select layers and press Ctrl+G (Cmd+G) to put them in a named group, listed first under Groups. A group's checkbox shows or hides its layers, clicking its name selects them all, double-clicking renames it, and × (or Ctrl+Shift+G with the group selected) ungroups it. Groups are part of the document, so saved views and links keep them.
   - Below the list are the selected layers' properties. For one layer, that is all its settings (for a remote layer, also its fetch controls). For several, it is the settings they share, marked "mixed" where they differ.

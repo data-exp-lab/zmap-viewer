@@ -7,6 +7,7 @@ import { defineAsyncComponent } from 'vue';
 import type { ViewerPlugin } from './types';
 import { BUILTIN_TEMPLATES } from '../modifiers/templates';
 import { SQL_RESULT_ACTIONS } from '../sql/resultActions';
+import { SQL_ITEM_MENU } from './itemMenu';
 
 const SqlPanel = defineAsyncComponent(() => import('../components/SqlPanel.vue'));
 const ModifiersPanel = defineAsyncComponent(() => import('../components/ModifiersPanel.vue'));
@@ -21,4 +22,5 @@ export const sqlPlugin: ViewerPlugin = {
   ],
   modifierTemplates: [...BUILTIN_TEMPLATES],
   sqlResultActions: [...SQL_RESULT_ACTIONS],
+  itemMenu: [...SQL_ITEM_MENU],
 };

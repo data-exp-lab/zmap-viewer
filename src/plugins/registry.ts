@@ -7,6 +7,7 @@ import type {
   PanelContribution,
   PanelLocation,
   SettingsContribution,
+  ItemMenuEntry,
   SqlResultAction,
   ViewerContext,
   ViewerPlugin,
@@ -68,6 +69,14 @@ export class PluginRegistry {
   /** Enabled plugins' modifier templates, in plugin order. */
   modifierTemplates(): ModifierTemplate[] {
     return this.active.flatMap((p) => p.modifierTemplates ?? []);
+  }
+
+  /** Enabled plugins' entries of the layer tree's right-click menu, by section and order. */
+  itemMenu(): ItemMenuEntry[] {
+    const sections = ['view', 'edit', 'data', 'remove'];
+    return this.active
+      .flatMap((p) => p.itemMenu ?? [])
+      .sort((a, b) => sections.indexOf(a.section) - sections.indexOf(b.section) || (a.order ?? 100) - (b.order ?? 100));
   }
 
   /** Enabled plugins' SQL result actions, in plugin order. */

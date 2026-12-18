@@ -13,6 +13,7 @@ import type { ViewerContext } from '../plugins/types';
 import { loadPython, runPython } from '../python/runtime';
 import { sessionScript, type Run } from '../python/session';
 import { useScriptBuffer } from './scriptBuffer';
+import { editorRequest, requestedText, takeEditorRequest } from './editorRequests';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 const engine = (): SceneEngine | null => props.ctx.engine();
@@ -30,6 +31,16 @@ const themeSlot = new Compartment();
 const editableSlot = new Compartment();
 const buffer = useScriptBuffer(props.ctx, 'python', () => view);
 const { current: openId, list: savedScripts } = buffer;
+/** Text sent from the layer tree's menu: shown in the scratch buffer. */
+function takeRequest(): void {
+  if (!view) return;
+  const r = takeEditorRequest('python');
+  if (!r) return;
+  buffer.show(null);
+  const text = requestedText(view.state.doc.toString(), r);
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length } });
+}
+watch(editorRequest, takeRequest);
 /** The first modifier that uses the open script: its inputs are set as Table variables when the script runs here. */
 const boundBy = computed(() => {
   const id = openId.value;
@@ -131,6 +142,7 @@ onMounted(async () => {
     ],
   });
   buffer.takeRequest();
+  takeRequest();
   write('Loading Python (Pyodide and NumPy, about 15 MB the first time)…');
   try {
     await loadPython(engine);

@@ -3,6 +3,7 @@
  * it (the notebook widget, which has real Python next to it) leave it out.
  */
 import { GENERATE_PYTHON, PYTHON_SCRIPT } from '../modifiers/templates';
+import { PYTHON_ITEM_MENU } from './itemMenu';
 import { defineAsyncComponent } from 'vue';
 import type { ViewerPlugin } from './types';
 
@@ -14,5 +15,6 @@ export const pythonPlugin: ViewerPlugin = {
   title: 'Python',
   description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
   modifierTemplates: [PYTHON_SCRIPT, GENERATE_PYTHON],
+  itemMenu: [...PYTHON_ITEM_MENU],
   panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10, keys: ['Alt+Digit4'] }],
 };

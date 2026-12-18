@@ -118,7 +118,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
     <section v-if="userGroups.length" class="group">
       <div class="group-head"><span>Groups</span></div>
       <template v-for="item in userGroups" :key="`user:${item.group.id}`">
-        <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }">
+        <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }" :data-item="`group:${item.group.id}`">
           <input
             type="checkbox"
             :checked="item.all"
@@ -174,7 +174,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
           @show="setVisible([item.row.layer.id], $event)"
         />
         <template v-if="'group' in item">
-          <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }">
+          <div class="row subgroup" :class="{ selected: item.rows.every((r) => selected.has(r.layer.id)) }" :data-item="`set:${item.group.id}`">
             <input
               type="checkbox"
               :checked="item.all"
@@ -206,7 +206,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
     </section>
     <section v-if="scripts.length" class="group" aria-label="Scripts">
       <div class="group-head"><span>Scripts</span></div>
-      <div v-for="[id, s] in scripts" :key="`script:${id}`" class="row script">
+      <div v-for="[id, s] in scripts" :key="`script:${id}`" class="row script" :data-item="`script:${id}`">
         <Icon :name="s.language === 'sql' ? 'database' : 'python'" :size="13" class="lang" />
         <button
           type="button"
