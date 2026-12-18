@@ -35,6 +35,15 @@ export interface LayerTable {
   table(): ColumnTable;
   /** Cheap to hold: made already, or small. Large tables are made only when a query names them. */
   eager: boolean;
+  /** The data it is made from: the same object while the table is the same. */
+  token: object;
+}
+
+/** A table that is no layer's: read from a file, or a modifier's output. */
+export interface StandaloneTable {
+  id: string;
+  label: string;
+  table: ColumnTable;
 }
 
 export interface LayerTableSource {
@@ -42,6 +51,7 @@ export interface LayerTableSource {
   dataTable(id: string): ColumnTable | null;
   layerData(id: string): LayerData | null;
   transform: Pick<SceneTransform, 'lonLatToSceneBatch'> | null;
+  tables?: readonly StandaloneTable[];
 }
 
 /** Most rows a table is made eagerly with. */
@@ -257,12 +267,21 @@ export function holeTables(set: HoleSet, transform: LayerTableSource['transform'
 const holeSetTables = new WeakMap<HoleSet, { at: string; tables: HoleTables }>();
 
 /** A table made later, with its shape known now. */
-function lazy(name: string, layer: string, label: string, rows: number, columns: ColumnShape[], make: () => ColumnTable): LayerTable {
+function lazy(name: string, layer: string, label: string, rows: number, columns: ColumnShape[], token: object, make: () => ColumnTable): LayerTable {
   let made: ColumnTable | null = null;
-  return { name, layer, label, rows, columns, eager: rows <= EAGER_ROWS, table: () => (made ??= make()) };
+  return { name, layer, label, rows, columns, eager: rows <= EAGER_ROWS, token, table: () => (made ??= make()) };
 }
 
-const ready = (t: ColumnTable, name: string, layer: string, label: string): LayerTable => ({ name, layer, label, rows: t.rows, columns: shapeOf(t), eager: true, table: () => t });
+const ready = (t: ColumnTable, name: string, layer: string, label: string, token: object = t): LayerTable => ({
+  name,
+  layer,
+  label,
+  rows: t.rows,
+  columns: shapeOf(t),
+  eager: true,
+  token,
+  table: () => t,
+});
 
 /** Every table there is now, with names unique among them. */
 export function layerTables(source: LayerTableSource): LayerTable[] {
@@ -270,6 +289,7 @@ export function layerTables(source: LayerTableSource): LayerTable[] {
   const used = new Set<string>();
   const nameFor = (id: string): string => uniqueName(tableName(id), used);
   const seenSets = new Set<HoleSet>();
+  for (const t of source.tables ?? []) out.push(ready(t.table, nameFor(t.id), t.id, t.label));
   for (const layer of source.layers) {
     if (layer.data !== 'ready') continue;
     const own = source.dataTable(layer.id);
@@ -281,19 +301,19 @@ export function layerTables(source: LayerTableSource): LayerTable[] {
     if (!data) continue;
     switch (data.kind) {
       case 'points':
-        out.push(ready(pointsTable(data.points), nameFor(layer.id), layer.id, layer.label));
+        out.push(ready(pointsTable(data.points), nameFor(layer.id), layer.id, layer.label, data.points));
         break;
       case 'surface': {
         const { nx, ny } = data.grid;
         const cols: ColumnShape[] = ['i', 'j', 'x', 'y', 'z'].map((name) => ({ name, type: 'number' }));
-        out.push(lazy(nameFor(layer.id), layer.id, `${layer.label}: grid nodes`, nx * ny, cols, () => gridTable(data)));
+        out.push(lazy(nameFor(layer.id), layer.id, `${layer.label}: grid nodes`, nx * ny, cols, data, () => gridTable(data)));
         break;
       }
       case 'lines': {
         const rows = data.lines.reduce((s, l) => s + l.length, 0);
         const cols: ColumnShape[] = ['line', 'seq', 'x', 'y'].map((name) => ({ name, type: 'number' }));
         out.push(
-          lazy(nameFor(layer.id), layer.id, `${layer.label}: vertices`, rows, cols, () => {
+          lazy(nameFor(layer.id), layer.id, `${layer.label}: vertices`, rows, cols, data, () => {
             let t = linesTables.get(data);
             if (!t) linesTables.set(data, (t = linesTable(data, source.transform)));
             return t;
@@ -310,9 +330,9 @@ export function layerTables(source: LayerTableSource): LayerTable[] {
         const tables = known.tables;
         const setId = layer.group?.id ?? layer.id;
         const setLabel = layer.group?.label ?? layer.label;
-        out.push(ready(tables.header, nameFor(`${setId}_header`), layer.id, `${setLabel}: a row per hole`));
-        if (tables.lithology) out.push(ready(tables.lithology, nameFor(`${setId}_lithology`), layer.id, `${setLabel}: a row per interval`));
-        if (tables.samples) out.push(ready(tables.samples, nameFor(`${setId}_samples`), layer.id, `${setLabel}: a row per sample`));
+        out.push(ready(tables.header, nameFor(`${setId}_header`), layer.id, `${setLabel}: a row per hole`, tables));
+        if (tables.lithology) out.push(ready(tables.lithology, nameFor(`${setId}_lithology`), layer.id, `${setLabel}: a row per interval`, tables));
+        if (tables.samples) out.push(ready(tables.samples, nameFor(`${setId}_samples`), layer.id, `${setLabel}: a row per sample`, tables));
         break;
       }
       default:

@@ -18,6 +18,9 @@ export interface DocumentDiff {
   logs: boolean;
   /** Ids of kept fetches added, removed or changed. */
   fetched: string[];
+  scripts: boolean;
+  /** Ids of modifiers added, removed or changed. */
+  modifiers: string[];
 }
 
 const same = (a: unknown, b: unknown): boolean => a === b || JSON.stringify(a) === JSON.stringify(b);
@@ -51,6 +54,8 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
     selectedLayers: !same(prev.selectedLayers, next.selectedLayers),
     logs: !same(prev.logs, next.logs),
     fetched: changedKeys(prev.fetched, next.fetched),
+    scripts: !same(prev.scripts, next.scripts),
+    modifiers: changedKeys(prev.modifiers, next.modifiers),
   };
 }
 
@@ -71,5 +76,7 @@ export function everything(doc: ViewerDocument): DocumentDiff {
     selectedLayers: true,
     logs: true,
     fetched: Object.keys(doc.fetched),
+    scripts: true,
+    modifiers: Object.keys(doc.modifiers),
   };
 }

@@ -131,3 +131,23 @@ describe('hole tables in SQL', () => {
     ]);
   });
 });
+
+describe('run', () => {
+  it('reads inputs by the names given, over tables of those names, and leaves no views behind', async () => {
+    const other = readDelimited('sample_id,x\nZ,100\n');
+    await db.sync(new Map([['samples', samples], ['other', other]]));
+    // "other" stands for samples here, though a table of that name exists.
+    const back = await fromArrow(await db.run(new Map(), { other: 'samples' }, 'SELECT count(*)::INT AS n FROM other'));
+    expect(rowRecord(back, 0).n).toBe(3);
+    const after = await fromArrow(await db.query('SELECT count(*)::INT AS n FROM other'));
+    expect(rowRecord(after, 0).n).toBe(1);
+  });
+
+  it('puts in the tables it is given, and drops its views when the query fails', async () => {
+    const extra = readDelimited('k\n1\n2\n');
+    await expect(db.run(new Map([['extra', extra]]), { t: 'extra' }, 'SELECT nope FROM t')).rejects.toThrow();
+    await expect(db.query('SELECT * FROM t')).rejects.toThrow();
+    const back = await fromArrow(await db.run(new Map(), { t: 'extra' }, 'SELECT sum(k)::INT AS s FROM t'));
+    expect(rowRecord(back, 0).s).toBe(3);
+  });
+});

@@ -3,17 +3,22 @@ import { computed, ref } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import type { Change, ViewerDocument } from '../model/document';
 import { ungroup } from '../model/layerGroups';
+import { deleteScript } from '../model/scripts';
+import Icon from './Icon.vue';
 import { selectGroup, selectLayers, setOnLayers, type SelectMode } from '../model/layerSelection';
 import type { EngineStatus } from '../scene/engine';
 import LayerRow, { type Row } from './LayerRow.vue';
 
 /** Every layer, grouped by where it came from: visibility here, everything else in the properties panel. */
 const props = defineProps<{ doc: ViewerDocument; status: EngineStatus }>();
-const emit = defineEmits<{ apply: [changes: Change[]]; rename: [groupId: string] }>();
+const emit = defineEmits<{ apply: [changes: Change[]]; rename: [groupId: string]; openScript: [id: string]; renameScript: [id: string] }>();
 
-/** Sections by where layers came from; kept fetches are part of the dataset. */
-const GROUPS: { origin: LayerOrigin; also?: LayerOrigin; label: string }[] = [
-  { origin: 'dataset', also: 'fetched', label: 'Dataset' },
+/** The document's scripts, by name. */
+const scripts = computed(() => Object.entries(props.doc.scripts).sort((a, b) => a[1].label.localeCompare(b[1].label)));
+
+/** Sections by where layers came from; kept fetches and modifiers' outputs are part of the dataset. */
+const GROUPS: { origin: LayerOrigin; also?: LayerOrigin[]; label: string }[] = [
+  { origin: 'dataset', also: ['fetched', 'derived'], label: 'Dataset' },
   { origin: 'put', label: 'Added' },
   { origin: 'bundled', label: 'Reference' },
   { origin: 'remote', label: 'Remote' },
@@ -80,7 +85,7 @@ const inUserGroup = computed(() => new Set(props.doc.groups.flatMap((g) => g.lay
 const groups = computed(() =>
   GROUPS.map(({ origin, also, label }) => {
     const rows: Row[] = props.status.layers.flatMap((layer) => {
-      if ((layer.origin !== origin && layer.origin !== also) || inUserGroup.value.has(layer.id)) return [];
+      if ((layer.origin !== origin && !also?.includes(layer.origin)) || inUserGroup.value.has(layer.id)) return [];
       const row = rowOf(layer);
       return row ? [row] : [];
     });
@@ -199,6 +204,22 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
         </template>
       </template>
     </section>
+    <section v-if="scripts.length" class="group" aria-label="Scripts">
+      <div class="group-head"><span>Scripts</span></div>
+      <div v-for="[id, s] in scripts" :key="`script:${id}`" class="row script">
+        <Icon :name="s.language === 'sql' ? 'database' : 'python'" :size="13" class="lang" />
+        <button
+          type="button"
+          class="name"
+          :title="`${s.label} (${s.language === 'sql' ? 'SQL' : 'Python'}): click to open it, double-click to rename`"
+          @click="emit('openScript', id)"
+          @dblclick="emit('renameScript', id)"
+        >
+          <span class="label">{{ s.label }}</span>
+        </button>
+        <button type="button" class="ungroup" :aria-label="`Delete ${s.label}`" title="Delete the script" @click="emit('apply', deleteScript(doc, id))">×</button>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -267,6 +288,11 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+.lang {
+  opacity: 0.7;
+  flex: none;
 }
 
 .ungroup {

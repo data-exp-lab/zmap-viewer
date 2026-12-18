@@ -55,7 +55,7 @@ def _with_point_coloring(view: Any) -> Any:
             layer = {**layer, "crs": None}
         layers[id] = layer
     # Documents from before layer groups have none.
-    return {"groups": [], "fetched": {}, **view, "layers": layers}
+    return {"groups": [], "fetched": {}, "scripts": {}, "modifiers": {}, **view, "layers": layers}
 
 
 def _load_schema() -> dict:

@@ -14,7 +14,11 @@ import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataType, type OpenedData } from '../data/dataTypes';
-import { cellValue, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import type { LayerTableSource, StandaloneTable } from '../data/layerTables';
+import { pointsFromTable } from '../data/pointTable';
+import { tableToCsv, withLonLat } from '../modifiers/output';
+import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
 import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
@@ -129,8 +133,20 @@ export interface EngineStatus {
   legend: Legend;
   /** By remote source id; empty without a coordinate system. */
   remote: Record<string, RemoteRuntime>;
+  /** Tables that are no layer's: read from files ('put') or made by modifiers ('derived'). */
+  tables: { id: string; label: string; rows: number; columns: number; origin: 'put' | 'derived' }[];
+  /** How each modifier's last run went, by id. */
+  modifiers: Record<string, ModifierRuntime>;
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
+}
+
+export interface ModifierRuntime {
+  state: 'waiting' | 'running' | 'done' | 'error';
+  /** What it made, or why it made nothing. */
+  message: string;
+  /** Problems with some rows, from the reader its output went through. */
+  warnings: string[];
 }
 
 /** What {@link SceneEngine.sceneInfo} reports. */
@@ -236,6 +252,8 @@ export class SceneEngine {
     drapeTargets: [],
     legend: { range: [0, 0], gradient: '' },
     remote: {},
+    tables: [],
+    modifiers: {},
     extent: null,
   };
 
@@ -260,6 +278,7 @@ export class SceneEngine {
   private readonly keptData = new Map<string, LayerData>();
   /** The coordinate system each hole set's x and y were read in; null when none was given. */
   private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
+  private readonly standalone = new Map<string, StandaloneTable & { origin: 'put' | 'derived' }>();
   private readonly projectors = new Map<string, (x: Float64Array, y: Float64Array) => void>();
   private bundledLines: Promise<BoundaryData> | null = null;
   /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
@@ -638,6 +657,152 @@ export class SceneEngine {
     } finally {
       if (entry.kept?.job === job) entry.kept.job = null;
     }
+  }
+
+  /** Every table there is now (the layers' and the standalone ones), for SQL and Python. */
+  tableSource(): LayerTableSource {
+    return {
+      layers: this.current.layers,
+      dataTable: (id) => this.dataTable(id),
+      layerData: (id) => this.layerData(id),
+      transform: this.transform,
+      tables: [...this.standalone.values()],
+    };
+  }
+
+  /** Adds a table that is no layer's, or replaces one added so (a CSV read as it is). */
+  putTable(id: string, label: string, table: ColumnTable): void {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('a table id is 1 to 64 letters, digits, _ and -');
+    const existing = this.standalone.get(id);
+    if (existing?.origin === 'derived' || id in this.store.doc.modifiers) throw new Error(`table ${id} is a modifier's output`);
+    this.standalone.set(id, { id, label, table, origin: 'put' });
+    this.publishTables();
+  }
+
+  removeTable(id: string): void {
+    if (this.standalone.get(id)?.origin !== 'put') throw new Error(`no table ${id} to remove`);
+    this.standalone.delete(id);
+    this.publishTables();
+  }
+
+  /** How a modifier's run is going, for the panels; null when it is gone. */
+  setModifierStatus(id: string, runtime: ModifierRuntime | null): void {
+    const { [id]: _, ...rest } = this.current.modifiers;
+    this.update({ modifiers: runtime ? { ...rest, [id]: runtime } : rest });
+  }
+
+  /**
+   * Makes modifier `id`'s result into its output: a table, points (`<id>`) or holes (`<id>:<hole>`,
+   * grouped as `<id>`). A null result takes the output away; with `forget` its layers' settings
+   * go too (the modifier is gone or off), otherwise they are kept for when it has a result again.
+   * Returns what was made, in words, and the reader's warnings.
+   */
+  setModifierOutput(id: string, label: string, as: Modifier['as'], result: ColumnTable | null, forget = false): { summary: string; warnings: string[] } {
+    const owned = (e: LayerEntry): boolean => e.info.origin === 'derived' && (e.info.id === id || e.info.group?.id === id);
+    const old = [...this.entries.values()].filter(owned);
+    const made: { info: LayerInfo; data: LayerData }[] = [];
+    let table: ColumnTable | null = null;
+    let warnings: string[] = [];
+    if (result && as.kind === 'table') table = result;
+    else if (result && as.kind === 'points') {
+      let source = result;
+      let options = {};
+      if (as.crs) {
+        const roles = detectRoles(result.columns.map((c) => c.name));
+        if (!roles.x || !roles.y) throw new Error('a coordinate system was given, but the result has no x and y columns');
+        const lonLat = withLonLat(result, roles.x, roles.y, this.projector(as.crs));
+        source = lonLat.table;
+        options = { lon: lonLat.lon, lat: lonLat.lat };
+      }
+      const points = pointsFromTable(source, options, this.transform);
+      warnings = points.warnings;
+      made.push({ info: { id, label, kind: 'points', origin: 'derived' }, data: { kind: 'points', points: points.points } });
+    } else if (result && as.kind === 'holes') {
+      const text = tableToCsv(result);
+      const schema = as.schema ? this.holeSchemas.find((s) => s.id === as.schema) : findHoleSchema(this.holeSchemas, [csvHeader(text)]);
+      if (as.schema && !schema) throw new Error(`no hole schema ${as.schema}; is its plugin turned on?`);
+      const crs = as.crs ?? schema?.crs ?? null;
+      const set = readHoleTables([{ name: label, text }], { schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
+      this.holeSetCrs.set(set, crs);
+      warnings = set.warnings;
+      const group = { id, label };
+      for (const hole of set.holes) made.push({ info: { id: `${id}:${hole.id}`, label: hole.id, kind: 'hole', origin: 'derived', group }, data: { kind: 'hole', hole, set } });
+    }
+
+    const keep = new Set(made.map((m) => m.info.id));
+    for (const e of old) {
+      if (keep.has(e.info.id) && e.info.kind === made.find((m) => m.info.id === e.info.id)?.info.kind) continue;
+      e.kept?.job?.abort();
+      this.removeView(e);
+      this.entries.delete(e.info.id);
+    }
+    const doc = this.store.doc;
+    const layers = { ...doc.layers };
+    let layersChanged = false;
+    if (forget || made.length > 0 || table) {
+      for (const lid of Object.keys(layers)) {
+        if ((lid === id || lid.startsWith(`${id}:`)) && !keep.has(lid)) {
+          delete layers[lid];
+          layersChanged = true;
+        }
+      }
+    }
+    for (const m of made) {
+      const s = layers[m.info.id];
+      if (s?.kind !== m.info.kind) {
+        layers[m.info.id] = { ...defaultLayerSettings(m.info.kind), visible: true };
+        layersChanged = true;
+      }
+    }
+    if (layersChanged) {
+      const changes: Change[] = [{ path: ['layers'], value: layers }];
+      const gone = (l: string): boolean => !(l in layers);
+      if (doc.selectedLayers.some(gone)) changes.push({ path: ['selectedLayers'], value: doc.selectedLayers.filter((l) => !gone(l)) });
+      if (doc.groups.some((g) => g.layers.some(gone))) {
+        changes.push({ path: ['groups'], value: doc.groups.map((g) => ({ ...g, layers: g.layers.filter((l) => !gone(l)) })).filter((g) => g.layers.length > 0) });
+      }
+      this.store.apply(changes, ENGINE);
+    }
+    for (const m of made) {
+      const entry = this.entries.get(m.info.id) ?? this.register(m.info);
+      entry.info = m.info;
+      if (m.data.kind === 'hole') {
+        const data = m.data;
+        entry.load = async () => data;
+        if (this.store.doc.layers[m.info.id]?.visible || entry.data === 'ready') {
+          entry.data = 'none';
+          void this.ensureData(entry);
+        }
+      } else {
+        if (!entry.view && m.data.kind === 'points') this.attachView(entry, new PointCloudLayer(m.info.id, label));
+        this.setLayerData(entry, m.data);
+      }
+      this.applyLayer(m.info.id, Object.keys(this.store.doc.layers[m.info.id] ?? {}), this.store.doc);
+    }
+
+    const had = this.standalone.get(id);
+    if (table) this.standalone.set(id, { id, label, table, origin: 'derived' });
+    else if (had?.origin === 'derived') this.standalone.delete(id);
+    if (table || had) this.publishTables();
+    if (old.some((e) => e.info.kind === 'points') || made.some((m) => m.info.kind === 'points')) this.pointsTopChanged();
+    this.colorScalesChanged();
+    this.publishLayers();
+    this.render();
+    const n = (k: number, one: string): string => `${k.toLocaleString()} ${one}${k === 1 ? '' : 's'}`;
+    const summary = !result
+      ? ''
+      : as.kind === 'table'
+        ? `A table of ${n(result.rows, 'row')}.`
+        : as.kind === 'holes'
+          ? `${n(made.length, 'hole')} from ${n(result.rows, 'row')}.`
+          : `${n(made[0]?.data.kind === 'points' ? made[0].data.points.elevations.length : 0, 'point')} from ${n(result.rows, 'row')}.`;
+    return { summary, warnings };
+  }
+
+  private publishTables(): void {
+    this.update({
+      tables: [...this.standalone.values()].map((t) => ({ id: t.id, label: t.label, rows: t.table.rows, columns: t.table.columns.length, origin: t.origin })),
+    });
   }
 
   /** Removes a layer added with {@link putLayer}, and its document entry. */

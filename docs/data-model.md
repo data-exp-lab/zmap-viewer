@@ -57,14 +57,18 @@ The output is a layer like any other: drawn, queryable and modifiable again.
 // in the document, by output id
 "modifiers": {
   "boreholes": {
-    "op": "sql",                       // the engine; only "sql" at first
-    "inputs": { "raw": "upload_csv" }, // names the query uses → item ids
-    "query": "SELECT api AS hole, utm_x AS x, ... FROM raw",
-    "as": { "kind": "holes", "schema": "isgs-geostorm" }, // what the result is
+    "label": "Boreholes",
+    "op": "sql",                                     // the engine; only "sql" at first
+    "inputs": { "collar": "holes_collar", "intervals": "holes_geol" }, // names the query uses → tables
+    "query": "SELECT c.*, i.* EXCLUDE (\"api\") FROM intervals AS i JOIN collar AS c ON ...",
+    "script": null,                                  // or a SQL script's id, used in place of query
+    "as": { "kind": "holes", "schema": "isgs-geostorm", "crs": null }, // what the result is
     "enabled": true
   }
 }
 ```
+
+As built: inputs name tables (as the SQL panel lists them), bound for each run as temporary views; holes outputs are layers `<id>:<hole>` grouped as `<id>`; raw CSVs come in as standalone tables (session only). Each modifier makes one item; a stack is modifiers reading each other's outputs, run in dependency order as their inputs change.
 
 - **Engine:** DuckDB SQL, already loaded, sandboxed and identical in Python (`duckdb`). Arquero or Polars could be added later as other `op`s behind the same interface.
 - **Stack:** an item's modifiers run in order, like Blender's stack. Each one's output can be the next one's input. Turning one off shows the data before it.
@@ -107,11 +111,11 @@ As decided: **a fetch makes layers**.
 
 Each step is a separate PR that stands on its own:
 
-1. **One table source:** each layer's table made in one place; SQL and Python both read through it. Holes and lines get tables. (#80)
+1. **One table source:** each layer's table made in one place; SQL and Python both read through it. Holes and lines get tables. (#80) Done.
 2. **`viewer.data(id)` in Python, and `put` of any kind** with a CRS and a hole schema. (#80)
-3. **Fetched layers:** the remote source split from its results, with the link back for re-fetch. (#84)
-4. **Scripts in the document and the tree;** the editors switch between them. (#82)
-5. **Modifiers:** the document field, the SQL engine, the stack, and the first catalog entry, CSV → boreholes. (#81)
+3. **Fetched layers:** the remote source split from its results, with the link back for re-fetch. (#84) Done; "follow the view" on a kept layer is not.
+4. **Scripts in the document and the tree;** the editors switch between them. (#82) Done.
+5. **Modifiers:** the document field, the SQL engine, the stack, and the first catalog entry, CSV → boreholes. (#81) Done.
 6. **Python modifiers,** more catalog entries, and plugin-contributed modifiers.
 
 ## Open questions

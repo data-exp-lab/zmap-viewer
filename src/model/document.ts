@@ -36,7 +36,54 @@ export interface ViewerDocument {
    * footprint and the settings), never the data. Each has its own entry in `layers`.
    */
   fetched: Record<string, FetchedLayer>;
+  /** Named SQL queries and Python scripts, by id: listed in the tree, edited in their panels. */
+  scripts: Record<string, Script>;
+  /** Steps that make an item from others, by the id of the item they make (#81). */
+  modifiers: Record<string, Modifier>;
 }
+
+/** What a modifier's result is made into. */
+export type ModifierOutputKind = 'table' | 'points' | 'holes';
+
+/**
+ * A DuckDB query over named inputs, made into an item. The query (inline, or a saved SQL script, so
+ * one script can serve several modifiers) reads each input by its name; `inputs` says which table
+ * each name is. Its output's layers have ids `<id>` (a table or points) or `<id>:<hole>` (holes).
+ */
+export interface Modifier {
+  label: string;
+  op: 'sql';
+  /** Name in the query → table name (as listed in the SQL panel). */
+  inputs: Record<string, string>;
+  /** Used when `script` is null. */
+  query: string;
+  /** A script in `scripts`, used in place of `query`. */
+  script: string | null;
+  as: {
+    kind: ModifierOutputKind;
+    /** For holes: a hole schema id, for its column names; null to detect them. */
+    schema: string | null;
+    /** For holes and points with x and y: their coordinate system; null for the schema's, or the scene's. */
+    crs: string | null;
+  };
+  enabled: boolean;
+}
+
+export const MAX_MODIFIERS = 100;
+/** Names a query reads its inputs by: SQL identifiers that need no quoting. */
+export const INPUT_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,63}$/;
+
+export type ScriptLanguage = 'sql' | 'python';
+
+export interface Script {
+  label: string;
+  language: ScriptLanguage;
+  text: string;
+}
+
+/** Most scripts a document holds, and the longest a script may be (characters). */
+export const MAX_SCRIPTS = 200;
+export const MAX_SCRIPT_CHARS = 64_000;
 
 export interface FetchedLayer {
   /** The remote source's id. */
@@ -238,6 +285,8 @@ export function emptyDocument(): ViewerDocument {
     logs: { ...DEFAULT_LOGS },
     groups: [],
     fetched: {},
+    scripts: {},
+    modifiers: {},
   };
 }
 
@@ -288,7 +337,15 @@ export function documentFor(target: DocumentTarget, base?: ViewerDocument): { do
     fetched[id] = f;
     layers[id] = saved;
   }
-  const kept = new Set(Object.keys(fetched));
+  // A modifier's output is made again from its inputs; its layers keep their settings meanwhile.
+  const outputs: string[] = [];
+  for (const [id, saved] of Object.entries(doc.layers)) {
+    const owner = id.includes(':') ? id.slice(0, id.indexOf(':')) : id;
+    if (!(owner in doc.modifiers) || id in layers) continue;
+    layers[id] = saved;
+    outputs.push(id);
+  }
+  const kept = new Set([...Object.keys(fetched), ...outputs]);
   const lost = ignored.filter((id) => !kept.has(id));
   // Members this viewer does not have leave their groups; a group left empty goes.
   const groups = doc.groups.map((g) => ({ ...g, layers: g.layers.filter((id) => id in layers) })).filter((g) => g.layers.length > 0);
@@ -379,7 +436,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -461,6 +518,41 @@ export function validateDocument(x: unknown): ViewerDocument {
     check(isObject(o.settings), `${path}.settings`, 'not an object');
     for (const [k, v] of Object.entries(o.settings as Record<string, unknown>)) check(isNum(v) || isBool(v), `${path}.settings.${k}`, 'not a number or boolean');
   }
+  check(isObject(d.scripts) && Object.keys(d.scripts).length <= MAX_SCRIPTS, 'scripts', `not an object of at most ${MAX_SCRIPTS} scripts`);
+  for (const [id, sc] of Object.entries(d.scripts as Record<string, unknown>)) {
+    const path = `scripts.${id}`;
+    check(/^[A-Za-z0-9_-]{1,64}$/.test(id), path, 'not an id of letters, digits, _ and -');
+    check(isObject(sc), path, 'not an object');
+    const o = sc as Record<string, unknown>;
+    exactKeys(o, ['label', 'language', 'text'], path);
+    check(typeof o.label === 'string' && o.label.length >= 1 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
+    check(o.language === 'sql' || o.language === 'python', `${path}.language`, 'not "sql" or "python"');
+    check(typeof o.text === 'string' && o.text.length <= MAX_SCRIPT_CHARS, `${path}.text`, `not text of at most ${MAX_SCRIPT_CHARS} characters`);
+  }
+  check(isObject(d.modifiers) && Object.keys(d.modifiers).length <= MAX_MODIFIERS, 'modifiers', `not an object of at most ${MAX_MODIFIERS} modifiers`);
+  for (const [id, m] of Object.entries(d.modifiers as Record<string, unknown>)) {
+    const path = `modifiers.${id}`;
+    check(/^[A-Za-z0-9_-]{1,64}$/.test(id), path, 'not an id of letters, digits, _ and -');
+    check(isObject(m), path, 'not an object');
+    const o = m as Record<string, unknown>;
+    exactKeys(o, ['label', 'op', 'inputs', 'query', 'script', 'as', 'enabled'], path);
+    check(typeof o.label === 'string' && o.label.length >= 1 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
+    check(o.op === 'sql', `${path}.op`, 'not "sql"');
+    check(isObject(o.inputs) && Object.keys(o.inputs).length <= 20, `${path}.inputs`, 'not an object of at most 20 inputs');
+    for (const [name, table] of Object.entries(o.inputs as Record<string, unknown>)) {
+      check(INPUT_NAME.test(name), `${path}.inputs`, `${JSON.stringify(name)} is not a name of letters, digits and _`);
+      check(typeof table === 'string' && table.length >= 1 && table.length <= 200, `${path}.inputs.${name}`, 'not a table name');
+    }
+    check(typeof o.query === 'string' && o.query.length <= MAX_SCRIPT_CHARS, `${path}.query`, `not text of at most ${MAX_SCRIPT_CHARS} characters`);
+    check(o.script === null || (typeof o.script === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(o.script)), `${path}.script`, 'not null or a script id');
+    check(isObject(o.as), `${path}.as`, 'not an object');
+    const as = o.as as Record<string, unknown>;
+    exactKeys(as, ['kind', 'schema', 'crs'], `${path}.as`);
+    check(as.kind === 'table' || as.kind === 'points' || as.kind === 'holes', `${path}.as.kind`, 'not "table", "points" or "holes"');
+    check(as.schema === null || (typeof as.schema === 'string' && as.schema.length >= 1 && as.schema.length <= 64), `${path}.as.schema`, 'not null or a schema id');
+    check(as.crs === null || (typeof as.crs === 'string' && as.crs.length >= 1 && as.crs.length <= 4000), `${path}.as.crs`, 'not null or a coordinate system');
+    check(typeof o.enabled === 'boolean', `${path}.enabled`, 'not true or false');
+  }
   return x as unknown as ViewerDocument;
 }
 
@@ -502,7 +594,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, ...x });
+  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, ...x });
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -526,7 +618,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {} });
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {} });
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */

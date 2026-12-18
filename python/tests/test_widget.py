@@ -19,6 +19,8 @@ def doc_for(ids):
         "logs": {"sortBy": None, "descending": False, "datum": "depth", "flattenOn": None, "fill": None, "curve": None, "collar": "file"},
         "groups": [],
         "fetched": {},
+        "scripts": {},
+        "modifiers": {},
     }
 
 

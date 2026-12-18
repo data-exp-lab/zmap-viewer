@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { CRS_CHOICES } from '../geo/crsChoices';
 import { computed } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import { coerceSetting, type RemoteSource } from '@data-exp-lab/remote';
@@ -18,7 +19,7 @@ const props = defineProps<{
   actions: PanelActions;
 }>();
 
-const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote', fetched: 'kept fetch' };
+const ORIGINS: Record<LayerOrigin, string> = { dataset: 'dataset', put: 'added', bundled: 'reference', remote: 'remote', fetched: 'kept fetch', derived: 'made by a modifier' };
 
 const selected = computed(() =>
   props.doc.selectedLayers.flatMap((id) => {
@@ -94,11 +95,6 @@ const setCrs = computed(() => {
   const all = new Set(holes.value.map((h) => h.status.crs ?? null));
   return all.size === 1 ? [...all][0] : undefined;
 });
-/** Coordinate systems offered: the UTM zones on NAD83 and WGS84 that cover the conterminous US. */
-const CRS_CHOICES = [
-  ...Array.from({ length: 10 }, (_, k) => ({ code: `EPSG:${26910 + k}`, label: `NAD83 / UTM zone ${10 + k}N` })),
-  ...Array.from({ length: 10 }, (_, k) => ({ code: `EPSG:${32610 + k}`, label: `WGS 84 / UTM zone ${10 + k}N` })),
-];
 /** Blank goes back to the set's own. */
 function setCrsText(text: string): void {
   const v = text.trim();

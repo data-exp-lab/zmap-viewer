@@ -15,6 +15,8 @@ import { pointsFromTable } from '../data/pointTable';
 import { catalog, columnSummary, sqlIdentifier, tablesFor, type CatalogTable } from '../sql/catalog';
 import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SplitterGroup, SplitterPanel, SplitterResizeHandle } from 'reka-ui';
 import type { SqlDatabase } from '../sql/database';
+import { sharedDatabase } from '../sql/shared';
+import { useScriptBuffer } from './scriptBuffer';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 
@@ -33,15 +35,21 @@ const ranText = ref('');
 const layout = ref<'table' | 'cards'>('table');
 let database: SqlDatabase | null = null;
 let view: EditorView | null = null;
+const buffer = useScriptBuffer(props.ctx, 'sql', () => view);
+const { current: openId, list: savedScripts } = buffer;
+/** The first modifier that uses the open query: its inputs stand for their tables when the query runs here. */
+const boundBy = computed(() => {
+  const id = openId.value;
+  const found = id ? Object.values(props.ctx.doc.value.modifiers).find((m) => m.script === id) : undefined;
+  return found && Object.keys(found.inputs).length ? found : null;
+});
 let added = 0;
 const themeSlot = new Compartment();
 const schemaSlot = new Compartment();
 
 function currentTables(): CatalogTable[] {
   const engine = props.ctx.engine();
-  return engine
-    ? catalog({ layers: engine.status.layers, dataTable: (id) => engine.dataTable(id), layerData: (id) => engine.layerData(id), transform: engine.sceneTransform })
-    : [];
+  return engine ? catalog(engine.tableSource()) : [];
 }
 
 function schema(list: readonly CatalogTable[]): SQLNamespace {
@@ -108,7 +116,7 @@ function dragText(e: DragEvent, text: string): void {
 watch(
   () => props.ctx.doc.value.selectedLayers[0],
   () => {
-    if (!view || view.state.doc.toString() !== lastStarter) return;
+    if (!view || openId.value !== null || view.state.doc.toString() !== lastStarter) return;
     const list = currentTables();
     tables.value = list;
     lastStarter = starter(list);
@@ -137,8 +145,9 @@ async function run(given?: string): Promise<void> {
   message.value = '';
   const start = performance.now();
   try {
-    await refreshTables(text);
-    result.value = await fromArrow(await database.query(text));
+    const inputs = given === undefined ? (boundBy.value?.inputs ?? {}) : {};
+    await refreshTables(`${text}\n${Object.values(inputs).join(' ')}`);
+    result.value = await fromArrow(await database.run(new Map(), inputs, text));
     elapsed.value = performance.now() - start;
   } catch (err) {
     result.value = null;
@@ -153,7 +162,8 @@ const shownRows = computed(() => Math.min(result.value?.rows ?? 0, SHOWN_ROWS));
 function formatCell(table: ColumnTable, column: number, row: number): string {
   const v = cellValue(table.columns[column], row);
   if (v === null) return '';
-  if (typeof v === 'number') return String(Number(v.toPrecision(7)));
+  // Whole numbers are often ids: shown whole. Others to 7 significant digits.
+  if (typeof v === 'number') return Number.isInteger(v) ? String(v) : String(Number(v.toPrecision(7)));
   // Text that is a long decimal (DuckDB's SUMMARIZE gives its statistics as text) reads as a number.
   return /^-?\d+\.\d{8,}$/.test(v) ? String(Number(Number(v).toPrecision(7))) : v;
 }
@@ -194,17 +204,18 @@ onMounted(async () => {
     extensions: [
       basicSetup,
       EditorView.updateListener.of((u) => {
-        if (u.docChanged) queryText.value = u.state.doc.toString();
+        if (!u.docChanged) return;
+        queryText.value = u.state.doc.toString();
+        buffer.edited();
       }),
       schemaSlot.of(sql({ schema: schema(list), upperCaseKeywords: true })),
       themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
       Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => (void run(), true) }, { key: 'Shift-Enter', run: () => (void run(), true) }])),
     ],
   });
+  buffer.takeRequest();
   try {
-    // Its own chunk: DuckDB is fetched (from this site) when the panel first opens.
-    const { openBrowserDatabase } = await import('../sql/browserDuckDB');
-    database = await openBrowserDatabase();
+    database = await sharedDatabase();
     await refreshTables();
     state.value = 'ready';
   } catch (err) {
@@ -215,7 +226,7 @@ onMounted(async () => {
 
 // Layers that load or change while the panel is open become (new) tables.
 watch(
-  () => props.ctx.status.value?.layers,
+  () => [props.ctx.status.value?.layers, props.ctx.status.value?.tables],
   () => {
     if (state.value === 'ready') void refreshTables().catch((err: unknown) => (message.value = String(err)));
   },
@@ -227,8 +238,9 @@ watch(
 );
 
 onBeforeUnmount(() => {
+  buffer.flush();
   view?.destroy();
-  void database?.close();
+  // The database is the page's: modifiers use it too.
   database = null;
 });
 </script>
@@ -237,6 +249,12 @@ onBeforeUnmount(() => {
   <section class="sql" aria-label="SQL">
     <header>
       <span class="state">{{ state === 'loading' ? 'loading DuckDB…' : state === 'running' ? 'running…' : state === 'failed' ? 'unavailable' : '' }}</span>
+      <select class="buffer" aria-label="Query" title="A saved query, or the scratch buffer" :value="openId ?? ''" @change="buffer.show(($event.target as HTMLSelectElement).value || null)">
+        <option value="">Scratch</option>
+        <option v-for="s in savedScripts" :key="s.id" :value="s.id">{{ s.script.label }}</option>
+      </select>
+      <button v-if="openId === null" type="button" title="Save the editor as a named query, listed under Scripts" @click="buffer.saveAs()">Save as…</button>
+      <span v-if="boundBy" class="bound" :title="Object.entries(boundBy.inputs).map(([n, t]) => `${n} = ${t}`).join(', ')">inputs as in “{{ boundBy.label }}”</span>
       <span class="spacer"></span>
       <button type="button" :disabled="state !== 'ready'" title="Run the query (Ctrl+Enter)" @click="run()">Run</button>
       <button type="button" :disabled="!placeable" title="Add the result's rows to the scene as points (needs x, y and z columns, or lon, lat and z)" @click="addAsLayer">
@@ -580,5 +598,14 @@ th {
 
 .number {
   text-align: right;
+}
+.buffer {
+  font: inherit;
+  font-size: 0.8rem;
+  max-width: 14rem;
+}
+.bound {
+  font-size: 0.75rem;
+  opacity: 0.75;
 }
 </style>

@@ -146,6 +146,29 @@ Positions are in the scene's CRS and depths and elevations in feet. DuckDB is se
 
 Clicking a point in the scene shows its row in a card.
 
+Whole numbers in results are shown whole (they are often ids); others to 7 significant digits.
+
+### Scripts
+
+The SQL and Python panels each have a menu of named scripts, plus a scratch buffer. **Save as…** names the editor's text as a script. Scripts are part of the document, so saved views and links carry them. They are listed under **Scripts** in the layer tree: click one to open it in its panel, double-click to rename it, × to delete it. The commands "New SQL query" and "New Python script" start one. Edits to an open script are saved into the document as you type.
+
+## Modifiers
+
+A modifier is a DuckDB query over named input tables, made into an item: a **table**, **points** or **holes**. The Modifiers panel (in the side bar, with the SQL plugin) lists them and edits the selected one. Its output is listed under Dataset like the dataset's own layers, can be queried and modified again, and is made again when the query, the inputs or the input data change.
+
+- **Inputs:** the query reads each input by its name (`FROM collar`), and the modifier says which table each name is. The same query therefore works on other tables.
+- **Reuse:** "Make it a script" moves a modifier's query into a script. Another modifier can use that script with other tables ("Duplicate" starts one). Opening the script in the SQL panel runs it with the inputs of the first modifier that uses it.
+- **Tables from files:** CSV, TSV and text files opened or dropped on the Modifiers panel come in as tables of their own, named from the file, for modifiers, SQL and Python. They last for the session: a saved view keeps the modifiers, and they run again once their tables are open.
+- **Templates:**
+  - **CSV → boreholes** joins a collar table and an interval table by hole id. It finds the id columns as the hole reader does, with a hole schema's names first (GEOSTORM's `API` and `api`), and makes holes.
+  - **Filter rows** and **Query** are starting points for others.
+
+  Plugins can add templates (`modifierTemplates`).
+- **Output settings:**
+  - Holes can name a hole schema for their column names.
+  - Holes and points can name the coordinate system of their x and y (blank: the schema's, or scene coordinates).
+- **Status:** each modifier shows what it made (or why it made nothing, such as a table that is not open) and the reader's warnings.
+
 ## Jupyter widget
 
 [`python/`](python/README.md) is a Python package that runs the viewer in a notebook cell with [anywidget](https://anywidget.dev). It loads a dataset folder or surfaces made from NumPy arrays, mirrors the viewer document in Python (`v.set("scene.verticalExaggeration", 40)`, `v.document`, `v.on_change(...)`), and checks everything the browser sends against the document schema. `npm run build:widget` builds its bundle into `python/src/zmap_viewer/static/`, which is not committed. The widget sends data only from the kernel to the browser showing the cell; sharing is off in it.

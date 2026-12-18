@@ -31,6 +31,8 @@ export class SqlDatabase {
   private readonly tables = new Map<string, ColumnTable>();
 
   private readonly conn: DuckConnection;
+  /** One thing at a time: a modifier's temporary views must not be seen by another query. */
+  private chain: Promise<unknown> = Promise.resolve();
 
   private constructor(conn: DuckConnection) {
     this.conn = conn;
@@ -46,14 +48,43 @@ export class SqlDatabase {
     return [...this.tables.keys()];
   }
 
+  private locked<T>(fn: () => Promise<T>): Promise<T> {
+    const run = this.chain.then(fn);
+    this.chain = run.catch(() => undefined);
+    return run;
+  }
+
   /** Makes the database hold exactly `tables`, by name; unchanged tables are not put in again. */
-  async sync(tables: ReadonlyMap<string, ColumnTable>): Promise<void> {
-    for (const name of [...this.tables.keys()]) {
-      if (!tables.has(name)) {
-        await this.conn.query(`DROP TABLE IF EXISTS ${quoteIdent(name)}`);
-        this.tables.delete(name);
+  sync(tables: ReadonlyMap<string, ColumnTable>): Promise<void> {
+    return this.locked(async () => {
+      for (const name of [...this.tables.keys()]) {
+        if (!tables.has(name)) {
+          await this.conn.query(`DROP TABLE IF EXISTS ${quoteIdent(name)}`);
+          this.tables.delete(name);
+        }
       }
-    }
+      await this.put(tables);
+    });
+  }
+
+  /**
+   * Runs `sql` with each name of `inputs` standing for its table (a temporary view for the run),
+   * after putting in `tables` (those not in already). Names that are tables' own names need no view.
+   */
+  run(tables: ReadonlyMap<string, ColumnTable>, inputs: Readonly<Record<string, string>>, sql: string): Promise<Table> {
+    return this.locked(async () => {
+      await this.put(tables);
+      const views = Object.entries(inputs).filter(([name, table]) => name !== table);
+      try {
+        for (const [name, table] of views) await this.conn.query(`CREATE OR REPLACE TEMP VIEW ${quoteIdent(name)} AS SELECT * FROM main.${quoteIdent(table)}`);
+        return await this.checked(sql);
+      } finally {
+        for (const [name] of views) await this.conn.query(`DROP VIEW IF EXISTS temp.${quoteIdent(name)}`);
+      }
+    });
+  }
+
+  private async put(tables: ReadonlyMap<string, ColumnTable>): Promise<void> {
     for (const [name, table] of tables) {
       if (this.tables.get(name) === table) continue;
       const { tableToIPC } = await import('apache-arrow');
@@ -63,7 +94,11 @@ export class SqlDatabase {
     }
   }
 
-  async query(sql: string): Promise<Table> {
+  query(sql: string): Promise<Table> {
+    return this.locked(() => this.checked(sql));
+  }
+
+  private async checked(sql: string): Promise<Table> {
     const result = await this.conn.query(sql);
     if (result.numRows > MAX_RESULT_ROWS) throw new Error(`the result has ${result.numRows} rows, over ${MAX_RESULT_ROWS}: aggregate, filter or LIMIT it`);
     return result;
