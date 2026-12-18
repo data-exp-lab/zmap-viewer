@@ -50,7 +50,8 @@ def _with_point_coloring(view: Any) -> Any:
         if isinstance(layer, dict) and layer.get("kind") == "points" and "colorBy" not in layer and "range" not in layer:
             layer = {**layer, "colorBy": None, "range": None}
         layers[id] = layer
-    return {**view, "layers": layers}
+    # Documents from before layer groups have none.
+    return {"groups": [], **view, "layers": layers}
 
 
 def _load_schema() -> dict:

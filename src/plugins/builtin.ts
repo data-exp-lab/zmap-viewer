@@ -5,6 +5,7 @@ import { defineAsyncComponent } from 'vue';
 import LayersPanel from '../components/panels/LayersPanel.vue';
 import ScenePanel from '../components/panels/ScenePanel.vue';
 import { HOLE_SCHEMAS } from '@data-exp-lab/formats';
+import { groupLayers, nextGroupLabel, selectedGroups, ungroup } from '../model/layerGroups';
 import { pointTablesPlugin } from './pointTables';
 import type { ViewerContext, ViewerPlugin } from './types';
 
@@ -101,6 +102,38 @@ export const corePlugin: ViewerPlugin = {
       enabled: (ctx) => ready(ctx) && ctx.doc.value.selectedLayers.length > 0,
       keys: ['KeyF'],
       run: (ctx) => ctx.actions.frameLayers([...ctx.doc.value.selectedLayers]),
+    },
+    {
+      id: 'group-selection',
+      title: 'Group selected layers',
+      icon: 'layers',
+      group: 'view',
+      toolbar: false,
+      description: 'Put the selected layers in a new group, to show, hide and pick them as one',
+      enabled: (ctx) => ctx.doc.value.selectedLayers.length > 0,
+      keys: ['$mod+KeyG'],
+      run: async (ctx) => {
+        const layers = [...ctx.doc.value.selectedLayers];
+        const label = await ctx.commands.prompt({
+          title: 'Name the group',
+          description: `${layers.length} layer${layers.length === 1 ? '' : 's'}`,
+          value: nextGroupLabel(ctx.doc.value),
+          ok: 'Group',
+          validate: (v) => (v.trim() ? '' : 'A group needs a name.'),
+        });
+        if (label !== null) ctx.store.apply(groupLayers(ctx.doc.value, layers, label).changes, 'ui');
+      },
+    },
+    {
+      id: 'ungroup-selection',
+      title: 'Ungroup',
+      icon: 'layers',
+      group: 'view',
+      toolbar: false,
+      description: 'Remove the groups whose layers are all selected; the layers stay',
+      enabled: (ctx) => selectedGroups(ctx.doc.value).length > 0,
+      keys: ['$mod+Shift+KeyG'],
+      run: (ctx) => void ctx.store.apply(ungroup(ctx.doc.value, selectedGroups(ctx.doc.value).map((g) => g.id)), 'ui'),
     },
     {
       id: 'look-down',

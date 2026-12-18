@@ -17,6 +17,7 @@ def doc_for(ids):
         "camera": None,
         "selectedLayers": [],
         "logs": {"sortBy": None, "descending": False, "datum": "depth", "flattenOn": None, "fill": None, "curve": None, "collar": "file"},
+        "groups": [],
     }
 
 
@@ -287,3 +288,11 @@ def test_opens_views_saved_before_point_channels(crs_wkt):
     bad["layers"]["dem"]["colorBy"] = 3
     with pytest.raises(jsonschema.ValidationError):
         ZmapViewer(grids=[g], crs=crs_wkt, view=bad)
+
+
+def test_a_view_from_before_groups_opens_with_none(viewer, tmp_path):
+    view = doc_for(["a"])
+    del view["groups"]
+    path = tmp_path / "old.json"
+    path.write_text(json.dumps(view))
+    assert viewer._read_view(path)["groups"] == []
