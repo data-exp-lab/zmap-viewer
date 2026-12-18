@@ -6,6 +6,8 @@
     points(id)          -> Points: a remote layer's last fetch, x and y in the scene's CRS, z in feet
     put(id, values, like=surface, label=..., color=...)   add a surface, or replace one put here
     remove(id)          take out a surface put here (hide the dataset's own in the panel)
+    tables()            -> [(name, label, rows)] of every table: the same ones SQL sees
+    table(name)         -> Table: its columns as numpy arrays (numbers float64 with NaN, text as objects with None)
 
 Values are copied once into Python by get() and once out by put(); nothing else is duplicated.
 """
@@ -18,7 +20,7 @@ import numpy as np
 
 import _zmap_bridge as _bridge
 
-__all__ = ["Points", "Surface", "get", "points", "put", "remote_layers", "remove", "surfaces"]
+__all__ = ["Points", "Surface", "Table", "get", "points", "put", "remote_layers", "remove", "surfaces", "table", "tables"]
 
 
 @dataclass
@@ -58,6 +60,46 @@ class Points:
 
     def __len__(self) -> int:
         return len(self.z)
+
+
+@dataclass
+class Table:
+    name: str
+    columns: dict[str, np.ndarray]
+
+    def __len__(self) -> int:
+        return len(next(iter(self.columns.values()))) if self.columns else 0
+
+    def __getitem__(self, column: str) -> np.ndarray:
+        return self.columns[column]
+
+    def to_pandas(self):
+        """As a pandas DataFrame (pandas loads on first use)."""
+        import pandas as pd
+
+        return pd.DataFrame(self.columns)
+
+
+def tables() -> list[tuple[str, str, int]]:
+    return [(t.name, t.label, t.rows) for t in _bridge.tables()]
+
+
+def table(name: str) -> Table:
+    d = _bridge.table(name)
+    if d is None:
+        raise KeyError(f"no table {name!r}; tables() lists them")
+    columns: dict[str, np.ndarray] = {}
+    for c in d.columns:
+        if c.type == "number":
+            values = np.empty(d.rows, dtype=np.float64)
+            c.values.assign_to(values)
+        else:
+            codes = np.empty(d.rows, dtype=np.int32)
+            c.codes.assign_to(codes)
+            categories = np.array(list(c.categories.to_py()) + [None], dtype=object)
+            values = categories[np.where(codes < 0, len(categories) - 1, codes)]
+        columns[c.name] = values
+    return Table(d.name, columns)
 
 
 def surfaces() -> list[tuple[str, str]]:

@@ -24,11 +24,7 @@ export const MAX_RESULT_ROWS = 1_000_000;
 /** A name as a SQL identifier, quoted. */
 export const quoteIdent = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 
-/** A table name for a layer id: lower case, [a-z0-9_], not starting with a digit. */
-export function tableName(id: string): string {
-  const s = id.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '');
-  return /^[a-z_]/.test(s) ? s : `t_${s}`;
-}
+export { tableName } from '../data/layerTables';
 
 export class SqlDatabase {
   /** Tables put in, by name, with the table each came from: put in again only when that changes. */
