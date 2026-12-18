@@ -8,19 +8,46 @@
     remove(id)          take out a surface put here (hide the dataset's own in the panel)
     tables()            -> [(name, label, rows)] of every table: the same ones SQL sees
     table(name)         -> Table: its columns as numpy arrays (numbers float64 with NaN, text as objects with None)
+    layers()            -> [(id, kind, label)] of every layer
+    data(id)            -> any layer: a Surface, Points (with channels), Holes (its set's tables), or a Table (lines)
+    put_table(id, t, label=...)                       add a table (a Table, a dict of arrays or a DataFrame)
+    put_points(id, t, crs=None, label=...)            points from a table's x, y (or lon, lat) and z columns
+    put_holes(id, t, schema=None, crs=None, label=...)  holes from a table, read as hole CSVs are
+                        (put_* again with the same id replaces; remove(id) takes it out)
+
+In a Python modifier, each input is a Table variable of its name, and the script sets ``result``
+to a Table, a dict of arrays or a DataFrame.
 
 Values are copied once into Python by get() and once out by put(); nothing else is duplicated.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 
 import _zmap_bridge as _bridge
 
-__all__ = ["Points", "Surface", "Table", "get", "points", "put", "remote_layers", "remove", "surfaces", "table", "tables"]
+__all__ = [
+    "Holes",
+    "Points",
+    "Surface",
+    "Table",
+    "data",
+    "get",
+    "layers",
+    "points",
+    "put",
+    "put_holes",
+    "put_points",
+    "put_table",
+    "remote_layers",
+    "remove",
+    "surfaces",
+    "table",
+    "tables",
+]
 
 
 @dataclass
@@ -57,6 +84,7 @@ class Points:
     x: np.ndarray
     y: np.ndarray
     z: np.ndarray
+    channels: dict[str, np.ndarray] = field(default_factory=dict)
 
     def __len__(self) -> int:
         return len(self.z)
@@ -80,6 +108,77 @@ class Table:
         return pd.DataFrame(self.columns)
 
 
+@dataclass
+class Holes:
+    """A hole set's tables: a row per hole, per interval and per sampled depth (None when it has none)."""
+
+    id: str
+    label: str
+    header: Table
+    lithology: Table | None
+    samples: Table | None
+
+
+def _columns_in(rows: int, columns) -> dict[str, np.ndarray]:
+    out: dict[str, np.ndarray] = {}
+    for c in columns:
+        if c.type == "number":
+            values = np.empty(rows, dtype=np.float64)
+            c.values.assign_to(values)
+        else:
+            codes = np.empty(rows, dtype=np.int32)
+            c.codes.assign_to(codes)
+            categories = np.array(list(c.categories.to_py()) + [None], dtype=object)
+            values = categories[np.where(codes < 0, len(categories) - 1, codes)]
+        out[c.name] = values
+    return out
+
+
+def _table_in(name: str, d) -> Table:
+    return Table(name, _columns_in(d.rows, d.columns))
+
+
+def _missing(v) -> bool:
+    return v is None or (isinstance(v, float) and v != v)
+
+
+def _table_out(t) -> list[tuple]:
+    """A Table, a dict of arrays or a DataFrame as columns for the viewer: (name, "number", float64)
+    or (name, "category", int32 codes, names), all of one length."""
+    if isinstance(t, Table):
+        items = list(t.columns.items())
+    elif isinstance(t, dict):
+        items = list(t.items())
+    elif hasattr(t, "columns") and hasattr(t, "__getitem__"):
+        items = [(str(c), t[c].to_numpy() if hasattr(t[c], "to_numpy") else t[c]) for c in t.columns]
+    else:
+        raise TypeError(f"a table is a Table, a dict of arrays or a DataFrame, not {type(t).__name__}")
+    if not items:
+        raise ValueError("the table has no columns")
+    out: list[tuple] = []
+    rows = None
+    for name, values in items:
+        a = np.asarray(values)
+        # A list of text with NaN or None for missing values would become the text "nan" or "None".
+        if not isinstance(values, np.ndarray) and a.dtype.kind not in "biuf":
+            a = np.asarray(values, dtype=object)
+        if a.ndim != 1:
+            raise ValueError(f"column {name!r} is not 1-D")
+        if rows is None:
+            rows = len(a)
+        elif len(a) != rows:
+            raise ValueError(f"column {name!r} has {len(a)} rows, not {rows}")
+        if a.dtype.kind in "biuf":
+            out.append((str(name), "number", np.ascontiguousarray(a, dtype=np.float64)))
+        else:
+            names: dict[str, int] = {}
+            codes = np.empty(len(a), dtype=np.int32)
+            for k, v in enumerate(a.tolist()):
+                codes[k] = -1 if _missing(v) else names.setdefault(str(v), len(names))
+            out.append((str(name), "category", codes, list(names)))
+    return out
+
+
 def tables() -> list[tuple[str, str, int]]:
     return [(t.name, t.label, t.rows) for t in _bridge.tables()]
 
@@ -88,18 +187,50 @@ def table(name: str) -> Table:
     d = _bridge.table(name)
     if d is None:
         raise KeyError(f"no table {name!r}; tables() lists them")
-    columns: dict[str, np.ndarray] = {}
-    for c in d.columns:
-        if c.type == "number":
-            values = np.empty(d.rows, dtype=np.float64)
-            c.values.assign_to(values)
-        else:
-            codes = np.empty(d.rows, dtype=np.int32)
-            c.codes.assign_to(codes)
-            categories = np.array(list(c.categories.to_py()) + [None], dtype=object)
-            values = categories[np.where(codes < 0, len(categories) - 1, codes)]
-        columns[c.name] = values
-    return Table(d.name, columns)
+    return _table_in(d.name, d)
+
+
+def layers() -> list[tuple[str, str, str]]:
+    return [(l.id, l.kind, l.label) for l in _bridge.layers()]
+
+
+def data(id: str) -> Surface | Points | Holes | Table:
+    """Any layer's data, by its id (a hole set by its id or any of its holes')."""
+    d = _bridge.get(id)
+    if d is not None and d.kind == "surface":
+        return get(id)
+    if d is not None and d.kind == "points":
+        p = points(id)
+        p.channels = _columns_in(len(p), d.channels)
+        return p
+    found = _bridge.layer_tables(id)
+    if found is None:
+        raise KeyError(f"no layer {id!r} with data; layers() lists them (a layer loads when it is first shown)")
+    named = {t.role: table(t.name) for t in found.tables}
+    if found.kind == "hole":
+        return Holes(found.id, found.label, named["header"], named.get("lithology"), named.get("samples"))
+    return named["table"]
+
+
+def _put(id: str, kind: str, t, label: str | None, schema: str | None, crs: str | None) -> str:
+    return _bridge.put_from_table(id, label or id, kind, schema, crs, _table_out(t))
+
+
+def put_table(id: str, t, *, label: str | None = None) -> str:
+    """Add the table ``id`` (or replace one put here): SQL, Python and modifiers see it."""
+    return _put(id, "table", t, label, None, None)
+
+
+def put_points(id: str, t, *, crs: str | None = None, label: str | None = None) -> str:
+    """Points from a table's x, y (scene coordinates, or in ``crs``) or lon, lat, and z (feet) columns;
+    the other columns are channels to color by."""
+    return _put(id, "points", t, label, None, crs)
+
+
+def put_holes(id: str, t, *, schema: str | None = None, crs: str | None = None, label: str | None = None) -> str:
+    """Holes from a table, its columns read as hole CSVs are (by name, or by the hole ``schema``'s);
+    x and y in ``crs`` (or the schema's)."""
+    return _put(id, "holes", t, label, schema, crs)
 
 
 def surfaces() -> list[tuple[str, str]]:
@@ -158,4 +289,5 @@ def put(
 
 
 def remove(id: str) -> None:
+    """Take out what was put here with this id (a surface, table, points or holes)."""
     _bridge.remove(id)

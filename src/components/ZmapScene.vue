@@ -522,8 +522,8 @@ onMounted(() => {
     if (desktop && s.phase === 'ready' && savedView === null) savedView = currentView();
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
-  // Modifiers run on DuckDB, which comes with the SQL plugin.
-  if (registry.value.isEnabled('sql')) startModifiers(engine);
+  // Modifiers run on DuckDB or Python, which come with their plugins.
+  if (registry.value.isEnabled('sql') || registry.value.isEnabled('python')) startModifiers(engine);
   emit('engine', engine);
   void engine.load();
 });
@@ -537,7 +537,13 @@ function startModifiers(e: SceneEngine): void {
   const runner = new ModifierRunner({
     doc: () => store.doc,
     tables: () => layerTables(e.tableSource()),
-    database: sharedDatabase,
+    database: () => (registry.value.isEnabled('sql') ? sharedDatabase() : Promise.reject(new Error('SQL modifiers need the SQL plugin; turn it on in the settings.'))),
+    python: async (code, inputs) => {
+      if (!registry.value.isEnabled('python')) throw new Error('Python modifiers need the Python plugin; turn it on in the settings.');
+      // Its own chunk: Python loads (from the Pyodide CDN) the first time a Python modifier runs.
+      const { runModifierPython } = await import('../python/runtime');
+      return runModifierPython(() => engine, code, inputs);
+    },
     output: (id, m, result, forget) => e.setModifierOutput(id, m.label, m.as, result, forget),
     status: (id, s) => e.setModifierStatus(id, s),
   });

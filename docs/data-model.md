@@ -112,11 +112,11 @@ As decided: **a fetch makes layers**.
 Each step is a separate PR that stands on its own:
 
 1. **One table source:** each layer's table made in one place; SQL and Python both read through it. Holes and lines get tables. (#80) Done.
-2. **`viewer.data(id)` in Python, and `put` of any kind** with a CRS and a hole schema. (#80)
+2. **`viewer.data(id)` in Python, and `put` of any kind** with a CRS and a hole schema. (#80) Done: `put_table`, `put_points`, `put_holes`.
 3. **Fetched layers:** the remote source split from its results, with the link back for re-fetch. (#84) Done; "follow the view" on a kept layer is not.
 4. **Scripts in the document and the tree;** the editors switch between them. (#82) Done.
 5. **Modifiers:** the document field, the SQL engine, the stack, and the first catalog entry, CSV → boreholes. (#81) Done.
-6. **Python modifiers,** more catalog entries, and plugin-contributed modifiers.
+6. **Python modifiers,** more catalog entries, and plugin-contributed modifiers. Python modifiers and plugin templates done (`op: "python"`: inputs as `Table` variables, the script sets `result`); more catalog entries (reproject x/y, derive a column, points → grid) to come.
 
 ## Open questions
 

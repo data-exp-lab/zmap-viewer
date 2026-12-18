@@ -131,7 +131,14 @@ The document lives in a store (`src/model/`) that is the only thing the UI chang
 
 ## Python panel (experimental)
 
-The Python panel (the terminal icon on the left, in the bottom dock) opens a Python editor working on the scene's layers, in the page itself ([Pyodide](https://pyodide.org), loaded from its CDN the first time the panel opens). The `viewer` module lists the layers, reads one as a NumPy array (`get`), and replaces or adds a surface (`put`). Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
+The Python panel (the terminal icon on the left, in the bottom dock) opens a Python editor working on the scene's layers, in the page itself ([Pyodide](https://pyodide.org), loaded from its CDN the first time the panel opens). The `viewer` module lists the layers and tables and reads any of them:
+- `data(id)` gives a surface's grid, points with their channels, a hole set's tables, or a line layer's table;
+- `get`, `points` and `table(name)` do the same for one kind each.
+
+It also puts in new items:
+- `put` adds or replaces a surface;
+- `put_table`, `put_points` and `put_holes` add a table, points or holes from a `Table`, a dict of arrays or a DataFrame. Holes are read as hole CSVs are, with an optional hole schema and coordinate system.
+- `remove(id)` takes out anything put in. Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
 
 ## SQL panel
 
@@ -157,6 +164,10 @@ The SQL and Python panels each have a menu of named scripts, plus a scratch buff
 A modifier is a DuckDB query over named input tables, made into an item: a **table**, **points** or **holes**. The Modifiers panel (in the side bar, with the SQL plugin) lists them and edits the selected one. Its output is listed under Dataset like the dataset's own layers, can be queried and modified again, and is made again when the query, the inputs or the input data change.
 
 - **Inputs:** the query reads each input by its name (`FROM collar`), and the modifier says which table each name is. The same query therefore works on other tables.
+- **Python modifiers:** a modifier can run Python instead (the "Python script" template, or "Runs: Python").
+  - Each input is a `Table` variable of its name, and the script sets `result` to a `Table`, a dict of arrays or a DataFrame.
+  - It runs in a namespace of its own each time; what it prints is shown in its status.
+  - Python loads from its CDN the first time one runs. Running a Python script that a modifier uses in the Python panel sets that modifier's inputs as variables first.
 - **Reuse:** "Make it a script" moves a modifier's query into a script. Another modifier can use that script with other tables ("Duplicate" starts one). Opening the script in the SQL panel runs it with the inputs of the first modifier that uses it.
 - **Tables from files:** CSV, TSV and text files opened or dropped on the Modifiers panel come in as tables of their own, named from the file, for modifiers, SQL and Python. They last for the session: a saved view keeps the modifiers, and they run again once their tables are open.
 - **Templates:**

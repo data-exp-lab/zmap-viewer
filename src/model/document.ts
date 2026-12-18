@@ -46,13 +46,14 @@ export interface ViewerDocument {
 export type ModifierOutputKind = 'table' | 'points' | 'holes';
 
 /**
- * A DuckDB query over named inputs, made into an item. The query (inline, or a saved SQL script, so
- * one script can serve several modifiers) reads each input by its name; `inputs` says which table
- * each name is. Its output's layers have ids `<id>` (a table or points) or `<id>:<hole>` (holes).
+ * A DuckDB query (or a Python script) over named inputs, made into an item. The query (inline, or a
+ * saved script of its language, so one script can serve several modifiers) reads each input by its
+ * name; `inputs` says which table each name is. A Python script gets each input as a `Table`
+ * variable of that name and sets `result`. Its output's layers have ids `<id>` (a table or points) or `<id>:<hole>` (holes).
  */
 export interface Modifier {
   label: string;
-  op: 'sql';
+  op: ModifierOp;
   /** Name in the query → table name (as listed in the SQL panel). */
   inputs: Record<string, string>;
   /** Used when `script` is null. */
@@ -68,6 +69,8 @@ export interface Modifier {
   };
   enabled: boolean;
 }
+
+export type ModifierOp = 'sql' | 'python';
 
 export const MAX_MODIFIERS = 100;
 /** Names a query reads its inputs by: SQL identifiers that need no quoting. */
@@ -537,7 +540,7 @@ export function validateDocument(x: unknown): ViewerDocument {
     const o = m as Record<string, unknown>;
     exactKeys(o, ['label', 'op', 'inputs', 'query', 'script', 'as', 'enabled'], path);
     check(typeof o.label === 'string' && o.label.length >= 1 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
-    check(o.op === 'sql', `${path}.op`, 'not "sql"');
+    check(o.op === 'sql' || o.op === 'python', `${path}.op`, 'not "sql" or "python"');
     check(isObject(o.inputs) && Object.keys(o.inputs).length <= 20, `${path}.inputs`, 'not an object of at most 20 inputs');
     for (const [name, table] of Object.entries(o.inputs as Record<string, unknown>)) {
       check(INPUT_NAME.test(name), `${path}.inputs`, `${JSON.stringify(name)} is not a name of letters, digits and _`);
