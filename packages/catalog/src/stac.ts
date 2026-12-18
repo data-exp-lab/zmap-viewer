@@ -54,6 +54,29 @@ function inInterval(item: CatalogItem, datetime: string | undefined): boolean {
   return (from === '..' || t >= Date.parse(from)) && (to === '..' || t <= Date.parse(to));
 }
 
+function matchesText(item: CatalogItem, text: string | undefined): boolean {
+  const words = text?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
+  if (!words.length) return true;
+  const hay = [item.id, item.properties.title, item.properties.description].filter((v) => typeof v === 'string').join(' ').toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+/**
+ * Whether an item answers a query: its region, collection, time, kinds and text. Static catalogs
+ * and catalogs filtered in the browser use it.
+ */
+export function matchesQuery(i: CatalogItem, q: CatalogQuery): boolean {
+  const rbox = q.intersects ? regionBox(q.intersects) : q.bbox;
+  return (
+    (!q.collections?.length || (i.collection !== undefined && q.collections.includes(i.collection))) &&
+    (!rbox || boxesMeet(i.bbox, rbox)) &&
+    (!q.intersects || intersects(i.geometry, i.bbox, q.intersects, rbox!)) &&
+    inInterval(i, q.datetime) &&
+    matchesKinds(i, q) &&
+    matchesText(i, q.text)
+  );
+}
+
 /** The STAC API search body for a query (STAC API – Item Search, POST). */
 export function searchBody(q: CatalogQuery): Record<string, unknown> {
   const body: Record<string, unknown> = { limit: Math.min(q.limit ?? DEFAULT_LIMIT, MAX_PAGE_ITEMS) };
@@ -61,6 +84,8 @@ export function searchBody(q: CatalogQuery): Record<string, unknown> {
   else if (q.bbox) body.bbox = q.bbox;
   if (q.collections?.length) body.collections = q.collections;
   if (q.datetime) body.datetime = q.datetime;
+  // The free-text extension's parameter; servers without it ignore it.
+  if (q.text?.trim()) body.q = q.text.trim();
   return body;
 }
 
@@ -128,15 +153,7 @@ export function staticCatalog(opts: { id: string; label: string; url: string; fe
   };
   const hits = async (q: CatalogQuery, signal?: AbortSignal): Promise<CatalogItem[]> => {
     const items = await load(signal);
-    const rbox = q.intersects ? regionBox(q.intersects) : q.bbox;
-    return items.filter(
-      (i) =>
-        (!q.collections?.length || (i.collection !== undefined && q.collections.includes(i.collection))) &&
-        (!rbox || boxesMeet(i.bbox, rbox)) &&
-        (!q.intersects || intersects(i.geometry, i.bbox, q.intersects, rbox!)) &&
-        inInterval(i, q.datetime) &&
-        matchesKinds(i, q),
-    );
+    return items.filter((i) => matchesQuery(i, q));
   };
   const pageOf = (items: CatalogItem[], start: number, limit: number, query: CatalogQuery): CatalogPage => {
     const slice = items.slice(start, start + limit);

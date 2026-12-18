@@ -40,6 +40,8 @@ export interface CatalogItem {
 }
 
 export interface CatalogQuery {
+  /** Words that must all appear in an item's id, title or description. */
+  text?: string;
   /** Items whose footprint intersects this region. */
   intersects?: Region;
   bbox?: LonLatBox;
