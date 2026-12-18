@@ -14,7 +14,8 @@ import {
 } from 'reka-ui';
 import type { StackStep, StepParam } from '../model/document';
 import { addStep, duplicateStep, moveStep, removeStep, setStepEnabled, setStepParam } from '../model/stacks';
-import { paramsOf, type ParamSpec, type StackItemKind, type StepType } from '../modifiers/steps';
+import { paramsOf, type StackItemKind, type StepType } from '../modifiers/steps';
+import ParamFields from './ParamFields.vue';
 import type { ViewerContext } from '../plugins/types';
 import { useThemeRoot } from './themeRoot';
 
@@ -75,38 +76,13 @@ function add(type: StepType): void {
 
 const set = (step: StackStep, name: string, value: StepParam): void => apply(setStepParam(props.ctx.doc.value, props.item, step.id, name, value));
 
-function paramValue(step: StackStep, p: ParamSpec): StepParam {
-  const type = types.value.get(step.type);
-  return type ? paramsOf(type, step)[p.name] : '';
-}
 
-function toggleColumn(step: StackStep, p: ParamSpec, column: string, on: boolean): void {
-  const now = paramValue(step, p);
-  const list = Array.isArray(now) ? now : [];
-  const next = on ? inputColumns(steps.value.indexOf(step)).filter((c) => c === column || list.includes(c)) : list.filter((c) => c !== column);
-  set(step, p.name, next);
-}
 
-function onNumber(step: StackStep, p: ParamSpec, e: Event): void {
-  const v = (e.target as HTMLInputElement).valueAsNumber;
-  if (Number.isFinite(v)) set(step, p.name, v);
-}
 
-function onCode(step: StackStep, p: ParamSpec, e: Event): void {
-  const v = (e.target as HTMLTextAreaElement).value;
-  if (v !== paramValue(step, p)) set(step, p.name, v);
-}
 
-function codeKey(step: StackStep, p: ParamSpec, e: KeyboardEvent): void {
-  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
-    e.preventDefault();
-    onCode(step, p, e);
-  }
-}
 
 const n = (k: number): string => k.toLocaleString();
-/** A number with a small range gets a slider as well as its field. */
-const ranged = (p: ParamSpec): boolean => p.kind === 'number' && p.min !== undefined && p.max !== undefined && p.max - p.min <= 1000;
+
 const summaryOf = (step: StackStep): string => {
   const type = types.value.get(step.type);
   return type?.summary?.(paramsOf(type, step)) ?? '';
@@ -185,68 +161,15 @@ const summaryOf = (step: StackStep): string => {
           </button>
         </div>
 
-        <div v-if="!folded.has(foldKey(step)) && types.get(step.type)" class="params">
-          <template v-for="p in types.get(step.type)!.params" :key="p.name">
-            <label v-if="p.kind === 'column'" class="param">
-              <span>{{ p.label }}</span>
-              <select :value="paramValue(step, p)" @change="set(step, p.name, ($event.target as HTMLSelectElement).value)">
-                <option value="" disabled>Pick a column</option>
-                <option v-if="paramValue(step, p) && !inputColumns(k).includes(String(paramValue(step, p)))" :value="paramValue(step, p)">
-                  {{ paramValue(step, p) }} (not there)
-                </option>
-                <option v-for="c in inputColumns(k)" :key="c" :value="c">{{ c }}</option>
-              </select>
-            </label>
-            <fieldset v-else-if="p.kind === 'columns'" class="param columns">
-              <legend>{{ p.label }}</legend>
-              <label v-for="c in inputColumns(k)" :key="c" class="column-check">
-                <input
-                  type="checkbox"
-                  :checked="(paramValue(step, p) as string[]).includes(c)"
-                  @change="toggleColumn(step, p, c, ($event.target as HTMLInputElement).checked)"
-                />
-                {{ c }}
-              </label>
-            </fieldset>
-            <label v-else-if="p.kind === 'number'" class="param">
-              <span>{{ p.label }}</span>
-              <input
-                v-if="ranged(p)"
-                type="range"
-                :min="p.min"
-                :max="p.max"
-                :step="p.step ?? 'any'"
-                :value="paramValue(step, p)"
-                @input="onNumber(step, p, $event)"
-              />
-              <input type="number" class="number" :class="{ wide: !ranged(p) }" :min="p.min" :max="p.max" :step="p.step ?? 'any'" :value="paramValue(step, p)" @change="onNumber(step, p, $event)" />
-            </label>
-            <label v-else-if="p.kind === 'text'" class="param">
-              <span>{{ p.label }}</span>
-              <input type="text" :value="paramValue(step, p)" :placeholder="p.placeholder" @change="set(step, p.name, ($event.target as HTMLInputElement).value)" />
-            </label>
-            <label v-else-if="p.kind === 'choice'" class="param">
-              <span>{{ p.label }}</span>
-              <select :value="paramValue(step, p)" @change="set(step, p.name, ($event.target as HTMLSelectElement).value)">
-                <option v-for="o in p.options" :key="o.value" :value="o.value">{{ o.label }}</option>
-              </select>
-            </label>
-            <label v-else-if="p.kind === 'boolean'" class="param check">
-              <input type="checkbox" :checked="paramValue(step, p) === true" @change="set(step, p.name, ($event.target as HTMLInputElement).checked)" />
-              <span>{{ p.label }}</span>
-            </label>
-            <label v-else-if="p.kind === 'code'" class="param code">
-              <span>{{ p.label }} <small>(input is {{ p.language === 'sql' ? 'the table input' : 'table; set result' }}; Ctrl+Enter or leave to run)</small></span>
-              <textarea
-                :value="String(paramValue(step, p))"
-                spellcheck="false"
-                rows="4"
-                @change="onCode(step, p, $event)"
-                @keydown="codeKey(step, p, $event)"
-              ></textarea>
-            </label>
-          </template>
-        </div>
+        <ParamFields
+          v-if="!folded.has(foldKey(step)) && types.get(step.type)"
+          class="params"
+          :specs="types.get(step.type)!.params"
+          :values="paramsOf(types.get(step.type)!, step)"
+          :columns="inputColumns(k)"
+          :dark="ctx.theme.value === 'dark'"
+          @set="(name, value) => set(step, name, value)"
+        />
         <p v-if="status?.steps[step.id]?.state === 'error'" class="step-error" role="alert">{{ status.steps[step.id].message }}</p>
         <p v-else-if="!types.get(step.type)" class="step-error">There is no step type {{ step.type }}: is its plugin turned on?</p>
       </li>
@@ -397,79 +320,6 @@ h4 {
   flex-direction: column;
   gap: 0.3rem;
   padding: 0.25rem 0.5rem 0.45rem 1.6rem;
-}
-
-.param {
-  display: grid;
-  grid-template-columns: 5.5rem minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 0.35rem;
-}
-
-.param > span {
-  color: var(--zv-muted);
-}
-
-.param select,
-.param input[type='text'] {
-  grid-column: 2 / 4;
-  min-width: 0;
-}
-
-.param input[type='range'] {
-  min-width: 0;
-}
-
-.param .number {
-  width: 4.5rem;
-}
-
-.param .number.wide {
-  grid-column: 2 / 4;
-  width: auto;
-}
-
-.param.check {
-  display: flex;
-}
-
-.param.code {
-  grid-template-columns: 1fr;
-}
-
-.param.code small {
-  font-size: 0.7rem;
-}
-
-.param textarea {
-  width: 100%;
-  box-sizing: border-box;
-  font-family: var(--zv-mono, ui-monospace, monospace);
-  font-size: 0.75rem;
-  resize: vertical;
-}
-
-.columns {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.15rem 0.6rem;
-  margin: 0;
-  padding: 0.2rem 0.4rem;
-  border: 1px solid var(--zv-rule);
-  border-radius: 4px;
-  max-height: 8rem;
-  overflow-y: auto;
-}
-
-.columns legend {
-  padding: 0 0.2rem;
-  color: var(--zv-muted);
-}
-
-.column-check {
-  display: flex;
-  align-items: center;
-  gap: 0.2rem;
 }
 
 .step-error {

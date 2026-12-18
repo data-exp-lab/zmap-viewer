@@ -40,4 +40,4 @@ jobs:
       - run: npm run build:widget
       - uses: astral-sh/setup-uv@v10.4.2
       - working-directory: python
-        run: uv run --with pytest --with numpy --with-editable . pytest -q tests
+        run: uv run --with pytest --with numpy --with matplotlib --with altair --with-editable . pytest -q tests

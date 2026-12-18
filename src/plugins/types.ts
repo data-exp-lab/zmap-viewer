@@ -6,6 +6,7 @@
  * the viewer. Components get the {@link ViewerContext} as their `ctx` prop.
  */
 import type { StepType } from '../modifiers/steps';
+import type { ChartType } from '../charts/types';
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { DataType } from '../data/dataTypes';
@@ -159,6 +160,8 @@ export interface ViewerPlugin {
   itemMenu?: ItemMenuEntry[];
   /** Types of step for items' modifier stacks. */
   stackSteps?: StepType[];
+  /** Types of chart for the Charts panel. */
+  chartTypes?: ChartType[];
 }
 
 /** What a right-click in the layer tree was on: a layer, a group of the person's, a hole set, a table or a script. */
@@ -246,5 +249,6 @@ export interface ViewerContext {
   sqlResultActions(): SqlResultAction[];
   itemMenu(): ItemMenuEntry[];
   stackSteps(): StepType[];
+  chartTypes(): ChartType[];
   holeSchemas(): HoleSchema[];
 }

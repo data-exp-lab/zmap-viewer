@@ -5,6 +5,7 @@
 import { GENERATE_PYTHON, PYTHON_SCRIPT } from '../modifiers/templates';
 import { PYTHON_ITEM_MENU } from './itemMenu';
 import { CUSTOM_PYTHON } from '../modifiers/steps';
+import { PYTHON_CHARTS } from '../charts/python';
 import { defineAsyncComponent } from 'vue';
 import type { ViewerPlugin } from './types';
 
@@ -18,5 +19,6 @@ export const pythonPlugin: ViewerPlugin = {
   modifierTemplates: [PYTHON_SCRIPT, GENERATE_PYTHON],
   itemMenu: [...PYTHON_ITEM_MENU],
   stackSteps: [CUSTOM_PYTHON],
+  chartTypes: [...PYTHON_CHARTS],
   panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10, keys: ['Alt+Digit4'] }],
 };

@@ -18,6 +18,9 @@
 In a Python modifier, each input is a Table variable of its name, and the script sets ``result``
 to a Table, a dict of arrays or a DataFrame.
 
+In a chart, the script sets ``chart`` to an Altair chart or a matplotlib figure (or draws with
+pyplot and leaves ``chart`` unset).
+
 Values are copied once into Python by get() and once out by put(); nothing else is duplicated.
 """
 
@@ -291,3 +294,33 @@ def put(
 def remove(id: str) -> None:
     """Take out what was put here with this id (a surface, table, points or holes)."""
     _bridge.remove(id)
+
+
+def _chart_out(chart) -> tuple[str, str]:
+    """A chart script's chart, as ("vega-lite", JSON) or ("svg", text)."""
+    import sys
+
+    if chart is None and "matplotlib.pyplot" in sys.modules:
+        plt = sys.modules["matplotlib.pyplot"]
+        if plt.get_fignums():
+            chart = plt.gcf()
+    if chart is None:
+        raise ValueError("The script must set chart: an Altair chart or a matplotlib figure.")
+    if type(chart).__module__.split(".")[0] == "altair":
+        import json
+
+        import altair as alt
+
+        # Charts are drawn here, from the data in the spec: no row limit, as for a file.
+        with alt.data_transformers.enable("default", max_rows=None):
+            return "vega-lite", json.dumps(chart.to_dict())
+    figure = chart if hasattr(chart, "savefig") else getattr(chart, "figure", None)
+    if figure is None or not hasattr(figure, "savefig"):
+        raise TypeError(f"chart is a {type(chart).__name__}, not an Altair chart or a matplotlib figure.")
+    import io
+
+    out = io.StringIO()
+    figure.savefig(out, format="svg", bbox_inches="tight")
+    if "matplotlib.pyplot" in sys.modules:
+        sys.modules["matplotlib.pyplot"].close("all")
+    return "svg", out.getvalue()
