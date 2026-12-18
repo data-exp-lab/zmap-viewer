@@ -495,6 +495,7 @@ const ctx: ViewerContext = {
   sqlResultActions: () => registry.value.sqlResultActions(),
   itemMenu: () => registry.value.itemMenu(),
   stackSteps: () => registry.value.stackSteps(),
+  chartTypes: () => registry.value.chartTypes(),
   holeSchemas: () => registry.value.holeSchemas(),
 };
 

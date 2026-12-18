@@ -40,7 +40,7 @@ export interface StepType {
 }
 
 /** A step's parameters with every one its type has: the step's own value, or else the default. */
-export function paramsOf(type: StepType, step: Pick<StackStep, 'params'>): Record<string, StepParam> {
+export function paramsOf(type: { params: readonly ParamSpec[] }, step: Pick<StackStep, 'params'>): Record<string, StepParam> {
   const out: Record<string, StepParam> = {};
   for (const p of type.params) {
     const v = step.params[p.name];
@@ -288,7 +288,7 @@ export const CUSTOM_SQL: StepType = {
   title: 'SQL',
   description: 'A DuckDB query, in which the step’s input is the table input.',
   kinds: ['table', 'points'],
-  params: [{ name: 'query', label: 'Query', kind: 'code', language: 'sql', default: 'SELECT *\nFROM input' }],
+  params: [{ name: 'query', label: 'Query', kind: 'code', language: 'sql', default: 'SELECT *\nFROM input', help: 'The step’s input is the table input.' }],
   summary: (p) => text(p.query).replace(/\s+/g, ' ').trim().slice(0, 60),
   run(input, p, env) {
     if (!text(p.query).trim()) throw new Error('Write a query.');
@@ -303,7 +303,7 @@ export const CUSTOM_PYTHON: StepType = {
   title: 'Python',
   description: 'A Python script: the step’s input is the Table table, and the script sets result.',
   kinds: ['table', 'points'],
-  params: [{ name: 'script', label: 'Script', kind: 'code', language: 'python', default: 'result = table' }],
+  params: [{ name: 'script', label: 'Script', kind: 'code', language: 'python', default: 'result = table', help: 'The input is table; set result.' }],
   summary: (p) => text(p.script).split('\n').find((l) => l.trim() && !l.trim().startsWith('#'))?.trim().slice(0, 60) ?? '',
   async run(input, p, env) {
     if (!text(p.script).trim()) throw new Error('Write a script.');

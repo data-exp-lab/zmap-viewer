@@ -22,6 +22,7 @@ def doc_for(ids):
         "scripts": {},
         "modifiers": {},
         "stacks": {},
+        "charts": {},
     }
 
 

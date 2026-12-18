@@ -45,7 +45,17 @@ export interface ViewerDocument {
    * order to its data, the last step's result shown in its place.
    */
   stacks: Record<string, StackStep[]>;
+  /** Charts, by id: a chart type (as plugins contribute them) and its parameters, shown in the Charts panel. */
+  charts: Record<string, ChartDef>;
 }
+
+export interface ChartDef {
+  label: string;
+  type: string;
+  params: Record<string, StepParam>;
+}
+
+export const MAX_CHARTS = 100;
 
 /** A parameter's value: what the step type's parameter of that name says it is. */
 export type StepParam = string | number | boolean | string[];
@@ -311,6 +321,7 @@ export function emptyDocument(): ViewerDocument {
     scripts: {},
     modifiers: {},
     stacks: {},
+    charts: {},
   };
 }
 
@@ -460,7 +471,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers', 'stacks'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers', 'stacks', 'charts'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -577,6 +588,17 @@ export function validateDocument(x: unknown): ViewerDocument {
     check(as.crs === null || (typeof as.crs === 'string' && as.crs.length >= 1 && as.crs.length <= 4000), `${path}.as.crs`, 'not null or a coordinate system');
     check(typeof o.enabled === 'boolean', `${path}.enabled`, 'not true or false');
   }
+  check(isObject(d.charts) && Object.keys(d.charts).length <= MAX_CHARTS, 'charts', `not an object of at most ${MAX_CHARTS} charts`);
+  for (const [id, c] of Object.entries(d.charts as Record<string, unknown>)) {
+    const path = `charts.${id}`;
+    check(/^[A-Za-z0-9_-]{1,64}$/.test(id), path, 'not an id of letters, digits, _ and -');
+    check(isObject(c), path, 'not an object');
+    const o = c as Record<string, unknown>;
+    exactKeys(o, ['label', 'type', 'params'], path);
+    check(typeof o.label === 'string' && o.label.length >= 1 && o.label.length <= 200, `${path}.label`, 'not a name of 1 to 200 characters');
+    check(typeof o.type === 'string' && /^[a-z0-9-]{1,64}$/.test(o.type), `${path}.type`, 'not a chart type id');
+    checkParams(o.params, `${path}.params`);
+  }
   check(isObject(d.stacks) && Object.keys(d.stacks).length <= MAX_STACKS, 'stacks', `not an object of at most ${MAX_STACKS} stacks`);
   for (const [id, stack] of Object.entries(d.stacks as Record<string, unknown>)) {
     const path = `stacks.${id}`;
@@ -592,18 +614,23 @@ export function validateDocument(x: unknown): ViewerDocument {
       seen.add(o.id);
       check(typeof o.type === 'string' && /^[a-z0-9-]{1,64}$/.test(o.type), `${at}.type`, 'not a step type id');
       check(typeof o.enabled === 'boolean', `${at}.enabled`, 'not true or false');
-      check(isObject(o.params) && Object.keys(o.params).length <= 32, `${at}.params`, 'not an object of at most 32 parameters');
-      for (const [name, v] of Object.entries(o.params as Record<string, unknown>)) {
-        const ok =
-          (typeof v === 'string' && v.length <= MAX_SCRIPT_CHARS) ||
-          (typeof v === 'number' && Number.isFinite(v)) ||
-          typeof v === 'boolean' ||
-          (Array.isArray(v) && v.length <= 1000 && v.every((s) => typeof s === 'string' && s.length <= 200));
-        check(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) && ok, `${at}.params.${name}`, 'not a name with text, a number, true or false, or a list of names');
-      }
+      checkParams(o.params, `${at}.params`);
     });
   }
   return x as unknown as ViewerDocument;
+}
+
+/** Typed parameters (a stack step's, a chart's): text, a number, true or false, or a list of names. */
+function checkParams(params: unknown, path: string): void {
+  check(isObject(params) && Object.keys(params).length <= 32, path, 'not an object of at most 32 parameters');
+  for (const [name, v] of Object.entries(params as Record<string, unknown>)) {
+    const ok =
+      (typeof v === 'string' && v.length <= MAX_SCRIPT_CHARS) ||
+      (typeof v === 'number' && Number.isFinite(v)) ||
+      typeof v === 'boolean' ||
+      (Array.isArray(v) && v.length <= 1000 && v.every((s) => typeof s === 'string' && s.length <= 200));
+    check(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) && ok, `${path}.${name}`, 'not a name with text, a number, true or false, or a list of names');
+  }
 }
 
 const isPoint = (p: unknown): boolean => Array.isArray(p) && p.length === 2 && p.every((v) => typeof v === 'number' && Number.isFinite(v));
@@ -644,7 +671,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, ...x });
+  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, ...x });
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -668,7 +695,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {} });
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {} });
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */

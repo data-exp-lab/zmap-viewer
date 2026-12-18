@@ -62,3 +62,41 @@ def test_table_out_refuses_what_is_not_a_table(viewer):
         viewer._table_out([1, 2, 3])
     with pytest.raises(ValueError, match="no columns"):
         viewer._table_out({})
+
+
+def test_chart_out_needs_a_chart(viewer):
+    with pytest.raises(ValueError, match="must set chart"):
+        viewer._chart_out(None)
+    with pytest.raises(TypeError, match="not an Altair chart"):
+        viewer._chart_out(42)
+
+
+def test_chart_out_sends_matplotlib_figures_as_svg(viewer):
+    pytest.importorskip("matplotlib")
+    import matplotlib
+
+    matplotlib.use("agg")
+    import matplotlib.pyplot as plt
+
+    fig, ax = plt.subplots()
+    ax.plot([1, 2, 3])
+    kind, text = viewer._chart_out(fig)
+    assert kind == "svg" and text.lstrip().startswith("<?xml") and "<svg" in text
+    # Axes stand for their figure, and pyplot's current figure for an unset chart.
+    plt.plot([3, 2, 1])
+    assert viewer._chart_out(None)[0] == "svg"
+    fig, ax = plt.subplots()
+    assert viewer._chart_out(ax)[0] == "svg"
+    assert plt.get_fignums() == []
+
+
+def test_chart_out_sends_altair_charts_as_vega_lite_with_every_row(viewer):
+    alt = pytest.importorskip("altair")
+    import json
+
+    data = {"x": list(range(6000)), "y": list(range(6000))}
+    chart = alt.Chart(alt.Data(values=[{"x": x, "y": y} for x, y in zip(data["x"], data["y"])])).mark_point().encode(x="x:Q", y="y:Q")
+    kind, text = viewer._chart_out(chart)
+    spec = json.loads(text)
+    assert kind == "vega-lite" and spec["mark"]["type"] == "point"
+    assert len(spec["data"]["values"]) == 6000

@@ -276,4 +276,22 @@ export const holeLogsPlugin: ViewerPlugin = {
   ],
 };
 
-export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, pointTablesPlugin];
+export const chartsPlugin: ViewerPlugin = {
+  id: 'charts',
+  title: 'Charts',
+  description: 'A panel of charts, each of a type its plugin gives: Altair and matplotlib scripts with Python.',
+  panels: [
+    {
+      id: 'charts',
+      title: 'Charts',
+      description: 'Charts of the data',
+      icon: 'chart',
+      location: 'bottom',
+      component: defineAsyncComponent(() => import('../components/panels/ChartsPanel.vue')),
+      order: 5,
+      keys: ['Alt+Digit6'],
+    },
+  ],
+};
+
+export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, chartsPlugin, pointTablesPlugin];

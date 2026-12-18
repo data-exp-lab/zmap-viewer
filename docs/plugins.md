@@ -61,6 +61,13 @@ itemMenu: [
 
 `itemLayers(item, ctx)` (in `src/plugins/itemMenu.ts`) gives the layers an item stands for. A selected layer stands for the whole selection.
 
+### Chart types
+
+`chartTypes` adds kinds of chart to the Charts panel (`ChartType` in `src/charts/types.ts`). A chart type has:
+- typed `params`, drawn as fields as a stack step's are;
+- an optional `start(ctx)`, which gives the parameters a new chart starts with;
+- `render(params, env)`, which gives a Vega-Lite spec, an SVG picture, or a message. `env.python` runs a chart script.
+
 ### Modifier stack steps
 
 `stackSteps` adds types of step to items' modifier stacks (`StepType` in `src/modifiers/steps.ts`). A step type has:

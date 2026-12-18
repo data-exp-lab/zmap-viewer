@@ -177,6 +177,21 @@ Whole numbers in results are shown whole (they are often ids); others to 7 signi
 
 The SQL and Python panels each have a menu of named scripts, plus a scratch buffer. **Save as…** names the editor's text as a script. Scripts are part of the document, so saved views and links carry them. They are listed under **Scripts** in the layer tree: click one to open it in its panel, double-click to rename it, × to delete it. The commands "New SQL query" and "New Python script" start one. Edits to an open script are saved into the document as you type.
 
+## Charts
+
+The **Charts** panel (in the bottom dock, Alt+6) holds charts of the data. Charts are listed on the left; the one picked is drawn on the right, and **Settings** shows what makes it.
+
+- **+ New** makes a chart of a type the plugins give. With the Python plugin:
+  - **Altair:** a script that sets `chart` to an Altair chart, drawn as Vega-Lite.
+  - **Matplotlib:** a script that draws a figure (`chart`, or pyplot's current figure), drawn as SVG.
+
+  A new chart's script starts on one of the tables loaded. Scripts read tables with `table(name)` (`.to_pandas()` for a DataFrame) and layers with `data(id)`, as in the Python panel.
+- **Drawing:** a chart is drawn again when its settings change. Script edits apply on Ctrl+Enter or when the editor loses focus. **Run** draws it again with the data as it is now. Python, Altair, pandas and matplotlib load from the Pyodide CDN the first time.
+- **Safety:** charts read no URLs or files (a Vega spec carries its data), and an SVG is shown as an image, so nothing in it runs.
+- **Saving:** charts are part of the document, so saved views and links keep them. Double-click a chart's name to rename it.
+
+Plugins add chart types (`chartTypes`).
+
 ## Modifiers
 
 ### Modifier stacks

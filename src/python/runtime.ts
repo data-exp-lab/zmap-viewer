@@ -11,6 +11,7 @@ import { checkedGrid } from '@data-exp-lab/formats';
 import type { SceneEngine } from '../scene/engine';
 import { layerTables, type LayerTable } from '../data/layerTables';
 import type { Column, ColumnTable } from '@data-exp-lab/tables';
+import type { ChartOutput } from '../charts/types';
 import type { ModifierOutputKind } from '../model/document';
 import viewerSource from './viewer.py?raw';
 
@@ -193,6 +194,14 @@ export async function loadPython(getEngine: () => SceneEngine | null): Promise<v
   }
 }
 
+/**
+ * The code, with the imports the viewer module makes for it added: `to_pandas()` imports pandas
+ * inside the module, where Pyodide's look at the script's imports cannot see it.
+ */
+export function withHiddenImports(code: string): string {
+  return /\bto_pandas\s*\(/.test(code) ? `${code}\nimport pandas` : code;
+}
+
 /** One run at a time: runs share the interpreter and its output streams. */
 let chain: Promise<unknown> = Promise.resolve();
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
@@ -228,7 +237,7 @@ export function runPython(code: string, write: (text: string) => void, inputs: R
     py.setStderr({ batched: write });
     try {
       if (namespace) bind(py, namespace, inputs);
-      await py.loadPackagesFromImports(code, { messageCallback: (m: string) => write(m) });
+      await py.loadPackagesFromImports(withHiddenImports(code), { messageCallback: (m: string) => write(m) });
       const result: unknown = await py.runPythonAsync(code, { globals: namespace ?? undefined });
       if (result !== undefined) {
         write(String(result));
@@ -238,6 +247,43 @@ export function runPython(code: string, write: (text: string) => void, inputs: R
     } catch (err) {
       write(err instanceof Error ? err.message : String(err));
       return false;
+    }
+  });
+}
+
+/**
+ * Runs a chart script in a namespace of its own, with the viewer module's functions at hand; it
+ * sets `chart` (Altair or matplotlib). Loads Python first if need be.
+ */
+export async function runChartPython(getEngine: () => SceneEngine | null, code: string): Promise<{ output: ChartOutput; printed: string[] }> {
+  if (!loading) await loadPython(getEngine);
+  const py = await loading!;
+  return exclusive(async () => {
+    const printed: string[] = [];
+    const keep = (text: string): void => {
+      printed.push(text);
+    };
+    py.setStdout({ batched: keep });
+    py.setStderr({ batched: keep });
+    const globals = py.globals.get('dict')() as PyProxy & { get(k: string): unknown };
+    try {
+      // Matplotlib draws off screen: the figure is sent on as SVG.
+      await py.runPythonAsync('import os\nos.environ.setdefault("MPLBACKEND", "agg")\nfrom viewer import *', { globals });
+      await py.loadPackagesFromImports(withHiddenImports(code), { messageCallback: () => undefined });
+      await py.runPythonAsync(code, { globals });
+      const viewer = py.pyimport('viewer') as PyProxy & { _chart_out(c: unknown): PyProxy };
+      const chart = globals.get('chart');
+      try {
+        const out = viewer._chart_out(chart ?? null);
+        const [kind, text] = out.toJs() as [string, string];
+        out.destroy();
+        return { output: kind === 'svg' ? { kind: 'svg', svg: text } : { kind: 'vega-lite', spec: JSON.parse(text) as Record<string, unknown> }, printed };
+      } finally {
+        (chart as Partial<PyProxy> | undefined)?.destroy?.();
+        viewer.destroy();
+      }
+    } finally {
+      globals.destroy();
     }
   });
 }
@@ -263,7 +309,7 @@ export async function runModifierPython(
     const globals = py.globals.get('dict')() as PyProxy & { get(k: string): unknown; has(k: string): boolean };
     try {
       bind(py, globals, inputs);
-      await py.loadPackagesFromImports(code, { messageCallback: () => undefined });
+      await py.loadPackagesFromImports(withHiddenImports(code), { messageCallback: () => undefined });
       await py.runPythonAsync(code, { globals });
       if (!globals.has('result')) throw new Error('The script must set result (a Table, a dict of arrays or a DataFrame).');
       const viewer = py.pyimport('viewer') as PyProxy & { _table_out(t: unknown): PyProxy };
