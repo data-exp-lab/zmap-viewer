@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RegularGrid } from '../data/grid';
+import type { RegularGrid } from '@data-exp-lab/formats';
 import { validateSelection, MAX_RING_VERTICES, type Selection } from '../model/selection';
 import { gridMask, maskedStats, pointsMask, selectionContains } from './select';
 

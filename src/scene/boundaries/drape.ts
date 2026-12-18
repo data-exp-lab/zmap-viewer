@@ -1,5 +1,5 @@
 import type { SceneTransform } from '../../geo/crs';
-import { cellZ, type RegularGrid } from '../../data/grid';
+import { cellZ, type RegularGrid } from '@data-exp-lab/formats';
 import type { Vec3 } from '../layers';
 
 export type Point2 = [number, number];

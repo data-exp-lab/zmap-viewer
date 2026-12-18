@@ -3,8 +3,7 @@
  * formation tops are the synthetic surfaces at each hole (so the holes agree with the scene), and a
  * gamma-like log sampled down each hole. All invented; deterministic.
  */
-import { sampleGrid } from '../../src/data/grid.ts';
-import type { ZmapGrid } from '../../src/data/zmap.ts';
+import { sampleGrid, type ZmapGrid } from '@data-exp-lab/formats';
 
 export const HOLE_FILES = { collars: 'holes/collars.csv', lithology: 'holes/lithology.csv', gamma: 'holes/gamma.csv' } as const;
 

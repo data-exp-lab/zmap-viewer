@@ -3,7 +3,7 @@
  * small canvas. Scene x/y are east and north; canvas y runs down. Nothing here touches the DOM.
  */
 import type { LayerKind } from '../model/document';
-import type { RegularGrid } from '../data/grid';
+import type { RegularGrid } from '@data-exp-lab/formats';
 import type { Box, Point2 } from './footprint';
 
 /** Where a layer lies on the ground, in scene x/y. */

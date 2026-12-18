@@ -33,8 +33,8 @@ To add a kind (an `image` layer, say): its settings in `document.ts` and the sch
 
 | Piece | Where | Status |
 |---|---|---|
-| Format-neutral height field | `src/data/grid.ts` (`RegularGrid`, `sampleGrid`, `cellZ`, `gridStats`) | Used by the scene, the drape code and loading; ZMAP is one source of it |
-| Grid readers by format | `src/data/readers.ts`; `format` on a surface in `layout.json` | Only `zmap` registered (and in the layout schema's enum) |
+| Format-neutral height field | `@data-exp-lab/formats` `grid.ts` (`RegularGrid`, `sampleGrid`, `cellZ`, `gridStats`) | Used by the scene, the drape code and loading; ZMAP is one source of it |
+| Grid readers by format | `@data-exp-lab/formats` `readers.ts`; `format` on a surface in `layout.json` | Only `zmap` registered (and in the layout schema's enum) |
 | Geo-registered raster | `src/geo/raster.ts` (`GeoRaster`, GDAL-style `GeoTransform`, `rasterToGrid`) | Types and maths only; nothing reads files into it |
 | Selection | `src/model/selection.ts` (`Selection`, `validateSelection`) | Not in the document, schema or UI |
 | Selection applied to data | `src/analysis/select.ts` (`gridMask`, `pointsMask`, `maskedStats`) | Not called yet |
@@ -161,7 +161,7 @@ surface. Remote point layers (a DEM, say) are not drape targets yet.
 
 ## Drilled holes
 
-A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `src/data/holes.ts` reads them without a fixed layout:
+A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `@data-exp-lab/formats` (`holes.ts`) reads them without a fixed layout:
 
 - Columns are recognized by name (`detectColumns`): hole id, latitude and longitude, collar elevation, depth, from and to, thickness, total depth. Units in names (`depth_ft`, `Top (m)`) are ignored; the set's `unit` says feet or metres.
 - A table with depths is **samples** (a sensor log); one with from and to, or thicknesses added up from the top, is **intervals** (layers). A table with neither is a collar table, joined to the others by hole id. Without a hole id column, a hole is its location.

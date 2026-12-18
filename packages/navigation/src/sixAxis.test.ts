@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SIX_AXIS, ratesFromSixAxis, readSixAxisSettings, type SixAxis } from './sixAxis';
+import { DEFAULT_SIX_AXIS, ratesFromSixAxis, readSixAxisSettings, type SixAxis } from './sixAxis.ts';
 
 const ZERO: SixAxis = { tx: 0, ty: 0, tz: 0, rx: 0, ry: 0, rz: 0 };
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { RegularGrid } from '../data/grid';
+import type { RegularGrid } from '@data-exp-lab/formats';
 import { contourGrid, contourLevels, joinSegments } from './contours';
 
 function grid(nx: number, ny: number, f: (x: number, y: number) => number): RegularGrid {

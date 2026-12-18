@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '@data-exp-lab/core';
-import { CameraMotion } from './motion';
-import type { CameraState } from './camera';
+import { CameraMotion } from './motion.ts';
+import type { CameraState } from './camera.ts';
 
 const cam = (position: Vec3): CameraState => ({
   position,

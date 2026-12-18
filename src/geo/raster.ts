@@ -3,7 +3,7 @@
  * before it becomes a height field (a RegularGrid) or an image draped on a surface. `readGeoTiff`
  * (geotiff.ts) reads one; see docs/data-types.md.
  */
-import type { RegularGrid } from '../data/grid';
+import type { RegularGrid } from '@data-exp-lab/formats';
 import { normalizeWkt, type SceneTransform } from './crs';
 
 /**

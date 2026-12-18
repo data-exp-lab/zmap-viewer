@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateLayout } from '../../src/data/layout.ts';
-import { parseZmap } from '../../src/data/zmap.ts';
+import { parseZmap } from '@data-exp-lab/formats';
 import { DatasetMissingError, loadDataset } from '../../src/data/dataset.ts';
 import { LAYOUT_FILE, displayOrder, readLayout, type SurfaceLayout } from '../surfaces.config.ts';
 import { SYNTHETIC_CEILING_FT, SYNTHETIC_LAYOUT, makeSynthetic, type SyntheticSummary } from './synthetic.ts';
@@ -219,8 +219,8 @@ describe('z-order', () => {
 
 describe('synthetic holes', () => {
   it('reads back as holes whose formation tops lie on the synthetic surfaces', async () => {
-    const { readHoleTables } = await import('../../src/data/holes.ts');
-    const { sampleGrid } = await import('../../src/data/grid.ts');
+    const { readHoleTables } = await import('@data-exp-lab/formats');
+    const { sampleGrid } = await import('@data-exp-lab/formats');
     const proj4 = (await import('proj4')).default;
     const { SYNTHETIC_PRJ } = await import('./synthetic.ts');
     const files = SYNTHETIC_LAYOUT.holes![0].files;

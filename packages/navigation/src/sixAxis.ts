@@ -5,7 +5,7 @@
  * x right, y toward you, z down.
  */
 import { isObject } from '@data-exp-lab/core';
-import { NO_RATES, type Rates } from './controller';
+import { NO_RATES, type Rates } from './controller.ts';
 
 export interface SixAxis {
   tx: number;

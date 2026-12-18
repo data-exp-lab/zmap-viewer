@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectColumns, readHoleTables } from './holes';
+import { detectColumns, readHoleTables } from './holes.ts';
 
 const collars = `hole_id,Latitude,Longitude,Elevation (ft),operator,year
 A-1,39.10,-88.40,612,Acme,1998

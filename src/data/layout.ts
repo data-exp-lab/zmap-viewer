@@ -1,4 +1,4 @@
-import { GRID_READERS } from './readers.ts';
+import { GRID_READERS } from '@data-exp-lab/formats';
 
 /** Every dataset directory describes itself with this file. */
 export const LAYOUT_FILE = 'layout.json';

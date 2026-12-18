@@ -7,7 +7,7 @@
  */
 import type { PyodideAPI } from 'pyodide';
 import type { PyBuffer, PyProxy } from 'pyodide/ffi';
-import { checkedGrid } from '../data/gridSurface';
+import { checkedGrid } from '@data-exp-lab/formats';
 import type { SceneEngine } from '../scene/engine';
 import viewerSource from './viewer.py?raw';
 

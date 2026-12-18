@@ -1,5 +1,5 @@
 /** Selections applied to data: which grid nodes and which points they cover. */
-import { gridExtent, type RegularGrid } from '../data/grid';
+import { gridExtent, type RegularGrid } from '@data-exp-lab/formats';
 import type { Selection } from '../model/selection';
 
 /** [xmin, xmax, ymin, ymax] of the selection. */

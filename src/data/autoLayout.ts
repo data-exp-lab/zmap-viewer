@@ -1,6 +1,6 @@
 import { LAYOUT_FILE, type DatasetLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
 import { PALETTE } from './palette.ts';
-import { parseZmap } from './zmap.ts';
+import { parseZmap } from '@data-exp-lab/formats';
 
 export interface SkippedFile {
   name: string;

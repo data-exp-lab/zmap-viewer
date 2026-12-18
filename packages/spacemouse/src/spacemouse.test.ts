@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FULL_SCALE, isSpaceMouse, normalizeAxes, readReport, shapeAxis, ZERO_AXES, type DeviceState } from './spacemouse';
-import { chooseSpaceMouse } from './electron';
+import { FULL_SCALE, isSpaceMouse, normalizeAxes, readReport, shapeAxis, ZERO_AXES, type DeviceState } from './spacemouse.ts';
+import { chooseSpaceMouse } from './electron.ts';
 
 const view = (...values: number[]) => {
   const d = new DataView(new ArrayBuffer(values.length * 2));

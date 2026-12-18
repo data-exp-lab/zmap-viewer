@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readHoleTables } from '../data/holes';
+import { readHoleTables } from '@data-exp-lab/formats';
 import { HoleLayer, holeGeometry } from './holeLayer';
 
 const set = readHoleTables([

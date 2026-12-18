@@ -1,6 +1,5 @@
 import { displayOrder, gridPath, LAYOUT_FILE, parseLayout, type DatasetLayout } from './layout.ts';
-import { gridStats, type RegularGrid } from './grid.ts';
-import { gridReader } from './readers.ts';
+import { gridReader, gridStats, type RegularGrid } from '@data-exp-lab/formats';
 
 export interface Surface {
   id: string;

@@ -3,6 +3,7 @@
  * - a package imports only its own files, and other packages it declares in package.json;
  * - an optional peer dependency (vtk.js) is imported only under the subpath that exports it
  *   (src/vtk/ for "./vtk"), and nothing else in the package reaches into that subpath;
+ * - relative imports name the file (`./grid.ts`), so packages also load in Node-side scripts;
  * - the application uses packages only through their exports, never by path.
  */
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -81,6 +82,7 @@ describe('packages', () => {
             if (spec.startsWith('.')) {
               const target = resolve(dirname(file), spec);
               if (!target.startsWith(dir + sep)) problems.push(`${where}: ${spec} leaves the package`);
+              else if (!/\.(ts|json)$/.test(spec)) problems.push(`${where}: ${spec} needs its extension`);
               else if (!inSubpath(file) && inSubpath(target)) problems.push(`${where}: ${spec} reaches into a subpath export`);
               continue;
             }

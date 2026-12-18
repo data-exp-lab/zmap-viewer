@@ -1,4 +1,4 @@
-import { cellZ, type RegularGrid } from '../data/grid';
+import { cellZ, type RegularGrid } from '@data-exp-lab/formats';
 import { crsToPixel, type GeoRaster, type ToRasterCrs } from '../geo/raster';
 import type { Vec3 } from './layers';
 

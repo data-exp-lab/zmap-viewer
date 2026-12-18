@@ -7,9 +7,8 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { gridExtent, gridStats } from '../data/grid';
+import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
 import type { LayerData, LayerInfo } from '../data/layerData';
-import { propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '../data/holes';
 import type { HoleSetLayout } from '../data/layout';
 import { categoryColors } from '../model/categories';
 import { demElevations } from '../remote/dem/samples';

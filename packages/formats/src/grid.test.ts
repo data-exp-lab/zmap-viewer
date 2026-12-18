@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { gridExtent, gridStats, sampleGrid, type RegularGrid } from './grid';
+import { gridExtent, gridStats, sampleGrid, type RegularGrid } from './grid.ts';
 
 // z = x + 10 y on a 3 x 3 grid with one empty node.
 const grid: RegularGrid = {
