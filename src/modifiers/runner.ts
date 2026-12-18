@@ -7,6 +7,7 @@ import { fromArrow, type ColumnTable } from '@data-exp-lab/tables';
 import type { LayerTable } from '../data/layerTables';
 import type { Modifier, ViewerDocument } from '../model/document';
 import type { SqlDatabase } from '../sql/database';
+import { Coalesced, ObjectTokens } from './settle';
 
 export interface ModifierState {
   state: 'waiting' | 'running' | 'done' | 'error';
@@ -42,12 +43,11 @@ export class ModifierRunner {
   private readonly host: ModifierHost;
   /** What each modifier's output was made from, as a key; 'off' and 'none' when there is none. */
   private readonly last = new Map<string, string>();
-  private readonly ids = new WeakMap<object, number>();
-  private nextId = 1;
+  private readonly tokens = new ObjectTokens();
   private runs = new Map<string, number>();
-  private busy: Promise<void> | null = null;
-  private again = false;
-  private disposed = false;
+  private readonly passes = new Coalesced(async () => {
+    if (!(await this.pass())) this.runs.clear();
+  });
 
   constructor(host: ModifierHost) {
     this.host = host;
@@ -55,32 +55,15 @@ export class ModifierRunner {
 
   /** Brings outputs up to date; call when the document or the tables change. Resolves when settled. */
   check(): Promise<void> {
-    if (this.busy) {
-      this.again = true;
-      return this.busy;
-    }
-    this.busy = (async () => {
-      try {
-        do {
-          this.again = false;
-          const ran = await this.pass();
-          if (!ran) this.runs.clear();
-        } while (this.again && !this.disposed);
-      } finally {
-        this.busy = null;
-      }
-    })();
-    return this.busy;
+    return this.passes.run();
   }
 
   dispose(): void {
-    this.disposed = true;
+    this.passes.stop();
   }
 
   private token(o: object): number {
-    let n = this.ids.get(o);
-    if (n === undefined) this.ids.set(o, (n = this.nextId++));
-    return n;
+    return this.tokens.of(o);
   }
 
   private settle(id: string, key: string, m: Modifier | null, state: ModifierState | null, forget: boolean): void {
@@ -102,7 +85,7 @@ export class ModifierRunner {
       this.host.status(id, null);
     }
     for (const [id, m] of Object.entries(doc.modifiers)) {
-      if (this.disposed) return ran;
+      if (this.passes.isStopped) return ran;
       if (!m.enabled) {
         this.settle(id, 'off', m, { state: 'done', message: 'Off: it makes nothing.', warnings: [] }, false);
         continue;
@@ -151,19 +134,19 @@ export class ModifierRunner {
           const tables = new Map(used.map((t) => [t.name, t.table()]));
           result = await fromArrow(await database.run(tables, m.inputs, query));
         }
-        if (this.disposed || this.last.get(id) !== key) continue;
+        if (this.passes.isStopped || this.last.get(id) !== key) continue;
         const made = this.host.output(id, m, result, false);
         const skipped = result.skipped?.length ? [`Columns of types that cannot be read were left out: ${result.skipped.join(', ')}.`] : [];
         const said = printed.length ? [`It printed: ${printed.slice(-5).join(' / ')}`] : [];
         this.host.status(id, { state: 'done', message: made.summary, warnings: [...skipped, ...made.warnings, ...said] });
       } catch (err) {
-        if (this.disposed || this.last.get(id) !== key) continue;
+        if (this.passes.isStopped || this.last.get(id) !== key) continue;
         this.host.output(id, m, null, false);
         this.host.status(id, { state: 'error', message: err instanceof Error ? err.message : String(err), warnings: [] });
       }
     }
     // A run's output may be another's input: look again.
-    if (ran) this.again = true;
+    if (ran) this.passes.runAgain();
     return ran;
   }
 }

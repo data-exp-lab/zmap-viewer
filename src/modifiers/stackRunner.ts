@@ -8,6 +8,7 @@ import type { ColumnTable } from '@data-exp-lab/tables';
 import type { StackStep, ViewerDocument } from '../model/document';
 import { paramsOf } from '../model/params';
 import type { StackItemKind, StepEnv, StepType } from './steps';
+import { Coalesced, ObjectTokens } from './settle';
 
 export interface StackStepStatus {
   /** Rows and columns of what it made; for a step passed over, of what went past it. */
@@ -43,11 +44,8 @@ export class StackRunner {
   private readonly host: StackHost;
   /** What each item's shown result was made from, as a key. */
   private readonly last = new Map<string, string>();
-  private readonly ids = new WeakMap<object, number>();
-  private nextId = 1;
-  private busy: Promise<void> | null = null;
-  private again = false;
-  private disposed = false;
+  private readonly tokens = new ObjectTokens();
+  private readonly passes = new Coalesced(() => this.pass());
 
   constructor(host: StackHost) {
     this.host = host;
@@ -55,31 +53,15 @@ export class StackRunner {
 
   /** Brings every stack's result up to date; call when the document or the data change. */
   check(): Promise<void> {
-    if (this.busy) {
-      this.again = true;
-      return this.busy;
-    }
-    this.busy = (async () => {
-      try {
-        do {
-          this.again = false;
-          await this.pass();
-        } while (this.again && !this.disposed);
-      } finally {
-        this.busy = null;
-      }
-    })();
-    return this.busy;
+    return this.passes.run();
   }
 
   dispose(): void {
-    this.disposed = true;
+    this.passes.stop();
   }
 
   private token(o: object): number {
-    let n = this.ids.get(o);
-    if (n === undefined) this.ids.set(o, (n = this.nextId++));
-    return n;
+    return this.tokens.of(o);
   }
 
   /** The key a stack's result is made from now: its steps, the data, and which step types there are. */
@@ -100,7 +82,7 @@ export class StackRunner {
       this.host.status(id, null);
     }
     for (const [id, steps] of Object.entries(doc.stacks)) {
-      if (this.disposed) return;
+      if (this.passes.isStopped) return;
       const input = this.host.input(id);
       if (!input) {
         if (this.last.get(id) !== 'none') {
@@ -124,7 +106,7 @@ export class StackRunner {
       input: { rows: input.table.rows, columns: columnsOf(input.table) },
       steps: {},
     };
-    const stale = (): boolean => this.disposed || this.last.get(id) !== key;
+    const stale = (): boolean => this.passes.isStopped || this.last.get(id) !== key;
     this.host.status(id, { ...status });
     let table = input.table;
     let applied = 0;
