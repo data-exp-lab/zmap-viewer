@@ -2,7 +2,7 @@ import { createRequire } from 'node:module';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ConsoleLogger, createDuckDB, LogLevel, NODE_RUNTIME } from '@duckdb/duckdb-wasm/blocking';
 import { fromArrow, readDelimited, rowRecord } from '@data-exp-lab/tables';
-import { catalog, pointsTable } from './catalog';
+import { catalog, columnSummary, pointsTable, sqlIdentifier } from './catalog';
 import { quoteIdent, SqlDatabase, tableName } from './database';
 
 const require = createRequire(import.meta.url);
@@ -53,6 +53,14 @@ describe('SqlDatabase', () => {
     await expect(db.query('SELECT * FROM samples')).rejects.toThrow(/samples/);
   });
 
+  it('describes a table with SUMMARIZE', async () => {
+    await db.sync(new Map([['samples', samples]]));
+    const back = await fromArrow(await db.query('SUMMARIZE samples'));
+    const names = back.columns.find((c) => c.name === 'column_name')!;
+    expect(Array.from({ length: back.rows }, (_, k) => rowRecord(back, k).column_name)).toEqual(['sample_id', 'x', 'y', 'z', 'Au_ppb', 'lith']);
+    expect(names.type).toBe('category');
+  });
+
   it('reads no URLs or files, installs no extensions, and cannot be opened up again', async () => {
     await expect(db.query("SELECT * FROM read_csv('https://example.com/x.csv')")).rejects.toThrow(/disabled by configuration/);
     await expect(db.query("SELECT * FROM read_csv('/etc/hostname')")).rejects.toThrow(/disabled by configuration/);
@@ -68,6 +76,11 @@ describe('names', () => {
     expect(tableName('wells:SYN-001')).toBe('wells_syn_001');
     expect(tableName('3dep')).toBe('t_3dep');
     expect(quoteIdent('a"b')).toBe('"a""b"');
+    expect(sqlIdentifier('Au_ppb')).toBe('Au_ppb');
+    expect(sqlIdentifier('Au (ppb)')).toBe('"Au (ppb)"');
+    expect(sqlIdentifier('2nd')).toBe('"2nd"');
+    expect(columnSummary(samples.columns[0])).toBe('category, 3 values');
+    expect(columnSummary(samples.columns[1])).toBe('number');
   });
 });
 

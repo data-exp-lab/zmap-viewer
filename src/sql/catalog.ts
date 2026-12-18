@@ -62,3 +62,13 @@ export function catalog(source: CatalogSource): CatalogTable[] {
   }
   return out;
 }
+
+/** A name as SQL: bare when it is a plain identifier, otherwise double-quoted. */
+export function sqlIdentifier(name: string): string {
+  return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) ? name : `"${name.replace(/"/g, '""')}"`;
+}
+
+/** What a column holds, in a few characters: `number`, or `category` and how many values. */
+export function columnSummary(c: ColumnTable['columns'][number]): string {
+  return c.type === 'number' ? 'number' : `category, ${c.categories.length.toLocaleString('en-US')} values`;
+}
