@@ -9,6 +9,7 @@ import { newModifier } from '../model/modifiers';
 import { tableToCsv } from '../modifiers/output';
 import type { SqlResult, SqlResultAction, ViewerContext } from '../plugins/types';
 import { freeNumber } from '../model/ids';
+import { downloadText } from '../components/download';
 
 /** The tables of `names` a query mentions (as words; a mention in a comment counts too). */
 export function tablesNamed(query: string, names: readonly string[]): string[] {
@@ -114,13 +115,7 @@ export const DOWNLOAD_CSV: SqlResultAction = {
   title: 'Download CSV',
   description: 'Save the result as a CSV file.',
   unavailable: (r) => (r.table.columns.length === 0 ? 'The result has no columns.' : null),
-  run: (r) => {
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([tableToCsv(r.table)], { type: 'text/csv' }));
-    a.download = 'sql-result.csv';
-    a.click();
-    URL.revokeObjectURL(a.href);
-  },
+  run: (r) => downloadText('sql-result.csv', tableToCsv(r.table), 'text/csv'),
 };
 
 export const SQL_RESULT_ACTIONS: readonly SqlResultAction[] = [ADD_AS_POINTS, ADD_AS_HOLES, ADD_AS_TABLE, MAKE_MODIFIER, DOWNLOAD_CSV];

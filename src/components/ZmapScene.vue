@@ -42,6 +42,7 @@ import {
   startingDocument,
   type Preferences,
 } from '../settings';
+import { downloadText } from './download';
 
 /** Shared viewpoints are compiled in only with `VITE_SHARING=1`; otherwise their code is left out. */
 const SHARING = import.meta.env.VITE_SHARING === '1';
@@ -224,12 +225,7 @@ const actions: PanelActions = {
       return;
     }
     try {
-      const blob = new Blob([serializeView(engine.snapshot())], { type: 'application/json' });
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'view.json';
-      a.click();
-      URL.revokeObjectURL(a.href);
+      downloadText('view.json', serializeView(engine.snapshot()), 'application/json');
     } catch (err) {
       viewMessage.value = message(err);
     }
