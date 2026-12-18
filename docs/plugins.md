@@ -41,7 +41,7 @@ export const measurePlugin: ViewerPlugin = {
 };
 ```
 
-The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.vue` passes the Python plugin this way. Hosts that should not bundle a plugin, such as the notebook widget, simply leave it out.
+The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.vue` passes the Python and SQL plugins this way. Hosts that should not bundle a plugin, such as the notebook widget, simply leave it out.
 
 ### Rules
 

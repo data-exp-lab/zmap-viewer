@@ -2,7 +2,7 @@
 
 The viewer started with a fixed set of things to show: ZMAP surfaces, GeoTIFF images, drilled holes and lidar. New data keeps arriving that fits none of them exactly: tables of samples with many measured columns, octree-sorted point clouds, gridded models. This note describes how such data is added as a **data type** that a plugin contributes. A data type is responsible for reading its data, drawing it with a layer kind the engine already knows, and offering its rows for analysis. It also describes the columnar path that later work (DuckDB, linked charts, a deck.gl plan view) builds on.
 
-Phase 1 is in place: Arrow-ready tables, the data type interface, and a built-in data type for point tables. The later phases are listed at the end.
+Phases 1 and 2 are in place. Phase 1 added Arrow-ready tables, the data type interface and a built-in data type for point tables. Phase 2 added a SQL panel on DuckDB-WASM. The later phases are listed at the end.
 
 ## The pieces
 
@@ -58,23 +58,30 @@ The path stays open in both directions:
 - **Out:** `toArrow(engine.dataTable(id))` gives an Arrow table today, ready for any of the three.
 - **In:** a query result (Arrow) becomes a `ColumnTable` by reading its columns back. A data type could be backed by a query rather than a file.
 
+## SQL (phase 2)
+
+The `sql` plugin (`src/plugins/sql.ts`, `src/components/SqlPanel.vue`, `src/sql/`) adds a SQL panel to the bottom dock.
+
+- **Tables:** each loaded `data` layer's whole table, and each other point layer's points (`x`, `y`, `z` and its channels), named after the layer id (`synthetic_samples`). They go into DuckDB as Arrow and go in again only when a layer's data changes. The editor completes table and column names.
+- **Results:** a grid of the first 200 rows, with numbers, dates and times as numbers (`fromArrow`). A result with x, y (or lon, lat) and z columns can be added to the scene as a point layer, and its other columns become channels.
+- **Hosting:** DuckDB-WASM (the build that uses WebAssembly exceptions, about 8 MB compressed) is a build asset of the viewer, fetched from the viewer's own site the first time the panel opens. No CDN is involved.
+- **Locked down:** before any table goes in, external access is turned off, along with installing and loading extensions. A query cannot read a URL or a file, and no extension is fetched. DuckDB refuses to turn external access back on while it runs. `src/sql/database.test.ts` checks this against DuckDB's Node build.
+- **Not in the document yet:** queries live only in the panel. Once a query can be saved in a view, opening a view must not run it without asking.
+
+Clicking a point in the scene, within a few pixels, shows its row: the table row for a `data` layer, otherwise x, y, z and its channels.
+
 ## Next phases
 
 Each is a separate change, in this order:
 
-1. **DuckDB-WASM, loaded on demand.**
-   - **SQL panel:** the tables of loaded `data` layers are registered as views, and a SQL panel (a plugin) shows the results.
-   - **Results as layers:** a result with positions can be added as a point layer.
-   - **Bundling:** the DuckDB bundle loads only when the panel first opens.
-   - **Extensions:** autoloading is turned off. Any extension the viewer needs (spatial, parquet) is served from the viewer's own origin. A request to DuckDB's extension repository would tell a third party which extensions were used, from where, and when; for a restricted dataset that is the same concern as basemap tiles.
-2. **Linked charts with Mosaic (vgplot)** over the same DuckDB: histograms and scatter plots of channels, with brushing that sets a selection mask on the layer. The chart specs (JSON) live in the viewer document next to the layers, so a saved view or a link restores them. Mosaic is chosen over Vega-Lite here because its queries run in DuckDB and scale to millions of rows.
-3. **COPC** (Cloud-Optimized Point Cloud) through `copc.js`, as a second octree source in `@data-exp-lab/remote` next to EPT. It uses the same planning, budget and LAZ decoder, and its extra dimensions (intensity, classification, return number) arrive as channels.
-4. **A deck.gl plan view:** a 2D map of the same layers, with GeoArrow layers for points and the existing GeoJSON for lines. Basemaps are off by default for the same reason as DuckDB's extensions: tile requests reveal the area being viewed. Turning one on is an explicit setting that names the provider.
-5. **Built-in kinds as data types:** surfaces (ZMAP), images (GeoTIFF) and hole sets move behind the same interface. The layout keeps its `surfaces`, `images` and `holes` keys, read through their data types.
+1. **Linked charts with Mosaic (vgplot)** over the same DuckDB: histograms and scatter plots of channels, with brushing that sets a selection mask on the layer. The chart specs (JSON) live in the viewer document next to the layers, so a saved view or a link restores them. Mosaic is chosen over Vega-Lite here because its queries run in DuckDB and scale to millions of rows.
+2. **COPC** (Cloud-Optimized Point Cloud) through `copc.js`, as a second octree source in `@data-exp-lab/remote` next to EPT. It uses the same planning, budget and LAZ decoder, and its extra dimensions (intensity, classification, return number) arrive as channels.
+3. **A deck.gl plan view:** a 2D map of the same layers, with GeoArrow layers for points and the existing GeoJSON for lines. Basemaps are off by default for the same reason as DuckDB's extensions: tile requests reveal the area being viewed. Turning one on is an explicit setting that names the provider.
+4. **Built-in kinds as data types:** surfaces (ZMAP), images (GeoTIFF) and hole sets move behind the same interface. The layout keeps its `surfaces`, `images` and `holes` keys, read through their data types.
 
 ## Open questions
 
+- **Surfaces and holes as tables.** Grids (nodes as x, y, z) and hole intervals would make useful SQL tables too; they are left out until there is a need.
 - **Large tables.** A table is held in memory as columns, with limits of 5 million rows and 1,000 columns per file. Above a few million rows, data should come from an octree (COPC or EPT) or a DuckDB query with a spatial filter, not a whole file.
 - **Category colours across layers.** Holes and samples colour a category by its place among that layer's own categories, so "Shale" can differ between them. A shared colour per category name (kept in the document) would make them agree.
-- **Picking a sample.** `dataRecord` returns a picked point's row, but there is no panel that shows it yet.
 - **Plugins that can be turned off.** `point-tables` is built in. A data type from a plugin that can be turned off leaves its layers in error while it is off; the document keeps their settings.

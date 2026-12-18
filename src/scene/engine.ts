@@ -13,7 +13,7 @@ import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataType, type OpenedData } from '../data/dataTypes';
-import { summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import { cellValue, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import type { Selection } from '@data-exp-lab/geo';
 import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
@@ -1498,6 +1498,59 @@ export class SceneEngine {
       entry.opened = opened;
       return opened.data;
     };
+  }
+
+  /**
+   * The point of a shown point layer nearest the pixel (`px`, `py`), within `tolerance` pixels;
+   * points are small, so a click rarely lands on one exactly.
+   */
+  async pickPoint(px: number, py: number, tolerance = 6): Promise<{ layer: string; index: number; x: number; y: number; z: number } | null> {
+    if (!this.ready || this.disposed) return null;
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    const rect = this.container.getBoundingClientRect();
+    const [width, height] = view.getSize();
+    if (!rect.width || !rect.height) return null;
+    const scale = width / rect.width;
+    const x = Math.round(px * scale);
+    const y = Math.round((1 - py / rect.height) * height);
+    const t = Math.max(1, Math.round(tolerance * scale));
+    if (!this.selector) {
+      this.selector = vtkOpenGLHardwareSelector.newInstance();
+      this.selector.attach(view as vtkOpenGLRenderWindow, renderer);
+      this.selector.setFieldAssociation(FieldAssociations.FIELD_ASSOCIATION_CELLS);
+    }
+    const nodes = await this.selector.selectAsync(renderer, x - t, y - t, x + t, y + t);
+    if (this.disposed) return null;
+    const ve = this.store.doc.scene.verticalExaggeration;
+    let best: { layer: string; index: number; x: number; y: number; z: number } | null = null;
+    let bestD = Infinity;
+    for (const node of nodes ?? []) {
+      const { prop, attributeID: index } = node.getProperties();
+      if (index === undefined) continue;
+      const entry = [...this.entries.values()].find((e) => e.view instanceof PointCloudLayer && e.view.actors.includes(prop as vtkActor));
+      const p = entry && (entry.view as PointCloudLayer).pointAt(index);
+      if (!entry || !p) continue;
+      const [dx, dy] = view.worldToDisplay(p[0], p[1], p[2] * ve, renderer);
+      const d = (dx - x) ** 2 + (dy - y) ** 2;
+      if (d < bestD) [best, bestD] = [{ layer: entry.info.id, index, x: p[0], y: p[1], z: p[2] }, d];
+    }
+    return best;
+  }
+
+  /** What is known of a point layer's point: its table row for a `data` layer, else x, y, z and its channels. */
+  pointRecord(id: string, index: number): Record<string, number | string | null> | null {
+    const fromTable = this.dataRecord(id, index);
+    if (fromTable) return fromTable;
+    const points = this.entries.get(id)?.points;
+    if (!points || !Number.isInteger(index) || index < 0 || index >= points.elevations.length) return null;
+    const record: Record<string, number | string | null> = {
+      x: points.positions[3 * index] + points.origin[0],
+      y: points.positions[3 * index + 1] + points.origin[1],
+      z: points.elevations[index],
+    };
+    for (const c of points.channels ?? []) record[c.name in record ? `${c.name}_channel` : c.name] = cellValue(c, index);
+    return record;
   }
 
   /** The table a `data` layer was read from (every row, including any not drawn); null until it loads. */
