@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /** The layer list, and below it the properties of the selected layers. */
 import LayerList from '../LayerList.vue';
+import ItemMenu from '../ItemMenu.vue';
 import { renameGroup } from '../../model/layerGroups';
 import { renameScript } from '../../model/scripts';
 import { openScript } from '../scriptBuffer';
@@ -42,6 +43,7 @@ async function rename(groupId: string): Promise<void> {
       The view names {{ ctx.status.value.ignoredIds.length }} layer(s) this dataset does not have:
       {{ ctx.status.value.ignoredIds.join(', ') }}
     </p>
+    <ItemMenu :ctx="ctx">
     <LayerList
       :doc="ctx.doc.value"
       :status="ctx.status.value"
@@ -50,6 +52,7 @@ async function rename(groupId: string): Promise<void> {
       @open-script="(id: string) => openScript(ctx, id)"
       @rename-script="renameScriptPrompt"
     />
+    </ItemMenu>
     <div class="divider"></div>
     <LayerProperties
       v-if="ctx.doc.value.selectedLayers.length"

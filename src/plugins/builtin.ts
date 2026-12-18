@@ -1,6 +1,7 @@
 /**
  * The viewer's own panels, commands and settings, contributed the same way any plugin's are.
  */
+import { CORE_ITEM_MENU } from './itemMenu';
 import { defineAsyncComponent } from 'vue';
 import LayersPanel from '../components/panels/LayersPanel.vue';
 import ScenePanel from '../components/panels/ScenePanel.vue';
@@ -36,6 +37,7 @@ export const corePlugin: ViewerPlugin = {
     { id: 'layers', title: 'Layers', icon: 'layers', location: 'side', component: LayersPanel, order: 0, keys: ['Alt+Digit1'] },
     { id: 'scene', title: 'Scene', icon: 'scene', location: 'side', component: ScenePanel, order: 10, keys: ['Alt+Digit2'] },
   ],
+  itemMenu: [...CORE_ITEM_MENU],
   commands: [
     {
       id: 'open-folder',

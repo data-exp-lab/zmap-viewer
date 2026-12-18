@@ -43,6 +43,24 @@ export const measurePlugin: ViewerPlugin = {
 
 The host passes plugins to `ZmapScene` with `:plugins="[measurePlugin]"`; `App.vue` passes the Python and SQL plugins this way. Hosts that should not bundle a plugin, such as the notebook widget, simply leave it out.
 
+### Layer tree menu entries
+
+`itemMenu` adds entries to the menu a right-click on the layer tree opens. The item is a layer, one of the person's groups, a hole set or a script (`{type, id}`). Entries sit in sections (`view`, `edit`, `data`, `remove`, in that order), by `order` within one. `when` offers an entry for some items only. `title` can be a function, and `submenu` gives the entries of a submenu:
+
+```ts
+itemMenu: [
+  {
+    id: 'measure-from',
+    title: 'Measure from here',
+    section: 'data',
+    when: (item) => item.type === 'layer',
+    run: (item, ctx) => { /* … */ },
+  },
+],
+```
+
+`itemLayers(item, ctx)` (in `src/plugins/itemMenu.ts`) gives the layers an item stands for. A selected layer stands for the whole selection.
+
 ### Hole schemas
 
 A plugin that knows a family of drilled-hole tables contributes a `HoleSchema` (from `@data-exp-lab/formats`). It gives each role's column names, the columns to ignore, the depth unit, the CRS of x/y, the properties to list first, and the column signatures that recognise the tables:

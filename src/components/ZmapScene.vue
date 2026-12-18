@@ -491,6 +491,7 @@ const ctx: ViewerContext = {
   },
   modifierTemplates: () => registry.value.modifierTemplates(),
   sqlResultActions: () => registry.value.sqlResultActions(),
+  itemMenu: () => registry.value.itemMenu(),
   holeSchemas: () => registry.value.holeSchemas(),
 };
 

@@ -16,7 +16,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
 </script>
 
 <template>
-  <div class="row" :class="{ selected, nested }" role="option" :aria-selected="selected">
+  <div class="row" :class="{ selected, nested }" role="option" :aria-selected="selected" :data-item="`layer:${row.layer.id}`">
     <input type="checkbox" :checked="row.visible" :aria-label="`Show ${row.layer.label}`" @change="emit('show', checked($event))" />
     <button type="button" class="name" :title="`${row.layer.label} (${row.layer.kind})`" @click="emit('pick', $event)">
       <span v-if="row.layer.kind === 'surface'" class="swatch" :style="{ background: row.layer.color ?? '#9a9a9a' }"></span>

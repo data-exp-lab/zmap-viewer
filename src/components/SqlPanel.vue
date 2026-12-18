@@ -18,6 +18,7 @@ import { CollapsibleContent, CollapsibleRoot, CollapsibleTrigger, SplitterGroup,
 import type { SqlDatabase } from '../sql/database';
 import { sharedDatabase } from '../sql/shared';
 import { useScriptBuffer } from './scriptBuffer';
+import { editorRequest, requestedText, takeEditorRequest } from './editorRequests';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 
@@ -38,6 +39,19 @@ let database: SqlDatabase | null = null;
 let view: EditorView | null = null;
 const buffer = useScriptBuffer(props.ctx, 'sql', () => view);
 const { current: openId, list: savedScripts } = buffer;
+let runWhenReady = false;
+/** Text sent from the layer tree's menu: shown in the scratch buffer. */
+function takeRequest(): void {
+  if (!view) return;
+  const r = takeEditorRequest('sql');
+  if (!r) return;
+  buffer.show(null);
+  const text = requestedText(view.state.doc.toString(), r);
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length } });
+  if (state.value === 'ready') void run();
+  else runWhenReady = true;
+}
+watch(editorRequest, takeRequest);
 /** The first modifier that uses the open query: its inputs stand for their tables when the query runs here. */
 const boundBy = computed(() => {
   const id = openId.value;
@@ -215,10 +229,15 @@ onMounted(async () => {
     ],
   });
   buffer.takeRequest();
+  takeRequest();
   try {
     database = await sharedDatabase();
     await refreshTables();
     state.value = 'ready';
+    if (runWhenReady) {
+      runWhenReady = false;
+      void run();
+    }
   } catch (err) {
     state.value = 'failed';
     message.value = `DuckDB could not load: ${err instanceof Error ? err.message : String(err)}`;
