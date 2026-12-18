@@ -21,9 +21,11 @@ export async function fromArrow(table: Table): Promise<ColumnTable & { skipped: 
     const numeric = DataType.isFloat(type) || DataType.isInt(type) || DataType.isDecimal(type) || DataType.isDate(type) || DataType.isTimestamp(type) || DataType.isTime(type);
     if (numeric) {
       const values = new Float64Array(rows);
+      // A decimal's value comes as its unscaled integer: 12.5 in DECIMAL(4,1) is 125.
+      const scale = DataType.isDecimal(type) ? 10 ** (type as { scale: number }).scale : 1;
       for (let r = 0; r < rows; r++) {
         const v: unknown = vector.get(r);
-        values[r] = v === null || v === undefined ? NaN : v instanceof Date ? v.getTime() : Number(v);
+        values[r] = v === null || v === undefined ? NaN : v instanceof Date ? v.getTime() : Number(v) / scale;
       }
       columns.push({ name: field.name, type: 'number', values });
     } else if (DataType.isUtf8(type) || DataType.isLargeUtf8(type) || DataType.isDictionary(type) || DataType.isBool(type)) {

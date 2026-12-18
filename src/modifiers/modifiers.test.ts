@@ -8,7 +8,7 @@ import type { SqlDatabase } from '../sql/database';
 import { openTestDatabase } from '../sql/testDatabase';
 import { tableToCsv, withLonLat } from './output';
 import { ModifierRunner, type ModifierState } from './runner';
-import { CSV_TO_BOREHOLES } from './templates';
+import { CSV_TO_BOREHOLES, GENERATE_SQL } from './templates';
 
 // Synthetic tables with the GEOSTORM column names: ids are numbers in both.
 const collar = readDelimited('API,UTM_X,UTM_Y,BORE_ID,TD,ELEV_FT\n101,1000,2000,A-1,300,600\n102,1500,2500,A-2,250,610\n');
@@ -211,5 +211,18 @@ describe('Python modifiers', () => {
     const h = host({ current: doc }, new Map());
     await h.runner.check();
     expect(h.states.get('py')).toMatchObject({ state: 'error', message: expect.stringMatching(/no Python script/) });
+  });
+});
+
+describe('modifiers with no inputs', () => {
+  it('make all of their data, once', async () => {
+    const made = GENERATE_SQL.make({}, { holeSchemas: [] });
+    const doc = { current: { ...emptyDocument(), modifiers: { gen: { ...sqlModifier({}, made.query), as: made.as } } } };
+    const h = host(doc, new Map());
+    await h.runner.check();
+    expect(h.outputs.get('gen')?.rows).toBe(100);
+    expect(rowRecord(h.outputs.get('gen')!, 99)).toEqual({ x: 9900, y: 4950, z: 401 });
+    await h.runner.check();
+    expect(h.runs()).toBe(1);
   });
 });

@@ -30,7 +30,7 @@ describe('result actions', () => {
       workspace: { open: (id: string) => opened.push(id) },
     } as unknown as ViewerContext;
     const r = { table: readDelimited('a\n1\n'), query: 'SELECT * FROM geol', tables: ['geol'] };
-    expect(MAKE_MODIFIER.unavailable?.({ ...r, tables: [] }, ctx)).toMatch(/no layer/);
+    expect(MAKE_MODIFIER.unavailable).toBeUndefined();
     expect(MAKE_MODIFIER.run(r, ctx)).toMatch(/sql_result/);
     expect(applied).toEqual([{ path: ['modifiers', 'sql_result'], value: expect.objectContaining({ inputs: { geol: 'geol' }, query: 'SELECT * FROM geol' }) }]);
     expect(opened).toEqual(['modifiers']);

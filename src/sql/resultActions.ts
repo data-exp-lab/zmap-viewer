@@ -92,8 +92,7 @@ export const ADD_AS_TABLE: SqlResultAction = {
 export const MAKE_MODIFIER: SqlResultAction = {
   id: 'make-modifier',
   title: 'Make a modifier',
-  description: 'A modifier that runs this query again whenever the tables it reads change; its output is a table, which you can make points or holes.',
-  unavailable: (r) => (r.tables.length === 0 ? 'The query reads no layer’s table.' : null),
+  description: 'A modifier that runs this query again whenever the tables it reads change (or, reading none, when a view opens); its output is a table, which you can make points or holes.',
   run: (r, ctx) => {
     const m: Modifier = {
       label: 'SQL result',

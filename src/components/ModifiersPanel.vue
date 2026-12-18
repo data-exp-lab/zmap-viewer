@@ -229,6 +229,7 @@ const STATE_LABEL = { waiting: 'waiting', running: 'running', done: 'done', erro
     </label>
     <div v-if="pending" class="box">
       <p class="note">{{ pending.description }}</p>
+      <p v-if="pending.inputs.length === 0" class="note">It reads no tables: it makes all of its data.</p>
       <label v-for="input in pending.inputs" :key="input.name" class="row">
         <span>{{ input.label }}</span>
         <select v-model="picks[input.name]">
