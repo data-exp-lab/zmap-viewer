@@ -12,6 +12,8 @@ export interface TemplateTable {
 
 export interface ModifierTemplate {
   id: string;
+  /** What it runs on; SQL when not given. */
+  op?: Modifier['op'];
   title: string;
   description: string;
   /** The tables it reads, by the name its query uses. */
@@ -81,4 +83,25 @@ export const BLANK_QUERY: ModifierTemplate = {
   make: () => ({ label: 'Query', query: 'SELECT *\nFROM input', as: { kind: 'table', schema: null, crs: null } }),
 };
 
+export const PYTHON_SCRIPT: ModifierTemplate = {
+  id: 'python',
+  op: 'python',
+  title: 'Python script',
+  description: 'A Python script over one input (a Table variable of its name); it sets result. NumPy is there, and packages Pyodide has load when imported.',
+  inputs: [{ name: 'input', label: 'Table' }],
+  make: () => ({
+    label: 'Python',
+    query: [
+      '# Each input is a Table: input["column"] is a numpy array, input.columns a dict of them.',
+      '# Set result to a Table, a dict of arrays or a DataFrame.',
+      'import numpy as np',
+      '',
+      'result = dict(input.columns)',
+      '',
+    ].join('\n'),
+    as: { kind: 'table', schema: null, crs: null },
+  }),
+};
+
+/** The SQL plugin's; the Python plugin contributes {@link PYTHON_SCRIPT}. */
 export const BUILTIN_TEMPLATES: readonly ModifierTemplate[] = [CSV_TO_BOREHOLES, FILTER_ROWS, BLANK_QUERY];

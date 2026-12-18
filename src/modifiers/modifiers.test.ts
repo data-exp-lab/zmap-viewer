@@ -92,6 +92,7 @@ function host(doc: { current: ViewerDocument }, tables: Map<string, ColumnTable>
         return db.run(t, i, q);
       },
     }),
+    python: () => Promise.reject(new Error('no Python here')),
     output: (id, _m, result) => {
       outputs.set(id, result);
       return { summary: result ? `${result.rows} rows` : '', warnings: [] };
@@ -180,5 +181,35 @@ describe('ModifierRunner', () => {
     doc.current = { ...doc.current, modifiers: {} };
     await h.runner.check();
     expect(h.states.get('ok')).toBeNull();
+  });
+});
+
+describe('Python modifiers', () => {
+  it('get their inputs as tables by name, and report what they printed', async () => {
+    const nums = readDelimited('v\n1\n2\n');
+    const doc = { current: { ...emptyDocument(), modifiers: { py: { ...sqlModifier({ t: 'nums' }, 'result = t'), op: 'python' as const } } } };
+    const h = host(doc, new Map([['nums', nums]]));
+    const seen: Record<string, ColumnTable>[] = [];
+    const runner = new ModifierRunner({
+      ...(h.runner as unknown as { host: ConstructorParameters<typeof ModifierRunner>[0] }).host,
+      python: async (_code, inputs) => {
+        seen.push({ ...inputs });
+        return { table: inputs.t, printed: ['hello'] };
+      },
+    });
+    await runner.check();
+    expect(seen[0].t).toBe(nums);
+    expect(h.outputs.get('py')).toBe(nums);
+    expect(h.states.get('py')).toMatchObject({ state: 'done', warnings: ['It printed: hello'] });
+  });
+
+  it('use only scripts of their language', async () => {
+    let doc = emptyDocument();
+    const { id, changes } = newScript(doc, 'sql', 'SELECT 1');
+    doc = { ...doc, scripts: { [id]: changes[0].value as ViewerDocument['scripts'][string] } };
+    doc.modifiers = { py: { ...sqlModifier({}, '', id), op: 'python' } };
+    const h = host({ current: doc }, new Map());
+    await h.runner.check();
+    expect(h.states.get('py')).toMatchObject({ state: 'error', message: expect.stringMatching(/no Python script/) });
   });
 });

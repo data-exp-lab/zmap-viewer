@@ -127,7 +127,7 @@
     },
     "modifiers": {
       "type": "object",
-      "description": "DuckDB queries over named input tables, each made into an item (a table, points or holes) whose id is the key. Documents without it have none.",
+      "description": "DuckDB queries or Python scripts over named input tables, each made into an item (a table, points or holes) whose id is the key. Documents without it have none.",
       "maxProperties": 100,
       "propertyNames": { "pattern": "^[A-Za-z0-9_-]{1,64}$" },
       "additionalProperties": {
@@ -136,7 +136,7 @@
         "additionalProperties": false,
         "properties": {
           "label": { "type": "string", "minLength": 1, "maxLength": 200 },
-          "op": { "const": "sql" },
+          "op": { "enum": ["sql", "python"] },
           "inputs": {
             "type": "object",
             "maxProperties": 20,

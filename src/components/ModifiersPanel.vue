@@ -36,7 +36,15 @@ const tables = computed(() => {
 });
 const rawTables = computed(() => status.value?.tables.filter((t) => t.origin === 'put') ?? []);
 const list = computed(() => Object.entries(doc.value.modifiers).sort((a, b) => a[1].label.localeCompare(b[1].label)));
-const sqlScripts = computed(() => scriptsOf(doc.value, 'sql'));
+const ownScripts = computed(() => (current.value ? scriptsOf(doc.value, current.value.op) : []));
+const LANGUAGE = { sql: 'SQL', python: 'Python' } as const;
+/** Another language: a script of the old one cannot be used, so its text becomes the query. */
+function setOp(op: Modifier['op']): void {
+  const m = current.value;
+  if (!m || m.op === op) return;
+  const text = m.script ? (doc.value.scripts[m.script]?.text ?? m.query) : m.query;
+  set({ op, script: null, query: text });
+}
 const templates = computed(() => props.ctx.modifierTemplates());
 const schemas = computed(() => props.ctx.holeSchemas());
 
@@ -72,7 +80,7 @@ function createFromTemplate(): void {
     );
     const made = t.make(chosen, { holeSchemas: schemas.value });
     const inputs = Object.fromEntries(Object.entries(picks.value).filter(([, name]) => name));
-    const m: Modifier = { ...made, op: 'sql', inputs, script: null, enabled: true };
+    const m: Modifier = { ...made, op: t.op ?? 'sql', inputs, script: null, enabled: true };
     const { id, changes } = newModifier(doc.value, m, status.value?.tables.map((x) => x.id) ?? []);
     apply(changes);
     selected.value = id;
@@ -192,8 +200,8 @@ const STATE_LABEL = { waiting: 'waiting', running: 'running', done: 'done', erro
 
 <template>
   <section class="modifiers" aria-label="Modifiers" @dragover.prevent="dragging = true" @dragleave="dragging = false" @drop.prevent="onDrop">
-    <h3>Tables from files</h3>
-    <p v-if="rawTables.length === 0" class="note">Drop CSV files here, or open them, to read them as tables for modifiers, SQL and Python.</p>
+    <h3>Tables</h3>
+    <p v-if="rawTables.length === 0" class="note">Drop CSV files here, or open them, to read them as tables for modifiers, SQL and Python (Python's put_table adds them too).</p>
     <ul v-else class="items">
       <li v-for="t in rawTables" :key="t.id">
         <code>{{ tableNameOf(t.id) }}</code>
@@ -245,10 +253,17 @@ const STATE_LABEL = { waiting: 'waiting', running: 'running', done: 'done', erro
       </p>
 
       <label class="row">
-        <span>Query</span>
+        <span>Runs</span>
+        <select :value="current.op" @change="setOp(el($event).value as Modifier['op'])">
+          <option value="sql">SQL (DuckDB)</option>
+          <option value="python">Python</option>
+        </select>
+      </label>
+      <label class="row">
+        <span>{{ current.op === 'sql' ? 'Query' : 'Script' }}</span>
         <select :value="current.script ?? ''" @change="useScript(el($event).value)">
           <option value="">its own</option>
-          <option v-for="s in sqlScripts" :key="s.id" :value="s.id">script: {{ s.script.label }}</option>
+          <option v-for="s in ownScripts" :key="s.id" :value="s.id">script: {{ s.script.label }}</option>
         </select>
       </label>
       <template v-if="current.script === null">
@@ -258,11 +273,11 @@ const STATE_LABEL = { waiting: 'waiting', running: 'running', done: 'done', erro
       <template v-else>
         <pre class="query">{{ doc.scripts[current.script]?.text ?? '(no such script)' }}</pre>
         <p v-if="sharedWith.length" class="note">Also used by {{ sharedWith.map((id) => doc.modifiers[id].label).join(', ') }}.</p>
-        <button type="button" @click="openScript(ctx, current.script)">Edit in the SQL panel</button>
+        <button type="button" @click="openScript(ctx, current.script)">Edit in the {{ LANGUAGE[current.op] }} panel</button>
       </template>
 
       <fieldset>
-        <legend>Inputs: names the query reads, and their tables</legend>
+        <legend>Inputs: names the {{ current.op === 'sql' ? 'query reads' : 'script gets as Table variables' }}, and their tables</legend>
         <div v-for="(table, name) in current.inputs" :key="name" class="row input">
           <input type="text" class="input-name" :value="name" spellcheck="false" :aria-label="`Name of ${table}`" @change="setInput(name, el($event).value, table)" />
           <select :value="table" :aria-label="`Table for ${name}`" @change="setInput(name, name, el($event).value)">
@@ -408,8 +423,10 @@ h3 {
   min-width: 0;
 }
 
-.input .input-name {
-  flex: 0 1 7rem;
+.row.input .input-name {
+  flex: 0 1 5rem;
+  width: 5rem;
+  min-width: 0;
   font-family: var(--zv-mono, monospace);
 }
 
@@ -442,6 +459,8 @@ h3 {
 }
 
 fieldset {
+  /* Fieldsets are as wide as their content otherwise. */
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.3rem;

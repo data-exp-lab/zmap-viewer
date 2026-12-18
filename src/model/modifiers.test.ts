@@ -80,7 +80,8 @@ describe('modifiers', () => {
     const bad = (patch: Partial<Modifier>) => validateDocument({ ...structuredClone(doc), modifiers: { boreholes: { ...boreholes, ...patch } } });
     expect(() => bad({ inputs: { 'not a name': 't' } })).toThrow(/not a name/);
     expect(() => bad({ as: { kind: 'mesh', schema: null, crs: null } as unknown as Modifier['as'] })).toThrow(/kind/);
-    expect(() => bad({ op: 'python' as 'sql' })).toThrow(/op/);
+    expect(() => bad({ op: 'r' as 'sql' })).toThrow(/op/);
+    expect(bad({ op: 'python' }).modifiers.boreholes.op).toBe('python');
     const { modifiers: _m, scripts: _s, ...old } = emptyDocument();
     const up = upgradeDocument(old) as ViewerDocument;
     expect([up.modifiers, up.scripts]).toEqual([{}, {}]);

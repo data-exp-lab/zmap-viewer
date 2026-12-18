@@ -40,7 +40,7 @@ const { current: openId, list: savedScripts } = buffer;
 /** The first modifier that uses the open query: its inputs stand for their tables when the query runs here. */
 const boundBy = computed(() => {
   const id = openId.value;
-  const found = id ? Object.values(props.ctx.doc.value.modifiers).find((m) => m.script === id) : undefined;
+  const found = id ? Object.values(props.ctx.doc.value.modifiers).find((m) => m.op === 'sql' && m.script === id) : undefined;
   return found && Object.keys(found.inputs).length ? found : null;
 });
 let added = 0;

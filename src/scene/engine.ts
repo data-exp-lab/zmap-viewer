@@ -698,7 +698,46 @@ export class SceneEngine {
    * Returns what was made, in words, and the reader's warnings.
    */
   setModifierOutput(id: string, label: string, as: Modifier['as'], result: ColumnTable | null, forget = false): { summary: string; warnings: string[] } {
-    const owned = (e: LayerEntry): boolean => e.info.origin === 'derived' && (e.info.id === id || e.info.group?.id === id);
+    return this.setOutput(id, label, as, result, 'derived', forget);
+  }
+
+  /**
+   * Puts in a table made somewhere else (Python) as a table, points or holes, as a modifier's output
+   * is made; a later call with the same id replaces it. Returns what was made and the reader's warnings.
+   */
+  putFromTable(id: string, label: string, as: Modifier['as'], table: ColumnTable): { summary: string; warnings: string[] } {
+    if (!this.ready || this.disposed) throw new Error('the scene is not ready');
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(id)) throw new Error('an id is 1 to 64 letters, digits, _ and -');
+    if (id in this.store.doc.modifiers) throw new Error(`${id} is a modifier's output`);
+    for (const e of this.entries.values()) {
+      if ((e.info.id === id || e.info.group?.id === id) && e.info.origin !== 'put') throw new Error(`${id} is already a ${e.info.origin} layer`);
+    }
+    if (this.standalone.get(id)?.origin === 'derived') throw new Error(`table ${id} is a modifier's output`);
+    // One id, one kind: a put of another kind replaces what was there.
+    if (as.kind !== 'table' && this.standalone.get(id)?.origin === 'put') this.removeTable(id);
+    const single = this.entries.get(id);
+    if (single?.info.origin === 'put' && (as.kind !== 'points' || single.info.kind !== 'points')) this.removeLayer(id);
+    return this.setOutput(id, label, as, table, 'put', false);
+  }
+
+  /** Takes out what {@link putFromTable} or {@link putLayer} put in with this id, or a table put in. Throws if there is none. */
+  removePut(id: string): void {
+    if (this.standalone.get(id)?.origin === 'put') return this.removeTable(id);
+    const entries = [...this.entries.values()].filter((e) => e.info.origin === 'put' && (e.info.id === id || e.info.group?.id === id));
+    if (entries.length === 0) throw new Error(`nothing put in as ${id}`);
+    if (entries.length === 1 && entries[0].info.id === id && !entries[0].info.group) return this.removeLayer(id);
+    this.setOutput(id, id, { kind: 'holes', schema: null, crs: null }, null, 'put', true);
+  }
+
+  private setOutput(
+    id: string,
+    label: string,
+    as: Modifier['as'],
+    result: ColumnTable | null,
+    origin: 'derived' | 'put',
+    forget: boolean,
+  ): { summary: string; warnings: string[] } {
+    const owned = (e: LayerEntry): boolean => e.info.origin === origin && (e.info.id === id || e.info.group?.id === id);
     const old = [...this.entries.values()].filter(owned);
     const made: { info: LayerInfo; data: LayerData }[] = [];
     let table: ColumnTable | null = null;
@@ -716,7 +755,7 @@ export class SceneEngine {
       }
       const points = pointsFromTable(source, options, this.transform);
       warnings = points.warnings;
-      made.push({ info: { id, label, kind: 'points', origin: 'derived' }, data: { kind: 'points', points: points.points } });
+      made.push({ info: { id, label, kind: 'points', origin }, data: { kind: 'points', points: points.points } });
     } else if (result && as.kind === 'holes') {
       const text = tableToCsv(result);
       const schema = as.schema ? this.holeSchemas.find((s) => s.id === as.schema) : findHoleSchema(this.holeSchemas, [csvHeader(text)]);
@@ -726,7 +765,7 @@ export class SceneEngine {
       this.holeSetCrs.set(set, crs);
       warnings = set.warnings;
       const group = { id, label };
-      for (const hole of set.holes) made.push({ info: { id: `${id}:${hole.id}`, label: hole.id, kind: 'hole', origin: 'derived', group }, data: { kind: 'hole', hole, set } });
+      for (const hole of set.holes) made.push({ info: { id: `${id}:${hole.id}`, label: hole.id, kind: 'hole', origin, group }, data: { kind: 'hole', hole, set } });
     }
 
     const keep = new Set(made.map((m) => m.info.id));
@@ -766,13 +805,13 @@ export class SceneEngine {
     for (const m of made) {
       const entry = this.entries.get(m.info.id) ?? this.register(m.info);
       entry.info = m.info;
-      if (m.data.kind === 'hole') {
+      if (m.data.kind === 'hole' && !this.crsSettled) {
+        // Placing holes waits for the coordinate system, as the dataset's own do.
         const data = m.data;
         entry.load = async () => data;
-        if (this.store.doc.layers[m.info.id]?.visible || entry.data === 'ready') {
-          entry.data = 'none';
-          void this.ensureData(entry);
-        }
+      } else if (m.data.kind === 'hole') {
+        // The data is here already: ready now, so tables and Python see it at once.
+        this.setLayerData(entry, m.data);
       } else {
         if (!entry.view && m.data.kind === 'points') this.attachView(entry, new PointCloudLayer(m.info.id, label));
         this.setLayerData(entry, m.data);
@@ -781,8 +820,8 @@ export class SceneEngine {
     }
 
     const had = this.standalone.get(id);
-    if (table) this.standalone.set(id, { id, label, table, origin: 'derived' });
-    else if (had?.origin === 'derived') this.standalone.delete(id);
+    if (table) this.standalone.set(id, { id, label, table, origin });
+    else if (had?.origin === origin) this.standalone.delete(id);
     if (table || had) this.publishTables();
     if (old.some((e) => e.info.kind === 'points') || made.some((m) => m.info.kind === 'points')) this.pointsTopChanged();
     this.colorScalesChanged();

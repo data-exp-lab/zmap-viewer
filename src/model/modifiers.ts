@@ -39,11 +39,11 @@ export function duplicateModifier(doc: ViewerDocument, id: string, taken: Iterab
   return m ? newModifier(doc, structuredClone({ ...m, label: `${m.label} copy` }), taken) : null;
 }
 
-/** Moves a modifier's own query into a new SQL script that it then uses, so other modifiers can use it too. */
+/** Moves a modifier's own query into a new script of its language that it then uses, so other modifiers can use it too. */
 export function queryToScript(doc: ViewerDocument, id: string): { script: string; changes: Change[] } | null {
   const m = doc.modifiers[id];
   if (!m || m.script !== null) return null;
-  const { id: script, changes } = newScript(doc, 'sql', m.query, m.label);
+  const { id: script, changes } = newScript(doc, m.op, m.query, m.label);
   return { script, changes: [...changes, { path: ['modifiers', id, 'script'], value: script }, { path: ['modifiers', id, 'query'], value: '' }] };
 }
 

@@ -2,6 +2,7 @@
  * Python (Pyodide) on the scene's layers. A plugin of its own so that hosts that should not bundle
  * it (the notebook widget, which has real Python next to it) leave it out.
  */
+import { PYTHON_SCRIPT } from '../modifiers/templates';
 import { defineAsyncComponent } from 'vue';
 import type { ViewerPlugin } from './types';
 
@@ -12,5 +13,6 @@ export const pythonPlugin: ViewerPlugin = {
   id: 'python',
   title: 'Python',
   description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
+  modifierTemplates: [PYTHON_SCRIPT],
   panels: [{ id: 'python', title: 'Python', icon: 'python', location: 'bottom', component: PythonPanel, order: 10, keys: ['Alt+Digit4'] }],
 };

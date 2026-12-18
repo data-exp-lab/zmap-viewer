@@ -1,6 +1,8 @@
 <script setup lang="ts">
 /** Python on the scene's layers, for trying operations; runs can be downloaded as a script. */
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+import type { ColumnTable } from '@data-exp-lab/tables';
+import { layerTables } from '../data/layerTables';
 import { basicSetup, EditorView } from 'codemirror';
 import { keymap } from '@codemirror/view';
 import { Compartment, Prec } from '@codemirror/state';
@@ -26,12 +28,30 @@ let view: EditorView | null = null;
 const themeSlot = new Compartment();
 const buffer = useScriptBuffer(props.ctx, 'python', () => view);
 const { current: openId, list: savedScripts } = buffer;
+/** The first modifier that uses the open script: its inputs are set as Table variables when the script runs here. */
+const boundBy = computed(() => {
+  const id = openId.value;
+  const found = id ? Object.values(props.ctx.doc.value.modifiers).find((m) => m.op === 'python' && m.script === id) : undefined;
+  return found && Object.keys(found.inputs).length ? found : null;
+});
+function boundInputs(): Record<string, ColumnTable> {
+  const e = engine();
+  if (!boundBy.value || !e) return {};
+  const all = layerTables(e.tableSource());
+  const out: Record<string, ColumnTable> = {};
+  for (const [name, table] of Object.entries(boundBy.value.inputs)) {
+    const t = all.find((x) => x.name === table);
+    if (!t) throw new Error(`${name}: there is no table ${table} (yet)`);
+    out[name] = t.table();
+  }
+  return out;
+}
 
 function starter(): string {
   const s = engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
   const [a, b] = [s[0]?.id ?? 'top', s[1]?.id ?? s[0]?.id ?? 'base'];
   return `import numpy as np
-from viewer import surfaces, remote_layers, get, points, put, remove, tables, table
+from viewer import surfaces, remote_layers, get, points, put, remove, tables, table, layers, data, put_table, put_points, put_holes
 
 print(surfaces())
 a = get("${a}")
@@ -58,7 +78,12 @@ async function run(): Promise<void> {
   write(`>>> run ${runs.length + 1}`);
   // Let the panel show that it is running before Python takes the main thread.
   await new Promise((r) => setTimeout(r, 30));
-  const ok = await runPython(code, write);
+  let ok = false;
+  try {
+    ok = await runPython(code, write, boundInputs());
+  } catch (err) {
+    write(err instanceof Error ? err.message : String(err));
+  }
   runs.push({ code, ok, at: new Date() });
   runCount.value = runs.length;
   state.value = 'ready';
@@ -134,6 +159,7 @@ onBeforeUnmount(() => {
         <option v-for="s in savedScripts" :key="s.id" :value="s.id">{{ s.script.label }}</option>
       </select>
       <button v-if="openId === null" type="button" title="Save the editor as a named script, listed under Scripts" @click="buffer.saveAs()">Save as…</button>
+      <span v-if="boundBy" class="bound" :title="Object.entries(boundBy.inputs).map(([n, t]) => `${n} = ${t}`).join(', ')">inputs as in “{{ boundBy.label }}”</span>
       <span class="spacer"></span>
       <button type="button" :disabled="state !== 'ready'" title="Run the editor (Shift+Enter)" @click="run">Run</button>
       <button type="button" title="Load a script into the editor" @click="picker?.click()">Open script…</button>
@@ -208,5 +234,9 @@ button.link {
   font: inherit;
   font-size: 0.8rem;
   max-width: 14rem;
+}
+.bound {
+  font-size: 0.75rem;
+  opacity: 0.75;
 }
 </style>

@@ -18,6 +18,8 @@ export interface ModifierHost {
   doc(): ViewerDocument;
   tables(): readonly LayerTable[];
   database(): Promise<Pick<SqlDatabase, 'run'>>;
+  /** Runs a Python modifier: its inputs as tables by name, giving its result and what it printed. */
+  python(code: string, inputs: Readonly<Record<string, ColumnTable>>): Promise<{ table: ColumnTable & { skipped?: string[] }; printed: string[] }>;
   /** Makes the result into the output (null takes it away); returns what was made and the reader's warnings. */
   output(id: string, m: Modifier, result: ColumnTable | null, forget: boolean): { summary: string; warnings: string[] };
   status(id: string, state: ModifierState | null): void;
@@ -26,11 +28,11 @@ export interface ModifierHost {
 /** Most runs of one modifier before the others settle: more means modifiers that feed each other. */
 const MAX_RUNS = 10;
 
-/** The query a modifier runs: its script's, or its own. Null when its script is gone. */
+/** The query a modifier runs: its script's, or its own. Null when its script is gone or of another language. */
 export function modifierQuery(doc: ViewerDocument, m: Modifier): string | null {
   if (m.script === null) return m.query;
   const s = doc.scripts[m.script];
-  return s?.language === 'sql' ? s.text : null;
+  return s?.language === m.op ? s.text : null;
 }
 
 /** Whether a table is (part of) modifier `id`'s own output. */
@@ -107,7 +109,7 @@ export class ModifierRunner {
       }
       const query = modifierQuery(doc, m);
       if (query === null) {
-        this.settle(id, 'none', m, { state: 'error', message: `There is no SQL script ${m.script}.`, warnings: [] }, false);
+        this.settle(id, 'none', m, { state: 'error', message: `There is no ${m.op === 'sql' ? 'SQL' : 'Python'} script ${m.script}.`, warnings: [] }, false);
         continue;
       }
       if (!query.trim()) {
@@ -127,7 +129,7 @@ export class ModifierRunner {
         continue;
       }
       const used = inputs.map(([, table]) => byName.get(table)!);
-      const key = JSON.stringify([query, m.inputs, m.as, m.label, used.map((t) => this.token(t.token))]);
+      const key = JSON.stringify([m.op, query, m.inputs, m.as, m.label, used.map((t) => this.token(t.token))]);
       if (this.last.get(id) === key) continue;
       const count = (this.runs.get(id) ?? 0) + 1;
       this.runs.set(id, count);
@@ -137,15 +139,23 @@ export class ModifierRunner {
       }
       ran = true;
       this.last.set(id, key);
-      this.host.status(id, { state: 'running', message: 'Running…', warnings: [] });
+      this.host.status(id, { state: 'running', message: m.op === 'python' ? 'Running (Python loads the first time)…' : 'Running…', warnings: [] });
       try {
-        const database = await this.host.database();
-        const tables = new Map(used.map((t) => [t.name, t.table()]));
-        const result = await fromArrow(await database.run(tables, m.inputs, query));
+        let result: ColumnTable & { skipped?: string[] };
+        let printed: string[] = [];
+        if (m.op === 'python') {
+          const byInput = Object.fromEntries(inputs.map(([name, table]) => [name, byName.get(table)!.table()]));
+          ({ table: result, printed } = await this.host.python(query, byInput));
+        } else {
+          const database = await this.host.database();
+          const tables = new Map(used.map((t) => [t.name, t.table()]));
+          result = await fromArrow(await database.run(tables, m.inputs, query));
+        }
         if (this.disposed || this.last.get(id) !== key) continue;
         const made = this.host.output(id, m, result, false);
-        const skipped = result.skipped.length ? [`Columns of types that cannot be read were left out: ${result.skipped.join(', ')}.`] : [];
-        this.host.status(id, { state: 'done', message: made.summary, warnings: [...skipped, ...made.warnings] });
+        const skipped = result.skipped?.length ? [`Columns of types that cannot be read were left out: ${result.skipped.join(', ')}.`] : [];
+        const said = printed.length ? [`It printed: ${printed.slice(-5).join(' / ')}`] : [];
+        this.host.status(id, { state: 'done', message: made.summary, warnings: [...skipped, ...made.warnings, ...said] });
       } catch (err) {
         if (this.disposed || this.last.get(id) !== key) continue;
         this.host.output(id, m, null, false);
