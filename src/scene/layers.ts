@@ -10,9 +10,10 @@ import vtkPolyDataNormals, {
 } from '@kitware/vtk.js/Filters/Core/PolyDataNormals';
 import type { Surface } from '../data/dataset';
 import { COLOR_TEXELS, elevationTCoords, fillColorTexels } from './colorTexture';
+import type { Bounds, Vec3 } from '@data-exp-lab/core';
 
-export type Vec3 = [number, number, number];
-export type Bounds = [number, number, number, number, number, number];
+export type { Bounds, Vec3 };
+
 
 export interface SceneLayer {
   readonly id: string;

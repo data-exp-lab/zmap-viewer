@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
-import type { Orientation } from '../model/navigation';
+import { ratesFromSixAxis, readSixAxisSettings, type Orientation, type SixAxisSettings } from '@data-exp-lab/navigation';
 import type { NavigationMode, SceneEngine } from '../scene/engine';
-import { readSettings, SpaceMouse, webHid, ZERO_AXES, type Axes, type SpaceMouseSettings } from '../scene/spacemouse';
+import { SpaceMouse, webHid, ZERO_AXES, type Axes } from '@data-exp-lab/spacemouse';
 
 const props = defineProps<{ engine: SceneEngine | null; mode: NavigationMode }>();
 const emit = defineEmits<{ 'update:mode': [mode: NavigationMode] }>();
@@ -28,25 +28,22 @@ const deviceName = ref<string | null>(null);
 const deviceOpen = ref(false);
 const deviceError = ref('');
 const axes = ref<Axes>({ ...ZERO_AXES });
-const settings = ref<SpaceMouseSettings>(loadSettings());
+const settings = ref<SixAxisSettings>(loadSettings());
 
-function loadSettings(): SpaceMouseSettings {
+function loadSettings(): SixAxisSettings {
   try {
-    return readSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null'));
+    return readSixAxisSettings(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? 'null'));
   } catch {
-    return readSettings(null);
+    return readSixAxisSettings(null);
   }
 }
 watch(
   settings,
-  (s) => {
-    device.settings = s;
-    localStorage.setItem(SETTINGS_KEY, JSON.stringify(s));
-  },
+  (s) => localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)),
   { deep: true, immediate: true },
 );
 
-device.onRates = (r) => props.engine?.navigator.setRates('spacemouse', r);
+device.onMotion = (a) => props.engine?.navigator.setRates('spacemouse', ratesFromSixAxis(a, settings.value));
 device.onConnection = (name) => (deviceName.value = name);
 let lastAxes = 0;
 device.onAxes = (a) => {

@@ -15,6 +15,9 @@
     "dist": "npm run build && electron-builder --publish never",
     "typecheck": "tsc --noEmit -p ."
   },
+  "dependencies": {
+    "@data-exp-lab/spacemouse": "file:../packages/spacemouse"
+  },
   "devDependencies": {
     "@types/node": "^26.6.12",
     "electron": "^45.8.1",

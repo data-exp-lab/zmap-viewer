@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Vec3 } from '../scene/layers';
-import type { CameraState } from '../model/camera';
+import type { CameraState } from '@data-exp-lab/navigation';
 import { documentFor, type ViewerDocument } from '../model/document';
 import { DocumentStore } from '../model/store';
 import { ShareGuest, ShareHost, type DatasetInfo, type HostCamera, type PeerView, type ViewSource } from './session';

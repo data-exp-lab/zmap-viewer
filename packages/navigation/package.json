@@ -1,0 +1,13 @@
+{
+  "name": "@data-exp-lab/navigation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Map-style camera navigation: camera maths, a controller for mouse, touch, keys and six-axis devices, and camera motion; renderer-neutral, with a vtk.js adapter.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts", "./vtk": "./src/vtk/index.ts" },
+  "dependencies": { "@data-exp-lab/core": "0.1.0" },
+  "peerDependencies": { "@kitware/vtk.js": ">=38" },
+  "peerDependenciesMeta": { "@kitware/vtk.js": { "optional": true } }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Bounds, Vec3 } from '../scene/layers';
+import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import {
   blendCamera,
   cameraDistance,

@@ -1,6 +1,7 @@
 import { FLAT_TARGET_ID } from '../scene/boundaries/drape';
 import { COLORMAPS, DEFAULT_COLORMAP, type ColormapName } from './colormaps';
-import { isCameraState, isNum, isObject, type CameraState } from './camera';
+import { isNum, isObject } from '@data-exp-lab/core';
+import { isCameraState, type CameraState } from '@data-exp-lab/navigation';
 
 /**
  * Everything a person sets in the viewer, as plain JSON: what is shown and how, and the camera.
