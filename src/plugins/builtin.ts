@@ -6,6 +6,8 @@ import LayersPanel from '../components/panels/LayersPanel.vue';
 import ScenePanel from '../components/panels/ScenePanel.vue';
 import { HOLE_SCHEMAS } from '@data-exp-lab/formats';
 import { groupLayers, nextGroupLabel, selectedGroups, ungroup } from '../model/layerGroups';
+import { newScript } from '../model/scripts';
+import { openScript } from '../components/scriptBuffer';
 import { pointTablesPlugin } from './pointTables';
 import type { ViewerContext, ViewerPlugin } from './types';
 
@@ -122,6 +124,32 @@ export const corePlugin: ViewerPlugin = {
           validate: (v) => (v.trim() ? '' : 'A group needs a name.'),
         });
         if (label !== null) ctx.store.apply(groupLayers(ctx.doc.value, layers, label).changes, 'ui');
+      },
+    },
+    {
+      id: 'new-sql-query',
+      title: 'New SQL query',
+      icon: 'database',
+      group: 'view',
+      toolbar: false,
+      description: 'A new named query, listed under Scripts and opened in the SQL panel',
+      run: (ctx) => {
+        const { id, changes } = newScript(ctx.doc.value, 'sql', 'SELECT 1;\n');
+        ctx.store.apply(changes, 'ui');
+        openScript(ctx, id);
+      },
+    },
+    {
+      id: 'new-python-script',
+      title: 'New Python script',
+      icon: 'python',
+      group: 'view',
+      toolbar: false,
+      description: 'A new named script, listed under Scripts and opened in the Python panel',
+      run: (ctx) => {
+        const { id, changes } = newScript(ctx.doc.value, 'python', 'from viewer import tables, table\n\nprint(tables())\n');
+        ctx.store.apply(changes, 'ui');
+        openScript(ctx, id);
       },
     },
     {

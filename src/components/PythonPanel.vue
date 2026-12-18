@@ -10,6 +10,7 @@ import type { SceneEngine } from '../scene/engine';
 import type { ViewerContext } from '../plugins/types';
 import { loadPython, runPython } from '../python/runtime';
 import { sessionScript, type Run } from '../python/session';
+import { useScriptBuffer } from './scriptBuffer';
 
 const props = defineProps<{ ctx: ViewerContext }>();
 const engine = (): SceneEngine | null => props.ctx.engine();
@@ -23,6 +24,8 @@ const runCount = ref(0);
 const picker = ref<HTMLInputElement | null>(null);
 let view: EditorView | null = null;
 const themeSlot = new Compartment();
+const buffer = useScriptBuffer(props.ctx, 'python', () => view);
+const { current: openId, list: savedScripts } = buffer;
 
 function starter(): string {
   const s = engine()?.status.layers.filter((l) => l.kind === 'surface') ?? [];
@@ -92,10 +95,14 @@ onMounted(async () => {
     extensions: [
       basicSetup,
       python(),
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) buffer.edited();
+      }),
       themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
       Prec.highest(keymap.of([{ key: 'Shift-Enter', run: () => (void run(), true) }])),
     ],
   });
+  buffer.takeRequest();
   write('Loading Python (Pyodide and NumPy, about 15 MB the first time)…');
   try {
     await loadPython(engine);
@@ -112,13 +119,21 @@ watch(
   (t) => view?.dispatch({ effects: themeSlot.reconfigure(t === 'dark' ? oneDark : []) }),
 );
 
-onBeforeUnmount(() => view?.destroy());
+onBeforeUnmount(() => {
+  buffer.flush();
+  view?.destroy();
+});
 </script>
 
 <template>
   <section class="python" aria-label="Python">
     <header>
       <span class="state">{{ state === 'loading' ? 'loading…' : state === 'running' ? 'running…' : state === 'failed' ? 'unavailable' : '' }}</span>
+      <select class="buffer" aria-label="Script" title="A saved script, or the scratch buffer" :value="openId ?? ''" @change="buffer.show(($event.target as HTMLSelectElement).value || null)">
+        <option value="">Scratch</option>
+        <option v-for="s in savedScripts" :key="s.id" :value="s.id">{{ s.script.label }}</option>
+      </select>
+      <button v-if="openId === null" type="button" title="Save the editor as a named script, listed under Scripts" @click="buffer.saveAs()">Save as…</button>
       <span class="spacer"></span>
       <button type="button" :disabled="state !== 'ready'" title="Run the editor (Shift+Enter)" @click="run">Run</button>
       <button type="button" title="Load a script into the editor" @click="picker?.click()">Open script…</button>
@@ -188,5 +203,10 @@ button.link {
   border-radius: 4px;
   font-size: 0.8rem;
   white-space: pre-wrap;
+}
+.buffer {
+  font: inherit;
+  font-size: 0.8rem;
+  max-width: 14rem;
 }
 </style>

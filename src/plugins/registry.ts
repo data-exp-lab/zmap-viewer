@@ -1,3 +1,4 @@
+import type { ModifierTemplate } from '../modifiers/templates';
 import type { DataType } from '../data/dataTypes';
 import type { HoleSchema } from '@data-exp-lab/formats';
 import type {
@@ -61,6 +62,11 @@ export class PluginRegistry {
   holeSchemas(): HoleSchema[] {
     const ordered = [...this.active.filter((p) => !p.builtin), ...this.active.filter((p) => p.builtin)];
     return ordered.flatMap((p) => p.holeSchemas ?? []);
+  }
+
+  /** Enabled plugins' modifier templates, in plugin order. */
+  modifierTemplates(): ModifierTemplate[] {
+    return this.active.flatMap((p) => p.modifierTemplates ?? []);
   }
 
   /** An enabled plugin's data type, by id. */

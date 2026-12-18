@@ -2,10 +2,19 @@
 /** The layer list, and below it the properties of the selected layers. */
 import LayerList from '../LayerList.vue';
 import { renameGroup } from '../../model/layerGroups';
+import { renameScript } from '../../model/scripts';
+import { openScript } from '../scriptBuffer';
 import LayerProperties from '../LayerProperties.vue';
 import type { ViewerContext } from '../../plugins/types';
 
 const props = defineProps<{ ctx: ViewerContext }>();
+
+async function renameScriptPrompt(id: string): Promise<void> {
+  const s = props.ctx.doc.value.scripts[id];
+  if (!s) return;
+  const label = await props.ctx.commands.prompt({ title: 'Rename the script', value: s.label, ok: 'Rename', validate: (v) => (v.trim() ? '' : 'A script needs a name.') });
+  if (label !== null) props.ctx.actions.apply(renameScript(props.ctx.doc.value, id, label));
+}
 
 async function rename(groupId: string): Promise<void> {
   const group = props.ctx.doc.value.groups.find((g) => g.id === groupId);
@@ -33,7 +42,14 @@ async function rename(groupId: string): Promise<void> {
       The view names {{ ctx.status.value.ignoredIds.length }} layer(s) this dataset does not have:
       {{ ctx.status.value.ignoredIds.join(', ') }}
     </p>
-    <LayerList :doc="ctx.doc.value" :status="ctx.status.value" @apply="ctx.actions.apply" @rename="rename" />
+    <LayerList
+      :doc="ctx.doc.value"
+      :status="ctx.status.value"
+      @apply="ctx.actions.apply"
+      @rename="rename"
+      @open-script="(id: string) => openScript(ctx, id)"
+      @rename-script="renameScriptPrompt"
+    />
     <div class="divider"></div>
     <LayerProperties
       v-if="ctx.doc.value.selectedLayers.length"

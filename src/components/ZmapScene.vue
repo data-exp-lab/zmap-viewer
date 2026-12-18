@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { ModifierRunner } from '../modifiers/runner';
+import { layerTables } from '../data/layerTables';
+import { sharedDatabase } from '../sql/shared';
 import { computed, defineAsyncComponent, KeepAlive, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue';
 import { viewerUrl } from '../viewerUrl';
 import { desktop } from '../desktop';
@@ -458,6 +461,8 @@ const ctx: ViewerContext = {
   get plugins() {
     return registry.value.plugins;
   },
+  modifierTemplates: () => registry.value.modifierTemplates(),
+  holeSchemas: () => registry.value.holeSchemas(),
 };
 
 const sidePanels = computed(() => registry.value.panels('side', ctx));
@@ -517,9 +522,44 @@ onMounted(() => {
     if (desktop && s.phase === 'ready' && savedView === null) savedView = currentView();
   });
   engine.onUserInteraction(() => shareHost?.userInteracted());
+  // Modifiers run on DuckDB, which comes with the SQL plugin.
+  if (registry.value.isEnabled('sql')) startModifiers(engine);
   emit('engine', engine);
   void engine.load();
 });
+
+let modifiers: ModifierRunner | null = null;
+let modifierTimer: ReturnType<typeof setTimeout> | undefined;
+let unsubscribeModifiers: (() => void) | null = null;
+
+/** Runs the document's modifiers once the scene is ready, and again as it or its data change. */
+function startModifiers(e: SceneEngine): void {
+  const runner = new ModifierRunner({
+    doc: () => store.doc,
+    tables: () => layerTables(e.tableSource()),
+    database: sharedDatabase,
+    output: (id, m, result, forget) => e.setModifierOutput(id, m.label, m.as, result, forget),
+    status: (id, s) => e.setModifierStatus(id, s),
+  });
+  modifiers = runner;
+  const soon = (): void => {
+    clearTimeout(modifierTimer);
+    modifierTimer = setTimeout(() => {
+      if (e.status.phase === 'ready') void runner.check();
+    }, 50);
+  };
+  let seen: unknown[] = [];
+  e.onStatus((s) => {
+    const now = [s.phase, s.layers, s.tables];
+    if (now.some((v, k) => v !== seen[k])) soon();
+    seen = now;
+  });
+  let before = store.doc;
+  unsubscribeModifiers = store.subscribe((d) => {
+    if (d.modifiers !== before.modifiers || d.scripts !== before.scripts) soon();
+    before = d;
+  });
+}
 
 watch(theme, (t) => engine?.setTheme(t));
 
@@ -529,6 +569,9 @@ onBeforeUnmount(() => {
   unsubscribeEdits();
   unsubscribeSave?.();
   clearTimeout(editedTimer);
+  clearTimeout(modifierTimer);
+  unsubscribeModifiers?.();
+  modifiers?.dispose();
   engine?.dispose();
   engine = null;
   engineRef.value = null;

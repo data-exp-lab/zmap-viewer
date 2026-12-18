@@ -15,7 +15,9 @@ export type LayerOrigin =
   /** Put in at run time (SceneEngine.putLayer): from Python, a file, or an analysis. */
   | 'put'
   /** Kept from a remote fetch: the document says what to fetch again (`fetched`). */
-  | 'fetched';
+  | 'fetched'
+  /** Made by a modifier (`modifiers` in the document) from other items. */
+  | 'derived';
 
 export interface LayerInfo {
   id: string;

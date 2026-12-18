@@ -29,7 +29,7 @@ function engine(): SceneEngine {
 /** Every layer's tables: the same rows SQL sees. */
 function tablesNow(): LayerTable[] {
   const e = engine();
-  return layerTables({ layers: e.status.layers, dataTable: (id) => e.dataTable(id), layerData: (id) => e.layerData(id), transform: e.sceneTransform });
+  return layerTables(e.tableSource());
 }
 
 /** What `viewer.py` imports as `_zmap_bridge`. Values cross once: into Python in get(), out in put(). */

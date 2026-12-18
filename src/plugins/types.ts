@@ -8,6 +8,7 @@
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
 import type { DataType } from '../data/dataTypes';
+import type { ModifierTemplate } from '../modifiers/templates';
 import type { HoleSchema } from '@data-exp-lab/formats';
 import type { Change, ViewerDocument } from '../model/document';
 import type { RemoteSource } from '@data-exp-lab/remote';
@@ -144,6 +145,8 @@ export interface ViewerPlugin {
   dataTypes?: DataType[];
   /** Layouts of drilled-hole tables (see HoleSchema); a hole set names one, or one is found from its columns. */
   holeSchemas?: HoleSchema[];
+  /** Templates for new modifiers (see docs/data-model.md). */
+  modifierTemplates?: ModifierTemplate[];
 }
 
 /** Opening and closing panels. A side panel and a bottom panel can be open at once, one of each. */
@@ -188,4 +191,7 @@ export interface ViewerContext {
   readonly viewMessage: Readonly<Ref<string>>;
   /** Every plugin offered, on or off, for the settings. */
   readonly plugins: readonly ViewerPlugin[];
+  /** Enabled plugins' modifier templates and hole schemas. */
+  modifierTemplates(): ModifierTemplate[];
+  holeSchemas(): HoleSchema[];
 }
