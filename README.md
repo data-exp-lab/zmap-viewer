@@ -179,7 +179,26 @@ The SQL and Python panels each have a menu of named scripts, plus a scratch buff
 
 ## Modifiers
 
-A modifier is a DuckDB query over named input tables, made into an item: a **table**, **points** or **holes**. The Modifiers panel (in the side bar, with the SQL plugin) lists them and edits the selected one. Its output is listed under Dataset like the dataset's own layers, can be queried and modified again, and is made again when the query, the inputs or the input data change.
+### Modifier stacks
+
+Points layers and tables each have a **stack** of modifiers, as objects do in Blender. Select one, and its stack is under its properties in the Layers panel. Tables are listed under **Tables** in the layer tree.
+
+- **Steps:** each step is a card with its own settings. They apply top to bottom, and the last one's result is shown in the item's place. The item's own data is never changed: take the steps away, or turn them off, and it is back.
+- **Cards:** the checkbox turns a step on or off, ▾ folds it, and ⋯ moves, duplicates or removes it.
+  - A card shows how many rows came out of its step.
+  - A card whose step fails is marked with the error, and the steps after it go on with what came before it.
+- **Adding steps:** use **+ Add modifier**, or right-click an item and choose **Add modifier ▸**. Right-clicking one of several selected points layers adds the step to them all. **Copy modifiers to the selection** copies one layer's stack onto the others selected.
+- **Step types:**
+  - **Filter**, **Thin**, **Random sample**, **Sort and limit**, **Choose columns**, **Rename column** and **Scale and offset** run in the browser as they are.
+  - **Add a column** (a DuckDB expression) and **SQL** (a query over the table `input`) come with the SQL plugin.
+  - **Python** (a script given `table` that sets `result`) comes with the Python plugin.
+  - Plugins can add step types (`stackSteps`).
+- **Points:** a points layer's stack starts from its points as a table: `x`, `y`, `z` (scene coordinates, feet) and its channels. The result needs `x`, `y` and `z` to be drawn.
+- **Saving:** stacks are part of the document, so saved views and links keep them.
+
+### Modifiers that make items
+
+A modifier is a DuckDB query over named input tables, made into an item: a **table**, **points** or **holes**. The Modifiers panel (in the side bar, with the SQL plugin) lists them and edits the selected one; it is to become "New item from…" in the layer tree. Its output is listed under Dataset like the dataset's own layers, can be queried and modified again, and is made again when the query, the inputs or the input data change.
 
 - **Inputs:** the query reads each input by its name (`FROM collar`), and the modifier says which table each name is. The same query therefore works on other tables.
 - **Python modifiers:** a modifier can run Python instead (the "Python script" template, or "Runs: Python").

@@ -2,6 +2,8 @@
 import { layerTables, type LayerTable } from '../data/layerTables';
 import { renameGroup, ungroup } from '../model/layerGroups';
 import { deleteScript, renameScript } from '../model/scripts';
+import { addStep, copyStack } from '../model/stacks';
+import { selectedTable } from '../components/tableSelection';
 import { tableToCsv } from '../modifiers/output';
 import { sqlIdentifier } from '../sql/catalog';
 import { requestEditor } from '../components/editorRequests';
@@ -26,7 +28,7 @@ export function itemLayers(item: TreeItem, ctx: ViewerContext): string[] {
 
 /** The hole set or layer an item's data is: a hole's set, otherwise the layer. */
 function dataId(item: TreeItem, ctx: ViewerContext): string | null {
-  if (item.type === 'set') return item.id;
+  if (item.type === 'set' || item.type === 'table') return item.id;
   if (item.type !== 'layer') return null;
   const layer = ctx.status.value?.layers.find((l) => l.id === item.id);
   return layer?.kind === 'hole' ? (layer.group?.id ?? layer.id) : item.id;
@@ -47,7 +49,9 @@ export function itemTables(item: TreeItem, ctx: ViewerContext): LayerTable[] {
 
 const originOf = (id: string, ctx: ViewerContext) => ctx.status.value?.layers.find((l) => l.id === id)?.origin;
 const isPut = (item: TreeItem, ctx: ViewerContext): boolean =>
-  item.type === 'set' ? itemLayers(item, ctx).every((id) => originOf(id, ctx) === 'put') && itemLayers(item, ctx).length > 0 : item.type === 'layer' && originOf(item.id, ctx) === 'put';
+  item.type === 'table'
+    ? ctx.status.value?.tables.find((t) => t.id === item.id)?.origin === 'put'
+    : item.type === 'set' ? itemLayers(item, ctx).every((id) => originOf(id, ctx) === 'put') && itemLayers(item, ctx).length > 0 : item.type === 'layer' && originOf(item.id, ctx) === 'put';
 
 function select(ctx: ViewerContext, ids: string[]): void {
   ctx.actions.set(['selectedLayers'], ids);
@@ -59,6 +63,28 @@ function download(name: string, text: string): void {
   a.download = name;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+/**
+ * The items a modifier stack entry acts on: a table, or the points layers among those a layer
+ * stands for (a selected layer stands for the selection).
+ */
+export function stackItems(item: TreeItem, ctx: ViewerContext): { id: string; kind: 'points' | 'table' }[] {
+  if (item.type === 'table') return [{ id: item.id, kind: 'table' }];
+  if (item.type !== 'layer') return [];
+  const layers = ctx.status.value?.layers ?? [];
+  return itemLayers(item, ctx)
+    .filter((id) => layers.find((l) => l.id === id)?.kind === 'points')
+    .map((id) => ({ id, kind: 'points' as const }));
+}
+
+/** Shows an item's properties, where its stack is. */
+function showItem(item: TreeItem, ctx: ViewerContext): void {
+  if (item.type === 'table') {
+    selectedTable.value = item.id;
+    if (ctx.doc.value.selectedLayers.length) ctx.actions.set(['selectedLayers'], []);
+  }
+  ctx.workspace.open('layers');
 }
 
 export const CORE_ITEM_MENU: ItemMenuEntry[] = [
@@ -125,6 +151,53 @@ export const CORE_ITEM_MENU: ItemMenuEntry[] = [
       const doc = ctx.doc.value;
       const ids = item.type === 'group' ? [item.id] : doc.groups.filter((g) => g.layers.includes(item.id)).map((g) => g.id);
       ctx.actions.apply(ungroup(doc, ids));
+    },
+  },
+  {
+    id: 'add-modifier',
+    title: (item, ctx) => (stackItems(item, ctx).length > 1 ? `Add modifier to ${stackItems(item, ctx).length}` : 'Add modifier'),
+    section: 'edit',
+    order: 50,
+    when: (item, ctx) => stackItems(item, ctx).length > 0 && ctx.stackSteps().length > 0,
+    submenu: (item, ctx) => {
+      const targets = stackItems(item, ctx);
+      return ctx
+        .stackSteps()
+        .filter((t) => targets.every((x) => t.kinds.includes(x.kind)))
+        .map((t) => ({
+          id: t.id,
+          title: t.title,
+          run: () => {
+            let doc = ctx.doc.value;
+            for (const x of targets) {
+              ctx.actions.apply(addStep(doc, x.id, t.id).changes);
+              doc = ctx.doc.value;
+            }
+            showItem(item, ctx);
+          },
+        }));
+    },
+  },
+  {
+    id: 'copy-modifiers',
+    title: 'Copy modifiers to the selection',
+    section: 'edit',
+    order: 51,
+    when: (item, ctx) =>
+      item.type === 'layer' && Boolean(ctx.doc.value.stacks[item.id]?.length) && stackItems(item, ctx).some((x) => x.id !== item.id),
+    run: (item, ctx) => {
+      ctx.actions.apply(copyStack(ctx.doc.value, item.id, stackItems(item, ctx).map((x) => x.id)));
+    },
+  },
+  {
+    id: 'clear-modifiers',
+    title: 'Remove modifiers',
+    section: 'edit',
+    order: 52,
+    when: (item, ctx) => stackItems(item, ctx).some((x) => ctx.doc.value.stacks[x.id]?.length),
+    run: (item, ctx) => {
+      const gone = new Set(stackItems(item, ctx).map((x) => x.id));
+      ctx.actions.set(['stacks'], Object.fromEntries(Object.entries(ctx.doc.value.stacks).filter(([id]) => !gone.has(id))));
     },
   },
   {

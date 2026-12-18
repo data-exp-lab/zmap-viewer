@@ -61,6 +61,30 @@ itemMenu: [
 
 `itemLayers(item, ctx)` (in `src/plugins/itemMenu.ts`) gives the layers an item stands for. A selected layer stands for the whole selection.
 
+### Modifier stack steps
+
+`stackSteps` adds types of step to items' modifier stacks (`StepType` in `src/modifiers/steps.ts`). A step type has:
+- `kinds`: what it applies to (`table`, `points`);
+- typed `params`, which the stack editor draws as fields: a column, columns, a number (with a slider when its range is small), text, a choice, true or false, or code;
+- `run(input, params, env)`, which gives its result as a `ColumnTable`. `env.sql` and `env.python` run DuckDB and Python, each only when its plugin is on;
+- an optional `summary`, a few words for the card's header.
+
+```ts
+stackSteps: [
+  {
+    id: 'clip-z',
+    title: 'Clip elevations',
+    description: 'Keeps points between two elevations.',
+    kinds: ['points'],
+    params: [
+      { name: 'low', label: 'From', kind: 'number', default: -1000 },
+      { name: 'high', label: 'To', kind: 'number', default: 1000 },
+    ],
+    run: (input, p, env) => env.sql(input, `SELECT * FROM input WHERE z BETWEEN ${p.low} AND ${p.high}`),
+  },
+],
+```
+
 ### Hole schemas
 
 A plugin that knows a family of drilled-hole tables contributes a `HoleSchema` (from `@data-exp-lab/formats`). It gives each role's column names, the columns to ignore, the depth unit, the CRS of x/y, the properties to list first, and the column signatures that recognise the tables:

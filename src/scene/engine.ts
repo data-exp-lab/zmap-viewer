@@ -15,7 +15,9 @@ import { RemoteLayerController, type RemoteSource, type RemoteState, type Remote
 import type { DataLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataType, type OpenedData } from '../data/dataTypes';
 import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
-import type { LayerTableSource, StandaloneTable } from '../data/layerTables';
+import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
+import type { StackStatus } from '../modifiers/stackRunner';
+import type { StackItemKind } from '../modifiers/steps';
 import { pointsFromTable } from '../data/pointTable';
 import { tableToCsv, withLonLat } from '../modifiers/output';
 import type { Change, Modifier } from '../model/document';
@@ -137,6 +139,8 @@ export interface EngineStatus {
   tables: { id: string; label: string; rows: number; columns: number; origin: 'put' | 'derived' }[];
   /** How each modifier's last run went, by id. */
   modifiers: Record<string, ModifierRuntime>;
+  /** How each item's modifier stack last ran, by the item's id. */
+  stacks: Record<string, StackStatus>;
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
 }
@@ -217,6 +221,8 @@ interface LayerEntry {
   pointsStatus?: PointsStatus;
   /** Summaries of `points.channels`, kept while those channels are. */
   channelSummaries?: { of: PointCloudData['channels']; summaries: ColumnSummary[] };
+  /** A points layer's own data while its modifier stack's result is drawn. */
+  stackBase?: PointCloudData;
 }
 
 /**
@@ -254,6 +260,7 @@ export class SceneEngine {
     remote: {},
     tables: [],
     modifiers: {},
+    stacks: {},
     extent: null,
   };
 
@@ -278,7 +285,10 @@ export class SceneEngine {
   private readonly keptData = new Map<string, LayerData>();
   /** The coordinate system each hole set's x and y were read in; null when none was given. */
   private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
-  private readonly standalone = new Map<string, StandaloneTable & { origin: 'put' | 'derived' }>();
+  /** `base` is the table's own data while a modifier stack's result is shown as `table`. */
+  private readonly standalone = new Map<string, StandaloneTable & { origin: 'put' | 'derived'; base?: ColumnTable }>();
+  /** Set while a stack's result is being drawn, so the layer's own data is kept. */
+  private stacking = false;
   private readonly projectors = new Map<string, (x: Float64Array, y: Float64Array) => void>();
   private bundledLines: Promise<BoundaryData> | null = null;
   /** The CRS has loaded or failed: lines and images can load (or report that they cannot). */
@@ -683,6 +693,55 @@ export class SceneEngine {
     if (this.standalone.get(id)?.origin !== 'put') throw new Error(`no table ${id} to remove`);
     this.standalone.delete(id);
     this.publishTables();
+  }
+
+  /**
+   * An item's data before its modifier stack: a points layer's points as a table (x, y, z in scene
+   * feet, and its channels), or else a table's own. `token` changes when the data does. Null when
+   * there is no such item, or it has no data yet.
+   */
+  stackInput(id: string): { kind: StackItemKind; table: ColumnTable; token: object } | null {
+    const entry = this.entries.get(id);
+    if (entry?.info.kind === 'points') {
+      const points = entry.stackBase ?? entry.points;
+      return points ? { kind: 'points', table: pointsTable(points), token: points } : null;
+    }
+    if (entry) return null;
+    const t = this.standalone.get(id);
+    if (!t) return null;
+    const base = t.base ?? t.table;
+    return { kind: 'table', table: base, token: base };
+  }
+
+  /** Shows a stack's result in place of an item's own data, or (null) the item's own data again. Throws if the result cannot be drawn. */
+  setStackOutput(id: string, result: ColumnTable | null): void {
+    const entry = this.entries.get(id);
+    if (entry?.info.kind === 'points') {
+      const base = entry.stackBase ?? entry.points;
+      if (!base) return;
+      const points = result ? pointsFromTable(result, {}, this.transform).points : base;
+      this.stacking = true;
+      try {
+        this.setLayerData(entry, { kind: 'points', points });
+      } finally {
+        this.stacking = false;
+      }
+      entry.stackBase = result ? base : undefined;
+      this.colorScalesChanged();
+      this.publishLayers();
+      this.render();
+      return;
+    }
+    const t = this.standalone.get(id);
+    if (!t) return;
+    const base = t.base ?? t.table;
+    this.standalone.set(id, { ...t, table: result ?? base, base: result ? base : undefined });
+    this.publishTables();
+  }
+
+  setStackStatus(id: string, status: StackStatus | null): void {
+    const { [id]: _, ...rest } = this.current.stacks;
+    this.update({ stacks: status ? { ...rest, [id]: status } : rest });
   }
 
   /** How a modifier's run is going, for the panels; null when it is gone. */
@@ -1220,6 +1279,7 @@ export class SceneEngine {
         break;
       }
       case 'points': {
+        if (!this.stacking) entry.stackBase = undefined;
         let view = entry.view;
         if (!(view instanceof PointCloudLayer)) {
           view = new PointCloudLayer(entry.info.id, entry.info.label);
@@ -1968,18 +2028,21 @@ export class SceneEngine {
 
   /** The table a `data` layer was read from (every row, including any not drawn); null until it loads. */
   dataTable(id: string): ColumnTable | null {
-    return this.entries.get(id)?.opened?.table ?? null;
+    const entry = this.entries.get(id);
+    // A stack's result has rows of its own: the points' table stands for it.
+    return entry?.stackBase ? null : (entry?.opened?.table ?? null);
   }
 
   /** The table row of a `data` layer's drawn item (a point's index, as {@link pick} gives it). */
   dataRecord(id: string, index: number): Record<string, number | string | null> | null {
-    const opened = this.entries.get(id)?.opened;
-    return opened ? itemRecord(opened, index) : null;
+    const entry = this.entries.get(id);
+    return entry?.opened && !entry.stackBase ? itemRecord(entry.opened, index) : null;
   }
 
   /** 1 for each drawn item of a `data` layer that `selection` covers; null until it loads. */
   dataMask(id: string, selection: Selection): Uint8Array | null {
-    return this.entries.get(id)?.opened?.mask(selection) ?? null;
+    const entry = this.entries.get(id);
+    return entry?.stackBase ? null : (entry?.opened?.mask(selection) ?? null);
   }
 
   // View

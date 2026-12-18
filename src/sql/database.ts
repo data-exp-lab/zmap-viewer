@@ -26,6 +26,9 @@ export const quoteIdent = (name: string): string => `"${name.replaceAll('"', '""
 
 export { tableName } from '../data/layerTables';
 
+/** The temporary table a stack step's input is put in as. */
+const STEP_INPUT = '__step_input';
+
 export class SqlDatabase {
   /** Tables put in, by name, with the table each came from: put in again only when that changes. */
   private readonly tables = new Map<string, ColumnTable>();
@@ -80,6 +83,22 @@ export class SqlDatabase {
         return await this.checked(sql);
       } finally {
         for (const [name] of views) await this.conn.query(`DROP VIEW IF EXISTS temp.${quoteIdent(name)}`);
+      }
+    });
+  }
+
+  /** Runs `sql` with `input` standing for `table`, which is put in for the run only (a modifier stack's step). */
+  over(table: ColumnTable, sql: string): Promise<Table> {
+    return this.locked(async () => {
+      const { tableToIPC } = await import('apache-arrow');
+      await this.conn.query(`DROP TABLE IF EXISTS main.${quoteIdent(STEP_INPUT)}`);
+      await this.conn.insertArrowFromIPCStream(tableToIPC(await toArrow(table), 'stream'), { name: STEP_INPUT, create: true });
+      try {
+        await this.conn.query(`CREATE OR REPLACE TEMP VIEW input AS SELECT * FROM main.${quoteIdent(STEP_INPUT)}`);
+        return await this.checked(sql);
+      } finally {
+        await this.conn.query(`DROP VIEW IF EXISTS temp.input`);
+        await this.conn.query(`DROP TABLE IF EXISTS main.${quoteIdent(STEP_INPUT)}`);
       }
     });
   }

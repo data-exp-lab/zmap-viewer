@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from './Icon.vue';
 import type { LayerStatus } from '../scene/engine';
 
 export interface Row {
@@ -7,6 +8,8 @@ export interface Row {
   /** Loading, fetching or planning. */
   busy: boolean;
   error: string;
+  /** Has a modifier stack. */
+  stacked?: boolean;
 }
 
 /** One layer in the layer list: its visibility box, and its name, which picks it. */
@@ -22,6 +25,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
       <span v-if="row.layer.kind === 'surface'" class="swatch" :style="{ background: row.layer.color ?? '#9a9a9a' }"></span>
       <span v-else class="glyph" :class="row.layer.kind" aria-hidden="true"></span>
       <span class="label">{{ row.layer.label }}</span>
+      <span v-if="row.stacked" class="stacked" title="Has modifiers"><Icon name="modifiers" :size="11" /></span>
     </button>
     <span v-if="row.busy" class="spinner" aria-label="Loading"></span>
     <span v-else-if="row.error" class="error" :title="row.error" aria-label="Error">!</span>
@@ -115,5 +119,11 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   to {
     transform: rotate(360deg);
   }
+}
+.stacked {
+  display: inline-flex;
+  flex: none;
+  margin-left: 0.25rem;
+  opacity: 0.65;
 }
 </style>

@@ -1,3 +1,4 @@
+import type { StepType } from '../modifiers/steps';
 import type { ModifierTemplate } from '../modifiers/templates';
 import type { DataType } from '../data/dataTypes';
 import type { HoleSchema } from '@data-exp-lab/formats';
@@ -69,6 +70,11 @@ export class PluginRegistry {
   /** Enabled plugins' modifier templates, in plugin order. */
   modifierTemplates(): ModifierTemplate[] {
     return this.active.flatMap((p) => p.modifierTemplates ?? []);
+  }
+
+  /** Enabled plugins' types of modifier stack step, in plugin order. */
+  stackSteps(): StepType[] {
+    return this.active.flatMap((p) => p.stackSteps ?? []);
   }
 
   /** Enabled plugins' entries of the layer tree's right-click menu, by section and order. */

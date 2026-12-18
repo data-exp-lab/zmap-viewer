@@ -152,6 +152,21 @@ describe('run', () => {
   });
 });
 
+describe('stack steps', () => {
+  it('run over their input as input, leaving no table or view behind', async () => {
+    const t = readDelimited('a,b\n1,2\n3,4\n');
+    const back = await fromArrow(await db.over(t, 'SELECT *, a * 10 + b AS c FROM input'));
+    expect([rowRecord(back, 0), rowRecord(back, 1)]).toEqual([
+      { a: 1, b: 2, c: 12 },
+      { a: 3, b: 4, c: 34 },
+    ]);
+    await expect(db.over(t, 'SELECT nope FROM input')).rejects.toThrow();
+    await expect(db.query('SELECT * FROM input')).rejects.toThrow();
+    await expect(db.query('SELECT * FROM __step_input')).rejects.toThrow();
+    expect(db.names).not.toContain('__step_input');
+  });
+});
+
 describe('results', () => {
   it('read decimals at their scale, negative and fractional ones too', async () => {
     const back = await fromArrow(await db.query('SELECT 12.5 AS a, -3.25 AS b, 99 * 100.0 AS c, CAST(-0.001 AS DECIMAL(18, 3)) AS d, CAST(123456789.123 AS DECIMAL(38, 3)) AS e'));
