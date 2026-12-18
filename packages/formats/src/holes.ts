@@ -14,7 +14,8 @@ export const MAX_HOLES = 100_000;
 export type LengthUnit = 'ft' | 'm';
 const FEET: Record<LengthUnit, number> = { ft: 1, m: 1 / 0.3048 };
 
-export type ColumnRole = 'hole' | 'lat' | 'lon' | 'elevation' | 'depth' | 'from' | 'to' | 'thickness' | 'totalDepth';
+/** `x` and `y` are projected coordinates (eastings and northings), turned into lon/lat with `toLonLat`. */
+export type ColumnRole = 'hole' | 'lat' | 'lon' | 'x' | 'y' | 'elevation' | 'depth' | 'from' | 'to' | 'thickness' | 'totalDepth';
 
 /** How a property's values lie along a hole: at depths (a sensor log) or over intervals (layers). */
 export type PropertyShape = 'samples' | 'intervals';
@@ -68,6 +69,8 @@ const ROLE_NAMES: Record<ColumnRole, string[]> = {
   hole: ['hole', 'holeid', 'holename', 'well', 'wellid', 'wellname', 'borehole', 'boreholeid', 'bore', 'site', 'siteid', 'uwi', 'api', 'id', 'name'],
   lat: ['lat', 'latitude'],
   lon: ['lon', 'long', 'lng', 'longitude'],
+  x: ['x', 'easting', 'east', 'utmx', 'utmeasting', 'xcoord'],
+  y: ['y', 'northing', 'north', 'utmy', 'utmnorthing', 'ycoord'],
   elevation: ['elev', 'elevation', 'collarelev', 'collarelevation', 'groundelevation', 'groundelev', 'groundlevel', 'gl', 'surfaceelevation', 'z'],
   depth: ['depth', 'md', 'measureddepth', 'sampledepth'],
   from: ['from', 'top', 'depthfrom', 'fromdepth', 'topdepth', 'start', 'depthtop'],
@@ -80,9 +83,24 @@ const UNIT_SUFFIX = /(ft|feet|m|meters|metres)$/;
 /** Lowercase letters and digits only, so "Depth (ft)", "depth_ft" and "DEPTH" compare alike. */
 const normalize = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** The role of each column the names make clear; a column is listed under at most one role. */
-export function detectColumns(header: readonly string[]): Partial<Record<ColumnRole, number>> {
+/**
+ * The role of each column the names make clear; a column is listed under at most one role. A
+ * schema's names are tried first, and its ignored columns get no role.
+ */
+export function detectColumns(header: readonly string[], schema?: HoleSchema): Partial<Record<ColumnRole, number>> {
   const roles: Partial<Record<ColumnRole, number>> = {};
+  const ignored = new Set((schema?.ignore ?? []).map(normalize));
+  const taken = new Set<number>();
+  if (schema) {
+    for (const role of Object.keys(schema.columns) as ColumnRole[]) {
+      const names = schema.columns[role]!.map(normalize);
+      const k = header.findIndex((h, i) => !taken.has(i) && names.includes(normalize(h)));
+      if (k >= 0) {
+        roles[role] = k;
+        taken.add(k);
+      }
+    }
+  }
   const roleOf = (name: string): ColumnRole | undefined => {
     const n = normalize(name);
     const bare = n.replace(UNIT_SUFFIX, '');
@@ -92,10 +110,70 @@ export function detectColumns(header: readonly string[]): Partial<Record<ColumnR
     return undefined;
   };
   header.forEach((name, k) => {
+    if (taken.has(k) || ignored.has(normalize(name))) return;
     const role = roleOf(name);
     if (role && roles[role] === undefined) roles[role] = k;
   });
   return roles;
+}
+
+/**
+ * How a family of hole tables is laid out, for tables whose column names the generic detection
+ * would miss or misread: which columns hold the hole id, position, depths and elevation, which
+ * repeat others (in another unit) and are left out, and the depth unit and CRS. Presets are in
+ * holeSchemas.ts; plugins contribute more.
+ */
+export interface HoleSchema {
+  id: string;
+  title: string;
+  description?: string;
+  /** Column names per role, matched with case and punctuation ignored, tried in order. */
+  columns: Partial<Record<ColumnRole, readonly string[]>>;
+  /** Columns that are neither properties nor metadata, e.g. the same depths in metres. */
+  ignore?: readonly string[];
+  /** Unit of depths and elevations. */
+  unit?: LengthUnit;
+  /** The CRS of `x` and `y`: an EPSG code or a proj4 or WKT definition. */
+  crs?: string;
+  /** Interval properties listed first, so the first one shown is the most useful. */
+  preferred?: readonly string[];
+  /**
+   * How tables of this family are recognised: each entry is a set of column names a table has. A
+   * set of tables matches when every table has every name of at least one entry.
+   */
+  recognize: readonly (readonly string[])[];
+}
+
+/** Whether every table (given by its header) has one of the schema's column signatures. */
+export function schemaMatches(schema: HoleSchema, headers: readonly (readonly string[])[]): boolean {
+  if (headers.length === 0) return false;
+  const signatures = schema.recognize.map((s) => s.map(normalize));
+  return headers.every((h) => {
+    const names = new Set(h.map(normalize));
+    return signatures.some((sig) => sig.every((n) => names.has(n)));
+  });
+}
+
+/** The first schema whose signatures every table has; null when none does. */
+export function findHoleSchema(schemas: readonly HoleSchema[], headers: readonly (readonly string[])[]): HoleSchema | null {
+  return schemas.find((s) => schemaMatches(s, headers)) ?? null;
+}
+
+/** The header row of a CSV table, for recognising its schema without reading it all. */
+export function csvHeader(text: string): string[] {
+  const line = text.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] ?? '';
+  return (csvParseRows(line)[0] ?? []).map((h) => h.trim());
+}
+
+/** Turns projected x, y (in place) into lon, lat. */
+export type ToLonLat = (x: Float64Array, y: Float64Array) => void;
+
+export interface ReadHoleOptions {
+  /** Unit of depths and elevations; the schema's, else feet. */
+  unit?: LengthUnit;
+  schema?: HoleSchema;
+  /** For tables with `x` and `y` columns: their CRS to lon/lat. */
+  toLonLat?: ToLonLat;
 }
 
 const MISSING = new Set(['', 'na', 'nan', 'null', 'none', '-999.25']);
@@ -113,8 +191,11 @@ interface ParsedTable {
  * Reads holes from tables: a collar table (no depth columns) and any number of data tables, or
  * data tables that carry the collar on every row. Depths and elevations are in `unit`.
  */
-export function readHoleTables(tables: readonly HoleTable[], opts: { unit?: LengthUnit } = {}): HoleSet {
-  const toFeet = FEET[opts.unit ?? 'ft'];
+export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptions = {}): HoleSet {
+  const toFeet = FEET[opts.unit ?? opts.schema?.unit ?? 'ft'];
+  const { schema } = opts;
+  /** Projected positions per hole, turned into lon/lat at the end in one batch. */
+  const projected = new Map<Hole, [number, number]>();
   const warnings: string[] = [];
   let rowCount = 0;
   const parsed: ParsedTable[] = tables.map((t) => {
@@ -123,7 +204,7 @@ export function readHoleTables(tables: readonly HoleTable[], opts: { unit?: Leng
     const rows = all.filter((r) => r.some((c) => c.trim() !== ''));
     rowCount += rows.length;
     if (rowCount > MAX_HOLE_ROWS) throw new Error(`more than ${MAX_HOLE_ROWS} rows in the hole tables`);
-    return { name: t.name, header, rows, roles: detectColumns(header) };
+    return { name: t.name, header, rows, roles: detectColumns(header, schema) };
   });
 
   const holes = new Map<string, Hole>();
@@ -144,6 +225,10 @@ export function readHoleTables(tables: readonly HoleTable[], opts: { unit?: Leng
     if (Number.isFinite(lat) && Number.isFinite(lon)) {
       hole.lat = lat;
       hole.lon = lon;
+    } else {
+      const x = toNumber(row[roles.x ?? -1]);
+      const y = toNumber(row[roles.y ?? -1]);
+      if (Number.isFinite(x) && Number.isFinite(y)) projected.set(hole, [x, y]);
     }
     const elevation = toNumber(row[roles.elevation ?? -1]) * toFeet;
     if (Number.isFinite(elevation)) hole.elevation = elevation;
@@ -165,7 +250,8 @@ export function readHoleTables(tables: readonly HoleTable[], opts: { unit?: Leng
     const shape: PropertyShape | null =
       roles.depth !== undefined ? 'samples' : roles.thickness !== undefined || (roles.from !== undefined && roles.to !== undefined) ? 'intervals' : null;
     const roleColumns = new Set(Object.values(roles));
-    const others = header.map((_, k) => k).filter((k) => !roleColumns.has(k) && header[k] !== '');
+    const ignored = new Set((schema?.ignore ?? []).map(normalize));
+    const others = header.map((_, k) => k).filter((k) => !roleColumns.has(k) && header[k] !== '' && !ignored.has(normalize(header[k])));
 
     // Rows by hole, in the table's order.
     const byHole = new Map<Hole, string[][]>();
@@ -219,6 +305,28 @@ export function readHoleTables(tables: readonly HoleTable[], opts: { unit?: Leng
         }
       }
     }
+  }
+
+  if (projected.size) {
+    const pending = [...projected].filter(([h]) => !Number.isFinite(h.lat) || !Number.isFinite(h.lon));
+    if (pending.length && !opts.toLonLat) warnings.push(`${pending.length} holes have x and y but no coordinate system to place them with`);
+    else if (pending.length) {
+      const xs = Float64Array.from(pending, ([, p]) => p[0]);
+      const ys = Float64Array.from(pending, ([, p]) => p[1]);
+      opts.toLonLat!(xs, ys);
+      pending.forEach(([h], k) => {
+        h.lon = xs[k];
+        h.lat = ys[k];
+      });
+    }
+  }
+  if (schema?.preferred?.length) {
+    const rank = (p: PropertyInfo) => {
+      const k = schema.preferred!.findIndex((n) => normalize(n) === normalize(p.name));
+      return k < 0 ? Infinity : k;
+    };
+    // Stable: properties not named keep their order after the preferred ones.
+    properties.sort((a, b) => rank(a) - rank(b));
   }
 
   const located = [...holes.values()].filter((h) => {

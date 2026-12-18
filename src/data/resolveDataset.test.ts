@@ -90,3 +90,19 @@ describe('resolveDatasetLayout', () => {
     await expect(resolveDatasetLayout(memoryFiles({ 'layout.json': '{ "gridDir": "grids",\n}' }))).rejects.toThrow(/layout\.json is not valid JSON/);
   });
 });
+
+describe('hole tables in a scanned folder', () => {
+  it('become a hole set when a schema recognises them, and are not read as grids', async () => {
+    const files = memoryFiles({
+      'data.prj': 'PROJCS["x"]',
+      'top.zmap': grid(10),
+      'collar.csv': 'API,UTM_X,UTM_Y,BORE_ID,TD,ELEV_FT\n1,300000,4600000,T-1,30,900\n',
+      'geol.csv': 'api,fmtop,fmbase,LITHOLOGY,INTERPRETED\n1,0,30,clay,Till\n',
+      'other.csv': 'a,b\n1,2\n',
+    });
+    const { layout, skipped } = await resolveDatasetLayout(files);
+    expect(layout.holes).toEqual([{ id: 'isgs_geostorm', label: 'ISGS GEOSTORM boreholes', files: ['collar.csv', 'geol.csv'], schema: 'isgs-geostorm' }]);
+    expect(layout.surfaces.map((s) => s.file)).toEqual(['top.zmap']);
+    expect(skipped.map((s) => s.name)).toEqual(['other.csv']);
+  });
+});

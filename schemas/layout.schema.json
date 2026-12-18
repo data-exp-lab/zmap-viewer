@@ -112,7 +112,18 @@
           },
           "unit": {
             "enum": ["ft", "m"],
-            "description": "Unit of the depths and elevations in the tables; feet by default."
+            "description": "Unit of the depths and elevations in the tables; the schema's, else feet."
+          },
+          "schema": {
+            "type": "string",
+            "pattern": "^[a-z0-9_-]+$",
+            "description": "The id of a hole schema (a preset such as isgs-geostorm, or one a plugin contributes) naming the tables' columns. Found from the columns when absent."
+          },
+          "crs": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20000,
+            "description": "Coordinate system of x and y (easting, northing) columns: an EPSG code, a proj4 definition or WKT. The schema's when absent."
           }
         }
       }

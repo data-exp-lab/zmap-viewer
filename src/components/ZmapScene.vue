@@ -486,6 +486,7 @@ onMounted(() => {
     theme: theme.value,
     navigation: preferences.value.navigation,
     dataTypes: registry.value.plugins.filter((p) => registry.value.isEnabled(p.id)).flatMap((p) => p.dataTypes ?? []),
+    holeSchemas: registry.value.holeSchemas(),
   });
   engine.setMoveSpeed(preferences.value.moveSpeed);
   engineRef.value = engine;

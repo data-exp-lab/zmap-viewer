@@ -37,8 +37,12 @@ export interface HoleSetLayout {
   label: string;
   /** CSV paths inside the dataset directory. */
   files: string[];
-  /** Unit of depths and elevations in the tables; feet by default. */
+  /** Unit of depths and elevations in the tables; the schema's, else feet. */
   unit?: 'ft' | 'm';
+  /** A hole schema's id (presets or plugins'); found from the tables' columns when absent. */
+  schema?: string;
+  /** CRS of x and y columns (EPSG code, proj4 or WKT); the schema's when absent. */
+  crs?: string;
 }
 
 /**
@@ -78,7 +82,7 @@ export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: Surfac
 
 const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'images', 'holes', 'data']);
 const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options']);
-const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit']);
+const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit', 'schema', 'crs']);
 const IMAGE_KEYS = new Set(['id', 'label', 'file']);
 
 /** A relative path that stays inside the dataset directory. */
@@ -164,6 +168,8 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
       throw new Error(`${where}: hole set ${h.id}: files must be relative paths inside the dataset directory`);
     }
     if (h.unit !== undefined && h.unit !== 'ft' && h.unit !== 'm') throw new Error(`${where}: hole set ${h.id}: unit must be "ft" or "m"`);
+    if (h.schema !== undefined && (typeof h.schema !== 'string' || !/^[a-z0-9_-]+$/.test(h.schema))) throw new Error(`${where}: hole set ${h.id}: schema must be a schema id`);
+    if (h.crs !== undefined && (typeof h.crs !== 'string' || !h.crs.trim() || h.crs.length > 20000)) throw new Error(`${where}: hole set ${h.id}: crs must be a coordinate system`);
     ids.add(h.id);
   }
   if (layout?.data !== undefined && !Array.isArray(layout.data)) throw new Error(`${where}: data must be a list`);
