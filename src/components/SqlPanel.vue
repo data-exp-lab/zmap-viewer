@@ -56,16 +56,65 @@ async function refreshTables(query = ''): Promise<void> {
   if (database) await database.sync(tablesFor(list, query, database.names));
 }
 
+/**
+ * The table of the layer being looked at (the first selected): its own, or for a hole its set's
+ * lithology (or header). Otherwise the first table.
+ */
+function focusTable(list: readonly CatalogTable[]): CatalogTable | undefined {
+  const engine = props.ctx.engine();
+  const id = props.ctx.doc.value.selectedLayers[0];
+  if (engine && id) {
+    const own = list.find((t) => t.layer === id);
+    const group = engine.status.layers.find((l) => l.id === id)?.group?.id;
+    if (group) {
+      const set = list.filter((t) => engine.status.layers.find((l) => l.id === t.layer)?.group?.id === group);
+      const pick = set.find((t) => t.name.endsWith('_lithology')) ?? set[0];
+      if (pick) return pick;
+    }
+    if (own) return own;
+  }
+  return list[0];
+}
+
 function starter(list: readonly CatalogTable[]): string {
-  const t = list[0];
+  const t = focusTable(list);
   if (!t) return '-- Show a point layer (such as Synthetic samples) and it becomes a table here.\n';
   const category = t.columns.find((c) => c.type === 'category' && (c.categories ?? 0) <= 50 && !/id$/i.test(c.name));
-  const number = t.columns.find((c) => c.type === 'number' && !['x', 'y', 'z'].includes(c.name.toLowerCase()));
+  const number = t.columns.find((c) => c.type === 'number' && !['x', 'y', 'z', 'from', 'to', 'depth', 'i', 'j', 'line', 'seq', 'lon', 'lat'].includes(c.name.toLowerCase()));
   if (category && number) {
     return `-- ${t.label}\nSELECT "${category.name}", count(*) AS n, avg("${number.name}") AS mean_${number.name.replace(/\W/g, '_').toLowerCase()}\nFROM ${t.name}\nGROUP BY ALL\nORDER BY n DESC;\n`;
   }
-  return `SELECT * FROM ${t.name} LIMIT 100;\n`;
+  return `-- ${t.label}\nSELECT * FROM ${t.name} LIMIT 100;\n`;
 }
+
+/** The editor's text, kept for the tables list (tables the query names show their columns). */
+const queryText = ref('');
+/** The starter last put in: while the editor still holds it, a new selection replaces it. */
+let lastStarter = '';
+const named = computed(() => new Set(queryText.value.toLowerCase().match(/[a-z_][a-z0-9_]*/g) ?? []));
+/** Tables opened or closed by hand; the rest are open when the query names them. */
+const opened = ref(new Map<string, boolean>());
+const isOpen = (name: string): boolean => opened.value.get(name) ?? named.value.has(name);
+function setOpen(name: string, open: boolean): void {
+  opened.value = new Map(opened.value).set(name, open);
+}
+
+/** Lets a table or column be dragged into the query; the editor puts it where it is dropped. */
+function dragText(e: DragEvent, text: string): void {
+  e.dataTransfer?.setData('text/plain', text);
+  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'copy';
+}
+
+watch(
+  () => props.ctx.doc.value.selectedLayers[0],
+  () => {
+    if (!view || view.state.doc.toString() !== lastStarter) return;
+    const list = currentTables();
+    tables.value = list;
+    lastStarter = starter(list);
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: lastStarter } });
+  },
+);
 
 /** Puts `text` at the cursor (replacing a selection) and gives the editor the focus. */
 function insert(text: string): void {
@@ -137,11 +186,16 @@ onMounted(async () => {
   if (!host.value) return;
   const list = currentTables();
   tables.value = list;
+  lastStarter = starter(list);
+  queryText.value = lastStarter;
   view = new EditorView({
     parent: host.value,
-    doc: starter(list),
+    doc: lastStarter,
     extensions: [
       basicSetup,
+      EditorView.updateListener.of((u) => {
+        if (u.docChanged) queryText.value = u.state.doc.toString();
+      }),
       schemaSlot.of(sql({ schema: schema(list), upperCaseKeywords: true })),
       themeSlot.of(props.ctx.theme.value === 'dark' ? oneDark : []),
       Prec.highest(keymap.of([{ key: 'Mod-Enter', run: () => (void run(), true) }, { key: 'Shift-Enter', run: () => (void run(), true) }])),
@@ -199,10 +253,10 @@ onBeforeUnmount(() => {
     <SplitterPanel :default-size="35" :min-size="10" class="pane">
       <ul class="tables" aria-label="Tables">
         <li v-for="t in tables" :key="t.name">
-          <CollapsibleRoot>
+          <CollapsibleRoot :open="isOpen(t.name)" @update:open="(o: boolean) => setOpen(t.name, o)">
             <div class="table-row">
               <CollapsibleTrigger class="twisty" :aria-label="`Columns of ${t.name}`">▸</CollapsibleTrigger>
-              <button type="button" class="name" title="Insert the table's name" @click="insert(sqlIdentifier(t.name))">
+              <button type="button" class="name" title="Insert the table's name, or drag it into the query" draggable="true" @dragstart="dragText($event, sqlIdentifier(t.name))" @click="insert(sqlIdentifier(t.name))">
                 <code>{{ t.name }}</code>
               </button>
               <span class="muted">{{ t.label }}, {{ t.rows.toLocaleString() }} rows, {{ t.columns.length }} columns</span>
@@ -214,7 +268,7 @@ onBeforeUnmount(() => {
             <CollapsibleContent>
               <ul class="columns" :aria-label="`Columns of ${t.name}`">
                 <li v-for="c in t.columns" :key="c.name">
-                  <button type="button" class="name" title="Insert the column's name" @click="insert(sqlIdentifier(c.name))">
+                  <button type="button" class="name" title="Insert the column's name, or drag it into the query" draggable="true" @dragstart="dragText($event, sqlIdentifier(c.name))" @click="insert(sqlIdentifier(c.name))">
                     <code>{{ c.name }}</code>
                   </button>
                   <span class="badge" :class="c.type">{{ columnSummary(c) }}</span>
