@@ -19,6 +19,7 @@ The SpaceMouse driver does not know about navigation, and navigation does not kn
 ## Planned
 
 - **`catalog`**: STAC search and spatial queries, once that work is merged.
+- **Adaptive-mesh data** (octree inversions, locally refined models): not planned; see `docs/amr.md` for how it would fit.
 - **A DEM source for any ArcGIS ImageServer:** the DEM layer in `src/remote/dem/` is written for one service (its URL, extent and pixel size); with those as options it can join `remote`.
 
 Staying in the app for now:
