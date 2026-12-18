@@ -16,12 +16,12 @@ import type { DataLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataType, type OpenedData } from '../data/dataTypes';
 import { cellValue, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import type { Selection } from '@data-exp-lab/geo';
-import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
+import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
-import { computeFootprint, crsName, type Footprint, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform } from '@data-exp-lab/geo';
+import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
 import { loadSceneTransform } from '../geo/sceneCrs.ts';
 import type { Box } from '@data-exp-lab/core';
 import {
@@ -101,6 +101,8 @@ export interface PointsStatus {
 
 export interface ImageStatus {
   bands: number;
+  /** Drawn from tiles; only a single image can be drawn at its own heights. */
+  tiled: boolean;
   /** For a tiled image, as far as is known at opening (its statistics, or its coarsest overview). */
   valueRange: [number, number] | null;
 }
@@ -186,6 +188,8 @@ interface LayerEntry {
   data: LayerStatus['data'];
   error: string;
   image?: ImageStatus;
+  /** A single (untiled) image's raster, and the height field last made from it, by its settings and extent. */
+  raster?: { raster: GeoRaster; toRaster: ToRasterCrs; heights?: { key: string; target: DrapeTarget | null } };
   /** A drilled hole and the set it belongs to. */
   hole?: { hole: Hole; set: HoleSet };
   /** For a layout's `data` entry: its data type, and what it read once loaded. */
@@ -916,7 +920,7 @@ export class SceneEngine {
             onChange: () => this.render(),
             onError: (message) => console.warn(`${entry.info.id}: ${message}`),
           });
-          entry.image = { bands: data.tiles.bands, valueRange: data.tiles.valueRange };
+          entry.image = { bands: data.tiles.bands, tiled: true, valueRange: data.tiles.valueRange };
           view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
           this.attachView(entry, view);
           view.setView(this.tileView(entry.info.id));
@@ -932,8 +936,9 @@ export class SceneEngine {
           if (fresh) view.dispose();
           throw err;
         }
-        entry.image = { bands: data.raster.bands.length, valueRange: data.raster.bands.length <= 2 ? rasterValueRange(data.raster) : null };
-        view.setDrapeTarget(this.drapeTargetFor(this.store.doc.layers[entry.info.id]));
+        entry.image = { bands: data.raster.bands.length, tiled: false, valueRange: data.raster.bands.length <= 2 ? rasterValueRange(data.raster) : null };
+        entry.raster = { raster: data.raster, toRaster };
+        view.setDrapeTarget(this.imageTargetFor(entry));
         if (fresh) this.attachView(entry, view);
         else this.applyColoring(entry);
         break;
@@ -1213,7 +1218,7 @@ export class SceneEngine {
         if (has('visible')) view.setVisible(s.visible);
         if ((has('visible') || has('drapeTarget') || has('elevation')) && view instanceof TiledImageLayer) view.setView(this.tileView(entry.info.id));
         if (has('opacity')) view.setOpacity(s.opacity);
-        if (has('drapeTarget') || has('elevation')) view.setDrapeTarget(this.drapeTargetFor(s));
+        if (has('drapeTarget') || has('elevation') || has('height')) view.setDrapeTarget(view instanceof ImageLayer ? this.imageTargetFor(entry) : this.drapeTargetFor(s));
         if (has('colormap') || has('range')) this.applyColoring(entry);
         return;
       case 'hole':
@@ -1381,6 +1386,25 @@ export class SceneEngine {
     return elevation === null ? (this.flatTarget ?? targets[0] ?? null) : this.flatAt(elevation);
   }
 
+  /**
+   * Where an image is drawn: its own height field when it has a height setting and one band (over
+   * the data's extent, as the flat plane covers), else its drape target. The field is kept while
+   * the settings and the extent stay the same, so the layer keeps its mesh.
+   */
+  private imageTargetFor(entry: LayerEntry): DrapeTarget | null {
+    const s = this.store.doc.layers[entry.info.id];
+    const flat = this.flatTarget;
+    if (s?.kind !== 'image' || !s.height || !entry.raster || entry.raster.raster.bands.length > 2 || !flat) return this.drapeTargetFor(s);
+    const { xmin, ymin, nx, ny, dx, dy } = flat.grid;
+    const extent = { xmin, ymin, xmax: xmin + (nx - 1) * dx, ymax: ymin + (ny - 1) * dy };
+    const key = JSON.stringify([s.height.scale, s.height.offset, extent]);
+    if (entry.raster.heights?.key !== key) {
+      const grid = rasterHeightField(entry.raster.raster, entry.raster.toRaster, extent, s.height);
+      entry.raster.heights = { key, target: grid && { id: `height:${entry.info.id}`, label: `${entry.info.label}, by value`, grid } };
+    }
+    return entry.raster.heights.target ?? this.drapeTargetFor(s);
+  }
+
   /** The flat plane at `elevation` feet; the same object for the same height, so layers keep their meshes. */
   private flatAt(elevation: number): DrapeTarget | null {
     const flat = this.flatTarget;
@@ -1405,7 +1429,8 @@ export class SceneEngine {
   private redrape(): void {
     const doc = this.store.doc;
     for (const entry of this.entries.values()) {
-      if (entry.view instanceof LineLayer || entry.view instanceof ImageLayer || entry.view instanceof TiledImageLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
+      if (entry.view instanceof ImageLayer) entry.view.setDrapeTarget(this.imageTargetFor(entry));
+      else if (entry.view instanceof LineLayer || entry.view instanceof TiledImageLayer) entry.view.setDrapeTarget(this.drapeTargetFor(doc.layers[entry.info.id]));
     }
   }
 

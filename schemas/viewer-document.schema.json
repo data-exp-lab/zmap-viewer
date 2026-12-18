@@ -279,7 +279,7 @@
     "imageLayer": {
       "type": "object",
       "description": "A geo-registered image draped on a surface.",
-      "required": ["kind", "visible", "opacity", "drapeTarget", "elevation", "colormap", "range"],
+      "required": ["kind", "visible", "opacity", "drapeTarget", "elevation", "colormap", "range", "height"],
       "additionalProperties": false,
       "properties": {
         "kind": {
@@ -310,6 +310,18 @@
           "oneOf": [
             { "type": "null" },
             { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          ]
+        },
+        "height": {
+          "description": "For a one-band image: drawn at its own values as heights, value × scale + offset feet, in place of draping (scale is not 0). Null to drape. Images saved without it are draped.",
+          "oneOf": [
+            { "type": "null" },
+            {
+              "type": "object",
+              "required": ["scale", "offset"],
+              "additionalProperties": false,
+              "properties": { "scale": { "type": "number" }, "offset": { "type": "number" } }
+            }
           ]
         }
       }

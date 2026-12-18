@@ -120,7 +120,7 @@ describe('documentFor', () => {
     expect(Object.keys(doc.remote)).toEqual(['dem']);
     expect(doc.layers[STATE_LINES]).toMatchObject({ drapeTarget: null, color: '#0d0d0d' });
     // A points layer is not something to drape on.
-    expect(doc.layers.photo).toEqual({ kind: 'image', visible: false, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null });
+    expect(doc.layers.photo).toEqual({ kind: 'image', visible: false, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null, height: null });
     expect(ignored.sort()).toEqual(['b', 'dem', 'gone', 'other']);
   });
 
@@ -313,5 +313,20 @@ describe('saved views', () => {
     await expect(parseViewHash('#view=AAAA')).rejects.toThrow();
     expect(() => parseView('{')).toThrow(/not JSON/);
     expect(() => parseView('{"v":2}')).toThrow(/missing/);
+  });
+});
+
+describe('image heights', () => {
+  it('validates the height setting and reads images saved without one as draped', () => {
+    const d = emptyDocument();
+    d.layers.dem = defaultLayerSettings('image');
+    expect(validateDocument(structuredClone({ ...d, layers: { dem: { ...d.layers.dem, height: { scale: 3.28084, offset: -10 } } } })).layers.dem).toMatchObject({
+      height: { scale: 3.28084, offset: -10 },
+    });
+    expect(() => validateDocument({ ...d, layers: { dem: { ...d.layers.dem, height: { scale: 0, offset: 0 } } } })).toThrow(/scale/);
+    expect(() => validateDocument({ ...d, layers: { dem: { ...d.layers.dem, height: { scale: 1 } } } })).toThrow(/height/);
+    const { height: _, ...old } = d.layers.dem as unknown as Record<string, unknown>;
+    const upgraded = upgradeDocument({ ...d, layers: { dem: old } }) as ViewerDocument;
+    expect(validateDocument(upgraded).layers.dem).toMatchObject({ height: null });
   });
 });

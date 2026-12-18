@@ -27,6 +27,7 @@ export {
   type DrapeImageOptions,
   type ImageTexture,
 } from './imageDrape.ts';
+export { MAX_HEIGHT_NODES, rasterHeightField, type HeightFieldOptions } from './heightField.ts';
 export { lineTriangle } from './pick.ts';
 export { nearestSegment, segmentDistance, type ScreenSegment } from './pickSegments.ts';
 export { percentileRange, percentiles, pointBounds, TOP_PERCENTILE, vertexCells, type PointCloudData } from './points.ts';

@@ -97,6 +97,7 @@ The bar down the left side opens panels:
 - **Layers** lists every layer, grouped by where it came from: the dataset's surfaces and images, layers added at run time (from Python, a file or an analysis), the reference state and county lines, and the remote layers.
   - The checkbox on a row shows or hides it. The checkbox on a group does so for the whole group.
   - Click a row to select it. Ctrl/Cmd-click adds or removes one; Shift-click selects a range.
+  - **Height from values:** a one-band image that is read whole (a DEM GeoTIFF, say) can be drawn at its own values as heights in place of draping: turn on *Height from values* in its properties and set the scale (feet per unit: 3.28084 for metres) and an offset in feet. It covers the data's extent, as the flat plane does.
   - **Groups:** select layers and press Ctrl+G (Cmd+G) to put them in a named group, listed first under Groups. A group's checkbox shows or hides its layers, clicking its name selects them all, double-clicking renames it, and × (or Ctrl+Shift+G with the group selected) ungroups it. Groups are part of the document, so saved views and links keep them.
   - Below the list are the selected layers' properties. For one layer, that is all its settings (for a remote layer, also its fetch controls). For several, it is the settings they share, marked "mixed" where they differ.
 - **Scene** holds the vertical exaggeration and the coloring.

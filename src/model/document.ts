@@ -121,6 +121,18 @@ export interface ImageSettings {
   colormap: ColormapName;
   /** The values the colormap spans, low to high; null for the image's own range. */
   range: [number, number] | null;
+  /**
+   * For a one-band image: drawn at its own values as heights, `value × scale + offset` feet, in place
+   * of draping. Null to drape.
+   */
+  height: ImageHeight | null;
+}
+
+export interface ImageHeight {
+  /** Feet per unit of the image's values: 1 for feet, 3.28084 for metres. */
+  scale: number;
+  /** Feet added after scaling. */
+  offset: number;
 }
 
 /** Where a hole's collar is: its elevation from the hole's tables, or from the DEM at the collar. */
@@ -182,7 +194,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     surface: { kind: 'surface', visible: true, opacity: 1 },
     points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP, colorBy: null, range: null },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
-    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null },
+    image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null, height: null },
     hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file' },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
@@ -301,7 +313,14 @@ function checkLayer(x: unknown, path: string): void {
       check(o.elevation === null || (typeof o.elevation === 'number' && Number.isFinite(o.elevation)), `${path}.elevation`, 'not a number or null');
       return;
     case 'image':
-      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation', 'colormap', 'range'], path);
+      exactKeys(o, ['kind', 'visible', 'opacity', 'drapeTarget', 'elevation', 'colormap', 'range', 'height'], path);
+      if (o.height !== null) {
+        check(isObject(o.height), `${path}.height`, 'not an object or null');
+        const h = o.height as Record<string, unknown>;
+        exactKeys(h, ['scale', 'offset'], `${path}.height`);
+        check(typeof h.scale === 'number' && Number.isFinite(h.scale) && h.scale !== 0, `${path}.height.scale`, 'not a finite number other than 0');
+        check(typeof h.offset === 'number' && Number.isFinite(h.offset), `${path}.height.offset`, 'not a finite number');
+      }
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
       check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
@@ -443,7 +462,10 @@ function withPointColoring(d: Record<string, unknown>): Record<string, unknown> 
   if (!isObject(d.layers)) return d;
   const layers: Record<string, unknown> = {};
   for (const [id, l] of Object.entries(d.layers as Record<string, unknown>)) {
-    layers[id] = isObject(l) && l.kind === 'points' && !('colorBy' in l) && !('range' in l) ? { ...l, colorBy: null, range: null } : l;
+    if (isObject(l) && l.kind === 'points' && !('colorBy' in l) && !('range' in l)) layers[id] = { ...l, colorBy: null, range: null };
+    // Images saved before they could be drawn at their own heights are draped.
+    else if (isObject(l) && l.kind === 'image' && !('height' in l)) layers[id] = { ...l, height: null };
+    else layers[id] = l;
   }
   return { ...d, layers };
 }

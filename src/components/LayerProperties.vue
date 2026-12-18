@@ -72,6 +72,21 @@ const pointsColoredBy = computed(() => {
 const pointsChannel = computed(() => pointChannels.value.find((c) => c.name === pointsColoredBy.value) ?? null);
 const anyPoints = computed(() => selected.value.some((s) => s.settings.kind === 'points'));
 /** Point layers set a range only for a numeric channel, and categories have no colormap. */
+/** Every selected layer is a single one-band image, which can be drawn at its own values as heights. */
+const heightable = computed(() => selected.value.every((s) => s.settings.kind === 'image' && s.layer.image && !s.layer.image.tiled && s.layer.image.bands <= 2));
+/** The selected images' height setting: null (draped), one setting they share, or mixed. */
+const heightField = computed(() => fields.value.find((f) => f.key === 'height'));
+const heightOn = computed(() => heightField.value !== undefined && heightField.value.value !== null && !mixed(heightField.value.value));
+function setHeight(on: boolean): void {
+  setAll('height', on ? { scale: 1, offset: 0 } : null);
+}
+function setHeightPart(key: 'scale' | 'offset', text: string): void {
+  const h = heightField.value?.value as { scale: number; offset: number } | null | undefined;
+  const v = Number(text);
+  if (!h || text.trim() === '' || !Number.isFinite(v) || (key === 'scale' && v === 0)) return;
+  setAll('height', { ...h, [key]: v });
+}
+
 const pointsHide = (key: string): boolean => {
   if (!anyPoints.value) return false;
   if (key === 'colorBy') return pointChannels.value.length === 0;
@@ -83,7 +98,10 @@ const pointsCategories = computed(() => (pointsChannel.value?.type === 'category
 
 const fields = computed(() => {
   const out = sharedFields(selected.value.map((s) => s.settings)).filter(
-    (f) => !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')) && !pointsHide(f.key),
+    (f) =>
+      !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')) &&
+      !pointsHide(f.key) &&
+      !(f.key === 'height' && !heightable.value),
   );
   // What the colors follow comes before how: a point layer's channel before its colormap.
   const by = out.findIndex((f) => f.key === 'colorBy');
@@ -335,7 +353,23 @@ const dataNote = computed(() => {
           <div class="ends"><span>{{ legend.lo }}</span><span>{{ legend.hi }}</span></div>
         </div>
       </template>
-      <template v-else-if="f.key === 'drapeTarget' && surfaceTargets.length">
+      <template v-else-if="f.key === 'height'">
+        <label class="row">
+          <input type="checkbox" :checked="heightOn" :indeterminate="mixed(f.value)" @change="setHeight(el($event).checked)" />
+          <span title="Draw the image at its own values as heights, value × scale + offset feet, in place of draping it">Height from values</span>
+        </label>
+        <template v-if="heightOn">
+          <label class="row">
+            <span title="Feet per unit of the values: 1 for feet, 3.28084 for metres">Scale, ft per unit</span>
+            <input type="number" step="any" :value="(f.value as { scale: number }).scale" @change="setHeightPart('scale', el($event).value)" />
+          </label>
+          <label class="row">
+            <span>Offset, ft</span>
+            <input type="number" step="any" :value="(f.value as { offset: number }).offset" @change="setHeightPart('offset', el($event).value)" />
+          </label>
+        </template>
+      </template>
+      <template v-else-if="f.key === 'drapeTarget' && surfaceTargets.length && !heightOn">
         <label class="row">
           <input type="checkbox" :checked="draped(f.value)" :indeterminate="mixed(f.value)" @change="setDraped(el($event).checked)" />
           <span>Drape on a surface</span>
@@ -348,7 +382,7 @@ const dataNote = computed(() => {
           </select>
         </label>
       </template>
-      <label v-else-if="f.key === 'elevation' && !draped(drapeField?.value)" class="row">
+      <label v-else-if="f.key === 'elevation' && !draped(drapeField?.value) && !heightOn" class="row">
         <span>Elevation, ft</span>
         <input
           type="number"
