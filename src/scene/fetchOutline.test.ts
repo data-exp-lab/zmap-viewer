@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
-import type { Point2 } from './footprint';
+import type { Point2 } from '@data-exp-lab/core';
 
 /** Scene = 3857 shifted by (100, 200). */
 const transform = {

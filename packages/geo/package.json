@@ -1,0 +1,19 @@
+{
+  "name": "@data-exp-lab/geo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Coordinate systems and datums (proj4, the NAD27 grid shift), geo-registered rasters, GeoTIFF and COG tiles, view footprints and tile planning, selections and GeoJSON.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@data-exp-lab/core": "0.1.0",
+    "@data-exp-lab/formats": "0.1.0",
+    "@types/geojson": "^7946.0.16",
+    "geotiff": "^3.0.5",
+    "proj4": "^2.23.0"
+  }
+}

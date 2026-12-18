@@ -1,6 +1,6 @@
-import type { TileLevel } from '../geo/geotiff';
-import { crsToPixel, type ToRasterCrs } from '../geo/raster';
-import type { Footprint } from './footprint';
+import type { TileLevel } from './geotiff.ts';
+import { crsToPixel, type ToRasterCrs } from './raster.ts';
+import type { Footprint } from './footprint.ts';
 
 /**
  * Largest mosaic side, pixels: a 2048² RGBA mosaic is 16 MB in memory and as much again on the

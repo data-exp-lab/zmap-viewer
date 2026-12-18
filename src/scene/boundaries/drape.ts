@@ -1,4 +1,4 @@
-import type { SceneTransform } from '../../geo/crs';
+import type { SceneTransform } from '@data-exp-lab/geo';
 import { cellZ, type RegularGrid } from '@data-exp-lab/formats';
 import type { Vec3 } from '../layers';
 

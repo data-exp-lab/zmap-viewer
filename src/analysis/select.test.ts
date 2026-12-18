@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RegularGrid } from '@data-exp-lab/formats';
-import { validateSelection, MAX_RING_VERTICES, type Selection } from '../model/selection';
+import { MAX_RING_VERTICES, type Selection, validateSelection } from '@data-exp-lab/geo';
 import { gridMask, maskedStats, pointsMask, selectionContains } from './select';
 
 // 4 x 3 nodes, x 0..30, y 0..20; z = node index; node (3, 2) empty.

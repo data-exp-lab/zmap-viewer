@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from '../../scripts/lib/tiff.ts';
 import type { Fetch } from '../data/dataset';
 import { blobResponse } from '../data/range';
-import { openGeoTiff } from './geotiff';
+import { openGeoTiff } from '@data-exp-lab/geo';
 
 const W = 600;
 const H = 500;

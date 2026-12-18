@@ -4,7 +4,7 @@
  * of tiles) needs only a reader that returns one. A Cloud-Optimized GeoTIFF is read by
  * `openGeoTiff` in geotiff.ts.
  */
-import type { GeoTransform, RasterCrs } from './raster';
+import type { GeoTransform, RasterCrs } from './raster.ts';
 
 /** One level of a tiled image: the full image or one of its overviews. */
 export interface TileLevel {

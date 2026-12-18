@@ -6,7 +6,7 @@ import vtkImageData from '@kitware/vtk.js/Common/DataModel/ImageData';
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import type { ColormapName } from '../model/colormaps';
-import type { GeoRaster, ToRasterCrs } from '../geo/raster';
+import type { GeoRaster, ToRasterCrs } from '@data-exp-lab/geo';
 import type { DrapeTarget } from './boundaries/drape';
 import { applyImageLut, buildImageLut } from './colorMap';
 import { drapeImage, MAX_VALUE_NODES, rasterTexture, rasterValues, sampleValues, type ImageTexture } from './imageDrape';

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Footprint } from '../scene/footprint';
+import type { Footprint } from '@data-exp-lab/geo';
 import { layerDataSize, type LayerData } from '../data/layerData';
 import { coerceSetting, RemoteLayerController, type RemoteView } from './controller';
 import { POINT_MEMORY_BYTES, type Progress, type RemotePlan, type RemoteSource, type SettingField } from './types';

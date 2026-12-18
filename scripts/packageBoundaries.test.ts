@@ -1,6 +1,7 @@
 /**
  * Keeps packages/ honest, so each can be published or moved to its own repository as it is:
- * - a package imports only its own files, and other packages it declares in package.json;
+ * - a package imports only its own files, and other packages it declares in package.json (tests
+ *   may also use vitest and Node built-ins);
  * - an optional peer dependency (vtk.js) is imported only under the subpath that exports it
  *   (src/vtk/ for "./vtk"), and nothing else in the package reaches into that subpath;
  * - relative imports name the file (`./grid.ts`), so packages also load in Node-side scripts;
@@ -54,7 +55,10 @@ describe('packages', () => {
   for (const { dir, manifest } of packages) {
     describe(manifest.name, () => {
       const sources = files(join(dir, 'src'), (f) => f.endsWith('.ts'));
-      const declared = new Set([...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})]);
+      // A types-only package (@types/geojson) declares the module it describes (geojson).
+      const declared = new Set(
+        [...Object.keys(manifest.dependencies ?? {}), ...Object.keys(manifest.peerDependencies ?? {})].map((n) => n.replace(/^@types\/(?:(.+)__)?(.+)$/, (_, scope, rest) => (scope ? `@${scope}/${rest}` : rest))),
+      );
       const optional = new Set(Object.entries(manifest.peerDependenciesMeta ?? {}).filter(([, m]) => m.optional).map(([n]) => n));
       // Directories of subpath exports ("./vtk": "./src/vtk/index.ts" gives src/vtk/).
       const subpathDirs = Object.entries(manifest.exports)
@@ -88,8 +92,9 @@ describe('packages', () => {
             }
             const name = packageName(spec);
             if (file.endsWith('.test.ts') && name === 'vitest') continue;
-            if (spec.startsWith('node:')) problems.push(`${where}: ${spec} (packages run in browsers)`);
-            else if (!declared.has(name)) problems.push(`${where}: ${spec} is not in package.json`);
+            if (spec.startsWith('node:')) {
+              if (!file.endsWith('.test.ts')) problems.push(`${where}: ${spec} (packages run in browsers)`);
+            } else if (!declared.has(name)) problems.push(`${where}: ${spec} is not in package.json`);
             else if (optional.has(name) && !inSubpath(file)) problems.push(`${where}: optional ${name} outside a subpath export`);
           }
         }

@@ -1,8 +1,7 @@
 import { writeArrayBuffer } from 'geotiff';
 import { describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../../scripts/lib/synthetic';
-import { createSceneTransform } from '../../geo/crs';
-import type { Footprint } from '../../scene/footprint';
+import { createSceneTransform, type Footprint } from '@data-exp-lab/geo';
 import type { RemoteContext, RemoteFetch } from '../types';
 import { demSource } from './source';
 

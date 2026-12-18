@@ -1,6 +1,5 @@
 /** Plans an `exportImage` request against the ISGS statewide lidar DEM for a view footprint. */
-import type { SceneTransform } from '../../geo/crs';
-import type { Footprint } from '../../scene/footprint';
+import type { SceneTransform, Footprint } from '@data-exp-lab/geo';
 import { POINT_MEMORY_BYTES, type RemotePlan } from '../types';
 
 export const DEM_SERVICE_URL =

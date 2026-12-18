@@ -1,17 +1,16 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { makeSynthetic, SYNTHETIC_LAYOUT, SYNTHETIC_PRJ } from '../../scripts/lib/synthetic.ts';
-import {
-  CONUS_GRID_URL,
-  createSceneTransform,
-  datumFamily,
-  loadSceneCrs,
-  loadSceneTransform,
-  normalizeWkt,
-  type SceneTransform,
-} from './crs.ts';
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { CONUS_GRID_URL, createSceneTransform, crsName, datumFamily, fetchSceneTransform, normalizeWkt, type SceneTransform } from './crs.ts';
+
+/** A WGS84 transverse Mercator in US feet, as the viewer's synthetic dataset uses. */
+const SYNTHETIC_PRJ =
+  'PROJCS["Synthetic_Transverse_Mercator",' +
+  'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],' +
+  'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],' +
+  'PROJECTION["Transverse_Mercator"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],' +
+  'PARAMETER["Central_Meridian",-88.3],PARAMETER["Scale_Factor",1.0],' +
+  'PARAMETER["Latitude_Of_Origin",39.3],' +
+  'UNIT["Foot_US",0.3048006096012192]]';
 
 function stateplane(year: 1927 | 1983, spheroid: string, falseEasting: number): string {
   return (
@@ -190,41 +189,22 @@ describe('normalizeWkt', () => {
   });
 });
 
-describe('loading from a layout', () => {
-  let dir = '';
-  beforeAll(() => {
-    dir = mkdtempSync(join(tmpdir(), 'crs-'));
-    makeSynthetic(dir, { nx: 4, ny: 4 });
-  });
-  afterAll(() => rmSync(dir, { recursive: true, force: true }));
-
-  const serveDir = async (url: string): Promise<Response> => new Response(readFileSync(join(dir, url.replace('data/', ''))));
-
-  it('loads the synthetic dataset as exact', async () => {
-    expect(await loadSceneCrs(SYNTHETIC_LAYOUT, 'data/', serveDir)).toContain('Synthetic_Transverse_Mercator');
-    const t = await loadSceneTransform(SYNTHETIC_LAYOUT, 'data/', serveDir);
-    expect(t.datumStatus).toBe('exact');
-  });
-
-  it('reports a missing .prj', async () => {
-    const missing = async (): Promise<Response> => new Response(null, { status: 404 });
-    await expect(loadSceneTransform(SYNTHETIC_LAYOUT, 'data/', missing)).rejects.toThrow('HTTP 404');
-  });
-
-  it('downloads the grid for NAD27', async () => {
+describe('fetchSceneTransform', () => {
+  it('downloads the grid for NAD27 only', async () => {
     const urls: string[] = [];
-    const t = await loadSceneTransform(SYNTHETIC_LAYOUT, 'data/', async (url) => {
+    const serve = async (url: string): Promise<Response> => {
       urls.push(url);
-      return new Response(url === CONUS_GRID_URL ? grid() : NAD27);
-    });
-    expect(urls).toEqual([`data/${SYNTHETIC_LAYOUT.prjPath}`, CONUS_GRID_URL]);
-    expect(t.datumStatus).toBe('grid-shift');
+      return new Response(grid());
+    };
+    expect((await fetchSceneTransform(NAD83, serve)).datumStatus).toBe('approx-nad83');
+    expect(urls).toEqual([]);
+    expect((await fetchSceneTransform(NAD27, serve)).datumStatus).toBe('grid-shift');
+    expect(urls).toEqual([CONUS_GRID_URL]);
   });
 
   it('warns if the grid cannot be downloaded', async () => {
-    const t = await loadSceneTransform(SYNTHETIC_LAYOUT, 'data/', async (url) => {
-      if (url === CONUS_GRID_URL) throw new Error('offline');
-      return new Response(NAD27);
+    const t = await fetchSceneTransform(NAD27, async () => {
+      throw new Error('offline');
     });
     expect(t.datumStatus).toBe('unknown-shift');
     expect(t.datumWarning).toContain('offline');
@@ -233,7 +213,6 @@ describe('loading from a layout', () => {
 
 describe('crsName', () => {
   it('reads the name of a projected or geographic system', async () => {
-    const { crsName } = await import('./crs');
     expect(crsName('PROJCS["My_Projection",GEOGCS["GCS_X",DATUM["D_X"]]]')).toBe('My_Projection');
     expect(crsName(' GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984"]]')).toBe('GCS_WGS_1984');
     expect(crsName('nonsense')).toBe('');

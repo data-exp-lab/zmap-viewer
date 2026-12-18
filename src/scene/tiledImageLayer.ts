@@ -1,13 +1,9 @@
 import type vtkActor from '@kitware/vtk.js/Rendering/Core/Actor';
-import type { TileSource } from '../geo/geotiff';
-import type { ToRasterCrs } from '../geo/raster';
+import { type Footprint, planTiles, type TileKey, TileLoader, type TilePlan, type TileSource, type ToRasterCrs } from '@data-exp-lab/geo';
 import type { DrapeTarget } from './boundaries/drape';
-import type { Footprint } from './footprint';
 import { ImageLayer } from './imageLayer';
 import type { Vec3 } from './layers';
-import { TileLoader, type TileKey } from './tileLoader';
 import { TileMosaic } from './tileMosaic';
-import { planTiles, type TilePlan } from './tilePlan';
 import type { ColormapName } from '../model/colormaps';
 
 /** Tiles of the coarsest level are always wanted, as a fallback, when there are at most this many. */

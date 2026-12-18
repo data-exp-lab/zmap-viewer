@@ -1,4 +1,4 @@
-import type { TileData, TileSource } from '../geo/geotiff';
+import type { TileData, TileSource } from './geotiff.ts';
 
 export type TileKey = [level: number, tx: number, ty: number];
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clipToBox, computeFootprint, type CameraState, type FootprintInput, type Point2 } from './footprint';
+import { clipToBox, computeFootprint, type CameraState, type FootprintInput, type Point2 } from './footprint.ts';
 
 const FOOT = 0.3048;
 

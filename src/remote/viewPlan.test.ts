@@ -1,8 +1,8 @@
 import proj4 from 'proj4';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYNTHETIC_PRJ } from '../../scripts/lib/synthetic.ts';
-import { createSceneTransform, type SceneTransform } from '../geo/crs';
-import { computeFootprint, DEFAULT_GROUND_FT, type Box, type CameraState } from '../scene/footprint';
+import { computeFootprint, createSceneTransform, DEFAULT_GROUND_FT, type FootprintCamera as CameraState, type SceneTransform } from '@data-exp-lab/geo';
+import type { Box } from '@data-exp-lab/core';
 import type { Vec3 } from '../scene/layers';
 import { DEM_MAX_HEIGHT, DEM_MAX_WIDTH, planDem } from './dem/plan';
 import { EptCache, type Bounds3 } from './ept/ept';

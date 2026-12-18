@@ -30,6 +30,7 @@
     "@codemirror/view": "^6.44.3",
     "@data-exp-lab/core": "0.1.0",
     "@data-exp-lab/formats": "0.1.0",
+    "@data-exp-lab/geo": "0.1.0",
     "@data-exp-lab/navigation": "0.1.0",
     "@data-exp-lab/spacemouse": "0.1.0",
     "@kitware/vtk.js": "^38.2.17",

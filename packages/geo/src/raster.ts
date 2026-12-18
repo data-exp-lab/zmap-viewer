@@ -4,7 +4,7 @@
  * (geotiff.ts) reads one; see docs/data-types.md.
  */
 import type { RegularGrid } from '@data-exp-lab/formats';
-import { normalizeWkt, type SceneTransform } from './crs';
+import { normalizeWkt, type SceneTransform } from './crs.ts';
 
 /**
  * Pixel to CRS, as GDAL's geotransform: the corner of pixel (col, row) is at

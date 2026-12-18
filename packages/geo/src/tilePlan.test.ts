@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { TileLevel } from '../geo/geotiff';
-import { planTiles } from './tilePlan';
+import type { TileLevel } from './geotiff.ts';
+import { planTiles } from './tilePlan.ts';
 
 /** A 4096 × 4096 image of 1-unit pixels over x 0–4096, y 0–4096 (north up), in the scene's CRS, with 256-pixel tiles. */
 const levels: TileLevel[] = [0, 1, 2, 3, 4].map((k) => {
