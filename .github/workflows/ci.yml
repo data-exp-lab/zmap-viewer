@@ -26,3 +26,18 @@ jobs:
       - run: npm test
       - run: npm run synth
       - run: npm run build
+
+  # The notebook widget's Python side: runs beside the job above, so CI takes no longer.
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run build:widget
+      - uses: astral-sh/setup-uv@v10
+      - working-directory: python
+        run: uv run --with pytest --with numpy --with-editable . pytest -q tests
