@@ -41,6 +41,18 @@ log = logging.getLogger(__name__)
 Change = dict[str, Any]
 
 
+def _with_point_coloring(view: Any) -> Any:
+    """A saved view from before point layers could be colored by a channel colors them by elevation, as the viewer reads it."""
+    if not isinstance(view, dict) or view.get("v") != 2 or not isinstance(view.get("layers"), dict):
+        return view
+    layers = {}
+    for id, layer in view["layers"].items():
+        if isinstance(layer, dict) and layer.get("kind") == "points" and "colorBy" not in layer and "range" not in layer:
+            layer = {**layer, "colorBy": None, "range": None}
+        layers[id] = layer
+    return {**view, "layers": layers}
+
+
 def _load_schema() -> dict:
     path = STATIC / "viewer-document.schema.json"
     if not path.is_file():
@@ -457,6 +469,7 @@ class ZmapViewer(anywidget.AnyWidget):
             if path.stat().st_size > MAX_DOCUMENT_BYTES:
                 raise ValueError(f"{path}: larger than the 1 MB limit for a saved view")
             view = json.loads(path.read_text())
+        view = _with_point_coloring(view)
         jsonschema.validate(view, self._schema)
         return copy.deepcopy(view)
 

@@ -116,6 +116,34 @@
           }
         }
       }
+    },
+    "data": {
+      "type": "array",
+      "description": "Data read by data types that plugins contribute, each shown as one layer (see docs/data-plugins.md). Ids must be unique and differ from the other layers' ids; only validateLayout checks that.",
+      "items": {
+        "type": "object",
+        "required": ["id", "label", "type", "files"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "pattern": "^[a-z0-9_]+$", "description": "Stable id of the layer." },
+          "label": { "type": "string", "minLength": 1, "description": "Name shown in the viewer." },
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z0-9-]+$",
+            "description": "The data type's id. Built in: point-table, a delimited text table (CSV, TSV) of points, one row each."
+          },
+          "files": {
+            "type": "array",
+            "minItems": 1,
+            "items": { "type": "string", "minLength": 1 },
+            "description": "Paths relative to the dataset directory; they may not leave it."
+          },
+          "options": {
+            "type": "object",
+            "description": "The data type's own options. For point-table: delimiter (one character), x, y, z or lon, lat (column names; found from the names when left out), and unit (\"ft\" or \"m\") of z."
+          }
+        }
+      }
     }
   }
 }

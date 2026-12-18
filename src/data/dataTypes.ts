@@ -1,0 +1,54 @@
+/**
+ * Data types: how a kind of data (a table of sample points, an octree point cloud, ...) is read
+ * into a layer and offered for analysis. Plugins contribute them (`ViewerPlugin.dataTypes`); a
+ * dataset names one per entry of its layout's `data`. See docs/data-plugins.md.
+ *
+ * Every data type gives its rows as a {@link ColumnTable}, the common form for analysis: it
+ * becomes an Apache Arrow table with `toArrow`, which DuckDB, deck.gl and Python read.
+ */
+import type { Fetch } from '@data-exp-lab/core';
+import type { Selection, SceneTransform } from '@data-exp-lab/geo';
+import type { LayerData, LayerKind } from '@data-exp-lab/layers';
+import { rowRecord, type ColumnTable } from '@data-exp-lab/tables';
+import type { LayerSettings } from '../model/document.ts';
+
+export interface DataReadContext {
+  /** Reads a file of the dataset, by its path inside the dataset directory. */
+  read(path: string, init?: Parameters<Fetch>[1]): Promise<Response>;
+  /** The scene's coordinate system, or null if the dataset has none (or it did not load). */
+  transform: SceneTransform | null;
+}
+
+export interface OpenedData {
+  /** What the layer draws. */
+  data: LayerData;
+  /** Every row read, including any not drawn. */
+  table: ColumnTable;
+  /** The table row each drawn item (point) comes from, in order. */
+  rowOf: Int32Array;
+  /** A mask over the drawn items: 1 where `selection` contains the item. */
+  mask(selection: Selection): Uint8Array;
+  /** What was read but left out, and why; for the console. */
+  warnings: string[];
+}
+
+export interface DataType {
+  /** What layouts name in `type`; [a-z0-9-]+. */
+  id: string;
+  title: string;
+  description?: string;
+  /** How its layers are drawn: the layer kind its data is. */
+  kind: LayerKind;
+  /** File extensions it reads, lower case without the dot; for offering it for files. */
+  extensions?: string[];
+  /** Settings its layers start with, over the kind's defaults. */
+  defaults?: Partial<LayerSettings>;
+  /** Reads `files` (paths in the dataset) with the layout's `options`, which it must check: they are untrusted. */
+  open(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): Promise<OpenedData>;
+}
+
+/** The record of drawn item `index`: its table row, by column name. Null when there is no such item. */
+export function itemRecord(opened: OpenedData, index: number): Record<string, number | string | null> | null {
+  if (!Number.isInteger(index) || index < 0 || index >= opened.rowOf.length) return null;
+  return rowRecord(opened.table, opened.rowOf[index]);
+}

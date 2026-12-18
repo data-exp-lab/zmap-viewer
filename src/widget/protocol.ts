@@ -1,4 +1,4 @@
-import { DocumentError, validateDocument, type Change, type ViewerDocument } from '../model/document';
+import { DocumentError, upgradeDocument, validateDocument, type Change, type ViewerDocument } from '../model/document';
 import type { DocumentStore } from '../model/store';
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
@@ -90,7 +90,7 @@ export function bindStore(store: DocumentStore, model: WidgetModel, opts: Bindin
         msg.names.forEach((name, i) => {
           if (typeof name === 'string' && buffers[i]) files.set(name, new File([buffers[i] as DataView<ArrayBuffer>], name));
         });
-        opts.onFiles(files, msg.view ? validateDocument(msg.view) : undefined);
+        opts.onFiles(files, msg.view ? validateDocument(upgradeDocument(msg.view)) : undefined);
       } else if (msg.type === 'changes' && Array.isArray(msg.changes)) {
         if (!loaded) throw new DocumentError('the viewer has not loaded its dataset yet');
         store.apply(msg.changes as Change[], KERNEL);
@@ -115,7 +115,7 @@ export function bindStore(store: DocumentStore, model: WidgetModel, opts: Bindin
         opts.layers.remove(msg.id);
       } else if (msg.type === 'view') {
         if (!loaded || !opts.layers) throw new DocumentError('the viewer has not loaded its dataset yet');
-        opts.layers.openView(validateDocument(msg.doc));
+        opts.layers.openView(validateDocument(upgradeDocument(msg.doc)));
       }
     } catch (err) {
       fail(err);

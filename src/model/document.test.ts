@@ -176,13 +176,20 @@ describe('upgradeDocument', () => {
     expect(doc.layers.a).toEqual({ kind: 'surface', visible: false, opacity: 0.5 });
     expect(doc.layers[STATE_LINES]).toEqual({ kind: 'lines', visible: true, color: '#111111', width: 4, drapeTarget: 'a', elevation: null });
     expect(doc.layers[COUNTY_LINES]).toMatchObject({ visible: false, drapeTarget: 'a' });
-    expect(doc.layers.dem).toEqual({ kind: 'points', visible: true, pointSize: 3, opacity: 0.7, colormap: 'Grayscale' });
+    expect(doc.layers.dem).toEqual({ kind: 'points', visible: true, pointSize: 3, opacity: 0.7, colormap: 'Grayscale', colorBy: null, range: null });
     expect(doc.remote.dem).toEqual({ outline: true, settings: { resolution: 2 } });
     expect(doc.camera).toEqual(camera);
   });
 
   it('opens version 1 saved views and links', async () => {
     expect(parseView(JSON.stringify(v1)).layers.a.visible).toBe(false);
+  });
+
+  it('gives version 2 point layers saved before channels elevation coloring', () => {
+    const old = { ...base(), layers: { dem: { kind: 'points', visible: true, pointSize: 2, opacity: 1, colormap: 'Grayscale' } } };
+    expect(validateDocument(upgradeDocument(old)).layers.dem).toMatchObject({ colorBy: null, range: null });
+    const bad = { ...base(), layers: { dem: { ...old.layers.dem, colorBy: 3, range: null } } };
+    expect(() => validateDocument(upgradeDocument(bad))).toThrow('colorBy');
   });
 
   it('leaves other input for validation to judge', () => {

@@ -77,6 +77,13 @@ describe('resolveLayout', () => {
     expect(() => validateLayout(layout, 'x')).not.toThrow();
     expect(layout.surfaces.every((s) => !('z-order' in s))).toBe(true);
   });
+
+  it('keeps data entries, and their ids from surfaces', () => {
+    const data = [{ id: 'a_shallow', label: 'Samples', type: 'point-table', files: ['points/s.csv'] }];
+    const { layout } = resolveLayout({ ...source, data }, files);
+    expect(layout.data).toEqual(data);
+    expect(layout.surfaces.find((s) => s.file === 'a_shallow')?.id).toBe('a_shallow_2');
+  });
 });
 
 describe('isCandidateFile', () => {

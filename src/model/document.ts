@@ -77,6 +77,10 @@ export interface PointsSettings {
   pointSize: number;
   opacity: number;
   colormap: ColormapName;
+  /** The channel the points are colored by (a column of their table); null for their elevation. */
+  colorBy: string | null;
+  /** For a numeric channel: the values the colormap spans; null for the channel's own range. */
+  range: [number, number] | null;
 }
 
 export interface LinesSettings {
@@ -164,7 +168,7 @@ export const DEFAULT_LINES: Readonly<Record<typeof STATE_LINES | typeof COUNTY_L
 export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Partial<SettingsOf<K>> = {}): SettingsOf<K> {
   const base: Record<LayerKind, LayerSettings> = {
     surface: { kind: 'surface', visible: true, opacity: 1 },
-    points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP },
+    points: { kind: 'points', visible: false, pointSize: DEFAULT_POINT_SIZE, opacity: 1, colormap: DEFAULT_COLORMAP, colorBy: null, range: null },
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
     image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null },
     hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file' },
@@ -267,10 +271,12 @@ function checkLayer(x: unknown, path: string): void {
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       return;
     case 'points':
-      exactKeys(o, ['kind', 'visible', 'pointSize', 'opacity', 'colormap'], path);
+      exactKeys(o, ['kind', 'visible', 'pointSize', 'opacity', 'colormap', 'colorBy', 'range'], path);
       check(inRange(o.pointSize, POINT_SIZE_RANGE), `${path}.pointSize`, `not a number in ${POINT_SIZE_RANGE.join('–')}`);
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
+      check(o.colorBy === null || (typeof o.colorBy === 'string' && o.colorBy.length <= 500), `${path}.colorBy`, 'not a string or null');
+      check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
       return;
     case 'lines':
       exactKeys(o, ['kind', 'visible', 'color', 'width', 'drapeTarget', 'elevation'], path);
@@ -366,9 +372,11 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
 /**
  * A document in the current shape. Version 1 kept surfaces, the two boundary line sets and the
  * remote layers apart; they become layers (the lines as {@link STATE_LINES} and {@link COUNTY_LINES},
- * which share v1's one drape target). Anything else is returned as is, for validation to judge.
+ * which share v1's one drape target). Point layers saved before `colorBy` and `range` existed get
+ * null for both. Anything else is returned as is, for validation to judge.
  */
 export function upgradeDocument(x: unknown): unknown {
+  if (isObject(x) && x.v === 2) return withPointColoring(x);
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -392,5 +400,15 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return { v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS } };
+  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS } });
+}
+
+/** Point layers saved before they could be colored by a channel color by elevation. */
+function withPointColoring(d: Record<string, unknown>): Record<string, unknown> {
+  if (!isObject(d.layers)) return d;
+  const layers: Record<string, unknown> = {};
+  for (const [id, l] of Object.entries(d.layers as Record<string, unknown>)) {
+    layers[id] = isObject(l) && l.kind === 'points' && !('colorBy' in l) && !('range' in l) ? { ...l, colorBy: null, range: null } : l;
+  }
+  return { ...d, layers };
 }

@@ -8,7 +8,7 @@ import { sampleGrid, type ZmapGrid } from '@data-exp-lab/formats';
 export const HOLE_FILES = { collars: 'holes/collars.csv', lithology: 'holes/lithology.csv', gamma: 'holes/gamma.csv' } as const;
 
 /** Lithology of each formation, shallowest first; the drift above them all. */
-const LITHOLOGY = ['Shale', 'Sandstone', 'Limestone', 'Shale', 'Dolomite', 'Sandstone', 'Shale', 'Limestone'];
+export const LITHOLOGY = ['Shale', 'Sandstone', 'Limestone', 'Shale', 'Dolomite', 'Sandstone', 'Shale', 'Limestone'];
 const DRIFT = 'Glacial drift';
 /** Typical gamma response, API units. */
 const GAMMA: Record<string, number> = { Shale: 115, Sandstone: 45, Limestone: 25, Dolomite: 18, [DRIFT]: 70 };
@@ -17,7 +17,7 @@ const STATUS = ['Producing', 'Plugged', 'Dry', 'Observation'];
 const GAMMA_STEP_FT = 10;
 
 /** A small deterministic generator (mulberry32). */
-function random(seed: number): () => number {
+export function random(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;

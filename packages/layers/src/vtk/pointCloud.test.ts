@@ -124,4 +124,35 @@ describe('PointCloudLayer', () => {
     ).toThrow(/3 position values for 2/);
     layer.dispose();
   });
+
+  it('colors by a numeric channel over its own or a set range, and by categories, across setData', () => {
+    const layer = new PointCloudLayer('samples', 'Samples');
+    const data = cloud(101, 0, [0, 0, 0]);
+    const grade = Float64Array.from({ length: 101 }, (_, i) => i * 10);
+    const lith = { name: 'lith', type: 'category' as const, codes: Int32Array.from({ length: 101 }, (_, i) => (i === 0 ? -1 : i % 2)), categories: ['Shale', 'Sand'] };
+    layer.setData({ ...data, channels: [{ name: 'grade', type: 'number', values: grade }, lith] });
+    const scalars = () => layer.actors[0].getMapper()!.getInputData().getPointData().getScalars();
+
+    layer.setColorBy('grade');
+    expect(layer.coloredBy?.name).toBe('grade');
+    expect(layer.colorRange).toEqual([20, 980]);
+    expect(scalars().getName()).toBe('grade');
+    layer.setColorBy('grade', [0, 100]);
+    expect(layer.lut.getMappingRange().map((v) => Number(v.toFixed(6)))).toEqual([0, 100]);
+
+    layer.setColorBy('lith');
+    expect(layer.colorRange).toBeNull();
+    expect(scalars().getNumberOfComponents()).toBe(3);
+    expect(Array.from(scalars().getData().slice(0, 3))).toEqual([128, 128, 128]);
+
+    layer.setColorBy('missing');
+    expect(layer.coloredBy).toBeNull();
+    expect(scalars().getName()).toBe('elevation');
+
+    layer.setColorBy('grade');
+    layer.setData(cloud(11, 0, [0, 0, 0]));
+    expect(layer.coloredBy).toBeNull();
+    expect(() => layer.setData({ ...data, channels: [{ name: 'short', type: 'number', values: new Float64Array(3) }] })).toThrow(/short has 3 values/);
+    layer.dispose();
+  });
 });

@@ -57,7 +57,7 @@ export function resolveLayout(
   }
   loaded.sort((a, b) => (a.z === b.z ? 0 : b.z - a.z));
 
-  const used = new Set<string>([...(source.images ?? []).map((im) => im.id), ...(source.holes ?? []).map((h) => h.id)]);
+  const used = new Set<string>([...(source.images ?? []).map((im) => im.id), ...(source.holes ?? []).map((h) => h.id), ...(source.data ?? []).map((d) => d.id)]);
   const surfaces: SurfaceLayout[] = loaded.map((f, k) => {
     const base = baseId(f.name);
     let id = base;
@@ -67,5 +67,6 @@ export function resolveLayout(
   });
   const images = source.images ? { images: source.images } : {};
   const holes = source.holes ? { holes: source.holes } : {};
-  return { layout: { gridDir: source.gridDir, prjPath: source.prjPath, surfaces, ...images, ...holes }, skipped };
+  const data = source.data ? { data: source.data } : {};
+  return { layout: { gridDir: source.gridDir, prjPath: source.prjPath, surfaces, ...images, ...holes, ...data }, skipped };
 }

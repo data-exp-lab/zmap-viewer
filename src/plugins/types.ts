@@ -1,11 +1,13 @@
 /**
  * What a plugin can add to the viewer: panels (in the side bar, the bottom dock), commands (in the
- * toolbar and the command list) and sections of the settings. The viewer's own panels and commands
+ * toolbar and the command list), sections of the settings, and data types (how a kind of data is
+ * read into a layer and offered for analysis; see src/data/dataTypes.ts). The viewer's own panels and commands
  * are plugins too (builtin.ts), so a new tool is added the same way whether or not it ships with
  * the viewer. Components get the {@link ViewerContext} as their `ctx` prop.
  */
 import type { Component, Ref } from 'vue';
 import type { SkippedFile } from '../data/autoLayout';
+import type { DataType } from '../data/dataTypes';
 import type { Change, ViewerDocument } from '../model/document';
 import type { RemoteSource } from '@data-exp-lab/remote';
 import type { DocumentStore } from '../model/store';
@@ -89,6 +91,8 @@ export interface ViewerPlugin {
   panels?: PanelContribution[];
   commands?: CommandContribution[];
   settings?: SettingsContribution[];
+  /** Data types, by id; a dataset's layout names one for each entry of its `data`. */
+  dataTypes?: DataType[];
 }
 
 /** Opening and closing panels. A side panel and a bottom panel can be open at once, one of each. */
