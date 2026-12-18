@@ -7,7 +7,7 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { gridStats } from '../data/grid';
+import { gridExtent, gridStats } from '../data/grid';
 import type { LayerData, LayerInfo } from '../data/layerData';
 import { propertySummary, readHoleTables, type Hole, type HoleSet, type HoleStatus } from '../data/holes';
 import type { HoleSetLayout } from '../data/layout';
@@ -43,6 +43,7 @@ import { applyColormap, applyElevationRange, buildElevationLut, cssGradient } fr
 import { colorRanges, type Range, type ScaleMember } from './colorScale';
 import { FetchOutlineLayer, outlineToScene } from './fetchOutline';
 import { computeFootprint, type Box, type Footprint } from './footprint';
+import { gridCoverage, unionBox, type Coverage, type LayerExtent, type ViewOutline } from './minimap';
 import { SurfaceLayer, type Bounds, type Vec3 } from './layers';
 import { rasterValueRange } from './imageDrape';
 import { ImageLayer } from './imageLayer';
@@ -222,6 +223,8 @@ export class SceneEngine {
   private detachNavigation: (() => void) | null = null;
   private readonly cameraListeners = new Set<(o: Orientation) => void>();
   private cameraFrame: number | null = null;
+  /** Surfaces' coverage for the minimap, worked out once per grid. */
+  private coverage = new WeakMap<Surface, Coverage>();
 
   constructor(container: HTMLElement, opts: EngineOptions) {
     this.container = container;
@@ -590,6 +593,68 @@ export class SceneEngine {
       maxDistance: maxDistance ?? 2 * Math.hypot(b[1] - b[0], b[3] - b[2]),
       linearUnitMeters: transform.linearUnitMeters,
       domain,
+    });
+  }
+
+  /** Where each layer with data lies on the ground, in scene x/y, for the minimap. */
+  layerExtents(): LayerExtent[] {
+    const out: LayerExtent[] = [];
+    for (const entry of this.entries.values()) {
+      const view = entry.view;
+      if (!view) continue;
+      let box: Box | null = null;
+      if (view instanceof HoleLayer) {
+        const [x, y] = view.ends[0];
+        box = [x, x, y, y];
+      } else {
+        box = unionBox(
+          view.actors
+            .map((a) => a.getBounds())
+            .filter((b) => b[0] <= b[1] && b[2] <= b[3])
+            .map((b): Box => [b[0], b[1], b[2], b[3]]),
+        );
+      }
+      if (!box) continue;
+      let coverage = entry.surface && this.coverage.get(entry.surface);
+      if (entry.surface && !coverage) {
+        coverage = gridCoverage(entry.surface.grid);
+        this.coverage.set(entry.surface, coverage);
+      }
+      out.push({
+        id: entry.info.id,
+        label: entry.info.label,
+        kind: entry.info.kind,
+        visible: this.store.doc.layers[entry.info.id]?.visible ?? false,
+        reference: entry.info.origin === 'bundled',
+        box: entry.surface ? gridExtent(entry.surface.grid) : box,
+        ...(coverage ? { coverage } : {}),
+      });
+    }
+    return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
+  }
+
+  /** The camera seen from above: where it stands, which way it faces, and the ground in view. */
+  viewOutline(): ViewOutline {
+    const c = this.worldCamera();
+    // On a plane at the height the camera looks at, which in map mode is the ground under the centre,
+    // and not clipped to the data, so that its shape shows the camera's tilt.
+    const footprint = this.viewFootprint(undefined, c.focalPoint[2] / this.store.doc.scene.verticalExaggeration);
+    return {
+      eye: [c.position[0], c.position[1]],
+      heading: orientation(c).heading,
+      polygon: footprint && !footprint.missesGround ? footprint.corners : [],
+    };
+  }
+
+  /** Moves the camera across the ground, keeping its height and direction, so that it looks at (x, y). */
+  centerOn(x: number, y: number): void {
+    const c = this.worldCamera();
+    const dx = x - c.focalPoint[0];
+    const dy = y - c.focalPoint[1];
+    this.motion.jumpTo({
+      ...c,
+      position: [c.position[0] + dx, c.position[1] + dy, c.position[2]],
+      focalPoint: [c.focalPoint[0] + dx, c.focalPoint[1] + dy, c.focalPoint[2]],
     });
   }
 

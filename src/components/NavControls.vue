@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import type { Orientation } from '../model/navigation';
-import type { NavigationMode, SceneEngine } from '../scene/engine';
+import type { EngineStatus, NavigationMode, SceneEngine } from '../scene/engine';
+import Minimap from './Minimap.vue';
 import { readSettings, SpaceMouse, webHid, ZERO_AXES, type Axes, type SpaceMouseSettings } from '../scene/spacemouse';
 
-const props = defineProps<{ engine: SceneEngine | null; mode: NavigationMode }>();
+const props = defineProps<{ engine: SceneEngine | null; mode: NavigationMode; status: EngineStatus | null }>();
 const emit = defineEmits<{ 'update:mode': [mode: NavigationMode] }>();
 
 const view = ref<Orientation>({ heading: 0, pitch: 45 });
@@ -181,6 +182,7 @@ const compassWord = (h: number) => COMPASS[Math.round(h / 45) % 8];
         <dd>Zoom</dd>
       </template>
     </dl>
+    <Minimap v-if="status" :engine="engine" :status="status" />
   </div>
 </template>
 

@@ -314,7 +314,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="zmap-scene" :data-theme="theme">
     <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
-    <NavControls v-if="phase === 'ready'" v-model:mode="navigation" :engine="engineRef" />
+    <NavControls v-if="phase === 'ready'" v-model:mode="navigation" :engine="engineRef" :status="status" />
     <ViewerPanel
       v-if="panel && phase === 'ready' && status"
       :doc="doc"
