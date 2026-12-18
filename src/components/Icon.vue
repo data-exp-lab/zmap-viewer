@@ -9,6 +9,7 @@ const PATHS: Record<string, string> = {
   scene: 'M4 6 H20 M4 12 H20 M4 18 H20 M9 4 V8 M15 10 V14 M7 16 V20',
   logs: 'M5 4 V20 M10 4 V20 M15 4 V20 M20 4 V20 M5 9 H10 M10 13 H15 M15 7 H20',
   python: 'M4 5 H20 V19 H4 Z M7 10 L10 12.5 L7 15 M12 15 H16',
+  command: 'M9 6 A3 3 0 1 0 6 9 H18 A3 3 0 1 0 15 6 V18 A3 3 0 1 0 18 15 H6 A3 3 0 1 0 9 18 Z',
   database: 'M5 6 A7 2.5 0 1 0 19 6 A7 2.5 0 1 0 5 6 M5 6 V18 A7 2.5 0 0 0 19 18 V6 M5 12 A7 2.5 0 0 0 19 12',
   share: 'M17 5 A2 2 0 1 0 17 5.01 M6 12 A2 2 0 1 0 6 12.01 M17 19 A2 2 0 1 0 17 19.01 M8 11 L15 6.5 M8 13 L15 17.5',
   settings:

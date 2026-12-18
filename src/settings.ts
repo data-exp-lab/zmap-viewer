@@ -6,6 +6,7 @@
  */
 import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP } from '@data-exp-lab/layers';
 import { DEFAULT_VE, emptyDocument, VE_RANGE, type ViewerDocument } from './model/document';
+import { readOverrides, type BindingOverrides } from './commands/bindings';
 
 /** `map`: the ground stays level and you look around it (@data-exp-lab/navigation). `trackball`: vtk.js's free rotation. */
 export type NavigationMode = 'map' | 'trackball';
@@ -33,6 +34,8 @@ export interface Preferences {
   dockHeight: number;
   /** Ids of plugins turned off. */
   disabledPlugins: string[];
+  /** Changes to the default key and button bindings: trigger to command id, null to unbind. */
+  bindings: BindingOverrides;
 }
 
 export const MOVE_SPEED_RANGE: [number, number] = [0.25, 4];
@@ -49,6 +52,7 @@ export const DEFAULT_PREFERENCES: Readonly<Preferences> = {
   sideWidth: 288,
   dockHeight: 0.4,
   disabledPlugins: [],
+  bindings: {},
 };
 
 export const PREFERENCES_KEY = 'zmap-viewer:preferences';
@@ -84,6 +88,7 @@ export function readPreferences(value: unknown): Preferences {
     disabledPlugins: Array.isArray(v.disabledPlugins)
       ? [...new Set(v.disabledPlugins.filter((id): id is string => typeof id === 'string' && id.length <= 64))].slice(0, 100)
       : [],
+    bindings: readOverrides(v.bindings),
   };
 }
 

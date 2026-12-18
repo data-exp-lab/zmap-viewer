@@ -53,6 +53,8 @@ export interface PanelContribution {
   order?: number;
   /** Whether to offer the panel now; offered always when absent. */
   when?(ctx: ViewerContext): boolean;
+  /** Default keys of its show-or-hide command (`panel:<id>`); see {@link CommandContribution.keys}. */
+  keys?: readonly string[];
 }
 
 /** Where a command is shown in the toolbar. */
@@ -71,6 +73,31 @@ export interface CommandContribution {
   enabled?(ctx: ViewerContext): boolean;
   /** Left out when false: for commands that make no sense in this host. */
   when?(ctx: ViewerContext): boolean;
+  /** Default key bindings, in tinykeys' notation with key codes: `$mod+Shift+KeyP` (`$mod` is Cmd on a Mac, Ctrl elsewhere). */
+  keys?: readonly string[];
+  /** Default SpaceMouse buttons, by number (0 is the left button). */
+  buttons?: readonly number[];
+  /** Shown in the toolbar unless false; every command is in the command palette. */
+  toolbar?: boolean;
+}
+
+/** Running commands by id, and what triggers them (keys and device buttons; see src/commands/bindings.ts). */
+export interface CommandService {
+  /** Runs an offered, enabled command; false if there is none. */
+  run(id: string): boolean;
+  /** Its triggers, keys first, as the person's bindings have them. */
+  triggers(id: string): readonly string[];
+  /** How a trigger reads on this platform. */
+  label(trigger: string): string;
+  openPalette(): void;
+  /** Every command there is, for listing bindings. */
+  list(): readonly { id: string; title: string; category: string; description: string }[];
+  /** The command a trigger runs now, if any. */
+  commandFor(trigger: string): string | undefined;
+  /** Binds a trigger to a command, or to nothing with null; kept in the preferences. */
+  bind(trigger: string, command: string | null): void;
+  /** Back to every command's default bindings. */
+  resetBindings(): void;
 }
 
 export interface SettingsContribution {
@@ -131,6 +158,7 @@ export interface ViewerContext {
   readonly preferences: Readonly<Ref<Preferences>>;
   setPreference<K extends keyof Preferences>(key: K, value: Preferences[K]): void;
   readonly workspace: Workspace;
+  readonly commands: CommandService;
   readonly host: HostInfo;
   /** A problem with the last view opened or saved, or a confirmation. */
   readonly viewMessage: Readonly<Ref<string>>;

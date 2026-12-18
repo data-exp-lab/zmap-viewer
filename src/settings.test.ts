@@ -20,6 +20,7 @@ describe('preferences', () => {
       dockHeight: 0.5,
       sidePanel: 7,
       disabledPlugins: ['python', 3, 'python'],
+      bindings: { 'key:$mod+KeyJ': 'command-palette', 'spacemouse:2': null, 'key:bad key': 'x' },
     });
     expect(p.navigation).toBe('map');
     expect(p.moveSpeed).toBe(4);
@@ -29,6 +30,7 @@ describe('preferences', () => {
     expect(p.dockHeight).toBe(0.5);
     expect(p.sidePanel).toBe('layers');
     expect(p.disabledPlugins).toEqual(['python']);
+    expect(p.bindings).toEqual({ 'key:$mod+KeyJ': 'command-palette', 'spacemouse:2': null });
   });
 
   it('keeps a closed side panel', () => {

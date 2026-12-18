@@ -14,6 +14,7 @@ const settings = {
   navigation: defineAsyncComponent(() => import('../components/settings/NavigationSettings.vue')),
   defaults: defineAsyncComponent(() => import('../components/settings/DefaultSettings.vue')),
   plugins: defineAsyncComponent(() => import('../components/settings/PluginSettings.vue')),
+  shortcuts: defineAsyncComponent(() => import('../components/settings/ShortcutSettings.vue')),
 };
 
 const ready = (ctx: ViewerContext): boolean => ctx.status.value?.phase === 'ready';
@@ -26,8 +27,8 @@ export const corePlugin: ViewerPlugin = {
   description: 'Layers, scene settings, saved views and the camera.',
   builtin: true,
   panels: [
-    { id: 'layers', title: 'Layers', icon: 'layers', location: 'side', component: LayersPanel, order: 0 },
-    { id: 'scene', title: 'Scene', icon: 'scene', location: 'side', component: ScenePanel, order: 10 },
+    { id: 'layers', title: 'Layers', icon: 'layers', location: 'side', component: LayersPanel, order: 0, keys: ['Alt+Digit1'] },
+    { id: 'scene', title: 'Scene', icon: 'scene', location: 'side', component: ScenePanel, order: 10, keys: ['Alt+Digit2'] },
   ],
   commands: [
     {
@@ -38,6 +39,7 @@ export const corePlugin: ViewerPlugin = {
       description: 'Open a dataset folder',
       order: 0,
       when: notEmbedded,
+      keys: ['$mod+Shift+KeyO'],
       run: (ctx) => ctx.actions.browse(),
     },
     {
@@ -48,6 +50,7 @@ export const corePlugin: ViewerPlugin = {
       description: 'Open a saved view or scene',
       order: 10,
       enabled: ready,
+      keys: ['$mod+KeyO'],
       run: (ctx) => ctx.actions.pickView(),
     },
     {
@@ -58,6 +61,7 @@ export const corePlugin: ViewerPlugin = {
       description: 'Save this view: layers, settings and camera',
       order: 20,
       enabled: ready,
+      keys: ['$mod+KeyS'],
       run: (ctx) => ctx.actions.saveView(),
     },
     {
@@ -79,6 +83,9 @@ export const corePlugin: ViewerPlugin = {
       description: 'Back to the starting view of the whole dataset',
       order: 0,
       enabled: ready,
+      keys: ['Home'],
+      // The right button: Fit, on most models.
+      buttons: [1],
       run: (ctx) => ctx.actions.resetCamera(),
     },
     {
@@ -89,6 +96,7 @@ export const corePlugin: ViewerPlugin = {
       description: 'Move the camera to the selected layers',
       order: 10,
       enabled: (ctx) => ready(ctx) && ctx.doc.value.selectedLayers.length > 0,
+      keys: ['KeyF'],
       run: (ctx) => ctx.actions.frameLayers([...ctx.doc.value.selectedLayers]),
     },
     {
@@ -99,6 +107,7 @@ export const corePlugin: ViewerPlugin = {
       description: 'Look straight down, as on a map',
       order: 20,
       enabled: ready,
+      keys: ['KeyT'],
       run: (ctx) => ctx.engine()?.orient(undefined, 90),
     },
     {
@@ -108,13 +117,45 @@ export const corePlugin: ViewerPlugin = {
       group: 'view',
       order: 30,
       enabled: ready,
+      keys: ['KeyN'],
+      buttons: [0],
       run: (ctx) => ctx.engine()?.orient(0),
+    },
+    {
+      id: 'command-palette',
+      title: 'Command palette',
+      icon: 'command',
+      group: 'tools',
+      description: 'Find and run any command',
+      toolbar: false,
+      keys: ['$mod+Shift+KeyP', '$mod+KeyK', 'F1'],
+      run: (ctx) => ctx.commands.openPalette(),
+    },
+    {
+      id: 'open-settings',
+      title: 'Settings',
+      icon: 'settings',
+      group: 'tools',
+      description: 'Preferences, shortcuts and plugins',
+      toolbar: false,
+      keys: ['$mod+Comma'],
+      run: (ctx) => ctx.workspace.openSettings(),
+    },
+    {
+      id: 'keyboard-shortcuts',
+      title: 'Shortcuts and buttons',
+      icon: 'command',
+      group: 'tools',
+      description: 'See and change what keys and SpaceMouse buttons do',
+      toolbar: false,
+      run: (ctx) => ctx.workspace.openSettings('shortcuts'),
     },
   ],
   settings: [
     { id: 'info', title: 'Scene information', component: settings.info, order: 0 },
     { id: 'appearance', title: 'Appearance', component: settings.appearance, order: 10 },
     { id: 'navigation', title: 'Navigation', component: settings.navigation, order: 20 },
+    { id: 'shortcuts', title: 'Shortcuts and buttons', component: settings.shortcuts, order: 25 },
     { id: 'defaults', title: 'New datasets', component: settings.defaults, order: 30 },
     { id: 'plugins', title: 'Plugins', component: settings.plugins, order: 1000 },
   ],
@@ -132,6 +173,7 @@ export const holeLogsPlugin: ViewerPlugin = {
       location: 'bottom',
       component: LogsPanel,
       order: 0,
+      keys: ['Alt+Digit3'],
       // Offered when the dataset has holes.
       when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
     },

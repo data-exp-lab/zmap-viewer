@@ -3,6 +3,7 @@ import { onBeforeUnmount, ref, watch } from 'vue';
 import { ratesFromSixAxis, readSixAxisSettings, type Orientation, type SixAxisSettings } from '@data-exp-lab/navigation';
 import type { NavigationMode, SceneEngine } from '../scene/engine';
 import { SpaceMouse, webHid, ZERO_AXES, type Axes } from '@data-exp-lab/spacemouse';
+import { emitDeviceButton } from '../commands/deviceButtons';
 
 const props = defineProps<{ engine: SceneEngine | null; mode: NavigationMode }>();
 const emit = defineEmits<{ 'update:mode': [mode: NavigationMode] }>();
@@ -54,11 +55,8 @@ device.onAxes = (a) => {
     axes.value = { ...a };
   }
 };
-// Left button: face north. Right button (Fit, on most models): reset the camera.
-device.onButton = (b) => {
-  if (b === 0) void props.engine?.orient(0);
-  else if (b === 1) props.engine?.resetCamera();
-};
+// What a button does is a binding (Settings, Shortcuts and buttons); the scene runs it.
+device.onButton = (button) => emitDeviceButton({ device: 'spacemouse', button });
 if (hidAvailable) void device.reconnect().catch(() => undefined);
 onBeforeUnmount(() => void device.disconnect());
 

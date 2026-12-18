@@ -65,6 +65,35 @@ export class PluginRegistry {
     return this.active.flatMap((p) => p.panels ?? []).find((c) => c.id === id);
   }
 
+  /**
+   * Every command, with the plugin it comes from: those contributed, then one to show or hide each
+   * panel (`panel:<id>`). With `ctx`, only those offered there (`when`); without, all of them, for
+   * default bindings.
+   */
+  allCommands(ctx?: ViewerContext): { command: CommandContribution; plugin: ViewerPlugin }[] {
+    const out: { command: CommandContribution; plugin: ViewerPlugin }[] = [];
+    for (const plugin of this.active) {
+      for (const command of plugin.commands ?? []) if (!ctx || (command.when?.(ctx) ?? true)) out.push({ command, plugin });
+    }
+    for (const plugin of this.active) {
+      for (const panel of plugin.panels ?? []) {
+        if (ctx && !(panel.when?.(ctx) ?? true)) continue;
+        const command: CommandContribution = {
+          id: `panel:${panel.id}`,
+          title: `${panel.title} panel`,
+          description: `Show or hide the ${panel.title} panel`,
+          icon: panel.icon,
+          group: 'view',
+          toolbar: false,
+          keys: panel.keys,
+          run: (c) => c.workspace.toggle(panel.id),
+        };
+        out.push({ command, plugin });
+      }
+    }
+    return out;
+  }
+
   commands(ctx: ViewerContext, group?: CommandGroup): CommandContribution[] {
     return this.active
       .flatMap((p) => p.commands ?? [])
