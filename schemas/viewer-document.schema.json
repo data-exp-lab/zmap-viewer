@@ -198,7 +198,7 @@
     },
     "pointsLayer": {
       "type": "object",
-      "required": ["kind", "visible", "pointSize", "opacity", "colormap"],
+      "required": ["kind", "visible", "pointSize", "opacity", "colormap", "colorBy", "range"],
       "additionalProperties": false,
       "properties": {
         "kind": {
@@ -217,6 +217,17 @@
         },
         "colormap": {
           "$ref": "#/$defs/colormap"
+        },
+        "colorBy": {
+          "description": "The channel (a column of the points' table) the points are colored by; null for their elevation.",
+          "oneOf": [{ "type": "null" }, { "type": "string", "maxLength": 500 }]
+        },
+        "range": {
+          "description": "For a numeric channel: the values the colormap spans, low to high (low < high); null for the channel's own range.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          ]
         }
       }
     },

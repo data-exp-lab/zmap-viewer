@@ -11,7 +11,10 @@ import { gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
-import type { HoleSetLayout } from '../data/layout';
+import type { DataLayout, HoleSetLayout } from '../data/layout';
+import { itemRecord, type DataType, type OpenedData } from '../data/dataTypes';
+import { summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import type { Selection } from '@data-exp-lab/geo';
 import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
@@ -83,6 +86,16 @@ export interface LayerStatus extends LayerInfo {
   image?: ImageStatus;
   /** A hole's properties, with what each spans over the hole's set; one object per set. */
   hole?: HoleStatus;
+  /** A point layer with channels: what they hold, and the scale of the one its points are colored by. */
+  points?: PointsStatus;
+}
+
+export interface PointsStatus {
+  channels: ColumnSummary[];
+  /** The channel the points are colored by, or null for elevation. */
+  coloredBy: string | null;
+  /** The numeric scale the colors follow (elevation or a numeric channel); null for categories. */
+  legend: Legend | null;
 }
 
 export interface ImageStatus {
@@ -138,6 +151,8 @@ export interface EngineOptions {
   theme?: Theme;
   /** How the mouse moves the camera; map-style unless set. */
   navigation?: NavigationMode;
+  /** Data types that read the layout's `data` entries, from the enabled plugins. */
+  dataTypes?: readonly DataType[];
 }
 
 export type { NavigationMode };
@@ -170,6 +185,13 @@ interface LayerEntry {
   image?: ImageStatus;
   /** A drilled hole and the set it belongs to. */
   hole?: { hole: Hole; set: HoleSet };
+  /** For a layout's `data` entry: its data type, and what it read once loaded. */
+  dataType?: DataType;
+  opened?: OpenedData;
+  /** A point layer's channels and legend, as last published. */
+  pointsStatus?: PointsStatus;
+  /** Summaries of `points.channels`, kept while those channels are. */
+  channelSummaries?: { of: PointCloudData['channels']; summaries: ColumnSummary[] };
 }
 
 /**
@@ -187,6 +209,7 @@ export class SceneEngine {
   private readonly fetchFn: Fetch;
   private readonly initialView?: ViewerDocument;
   private readonly sources: RemoteSource<object>[];
+  private readonly dataTypes: readonly DataType[];
 
   private grw: vtkGenericRenderWindow;
   private resizeObserver: ResizeObserver;
@@ -248,6 +271,7 @@ export class SceneEngine {
     this.fetchFn = opts.fetch ?? ((url, init) => fetch(url, init));
     this.initialView = opts.initialView;
     this.sources = opts.sources;
+    this.dataTypes = opts.dataTypes ?? [];
 
     this.grw = vtkGenericRenderWindow.newInstance({ background: BACKGROUNDS[opts.theme ?? 'dark'], listenWindowResize: false });
     this.grw.setContainer(container);
@@ -948,6 +972,10 @@ export class SceneEngine {
     }
     for (const s of this.sources) if (!known.has(s.id)) layers.push({ id: s.id, kind: s.kind });
     for (const l of layers) if (l.id in DEFAULT_LINES) l.defaults = DEFAULT_LINES[l.id as keyof typeof DEFAULT_LINES];
+    for (const l of layers) {
+      const type = this.entries.get(l.id)?.dataType;
+      if (type?.defaults) l.defaults = { ...type.defaults };
+    }
     // A dataset's images can be large: they start hidden and load when first shown.
     for (const l of layers) if (l.kind === 'image' && this.entries.get(l.id)?.info.origin === 'dataset') l.defaults = { visible: false };
     return { layers, remote: this.sources.map((s) => ({ id: s.id, defaultSettings: s.defaultSettings })) };
@@ -976,6 +1004,7 @@ export class SceneEngine {
     }
     await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(hs)));
     if (this.disposed) return;
+    for (const d of dataset.layout.data ?? []) this.registerData(d);
     const surfaces = dataset.surfaces;
     const zmin = Math.min(...surfaces.map((e) => e.zmin));
     const zmax = Math.max(...surfaces.map((e) => e.zmax));
@@ -1147,6 +1176,7 @@ export class SceneEngine {
         if (has('opacity')) view.setOpacity(s.opacity);
         return;
       case 'points':
+        if (has('visible') && s.visible) void this.ensureData(entry);
         if (has('visible')) {
           entry.remote?.controller.setActive(s.visible);
           if (view) view.setVisible(s.visible);
@@ -1156,10 +1186,9 @@ export class SceneEngine {
         if (!(view instanceof PointCloudLayer)) return;
         if (has('pointSize')) view.setPointSize(s.pointSize);
         if (has('opacity')) view.setOpacity(s.opacity);
-        if (has('colormap')) {
-          view.setColormap(s.colormap);
-          this.updatePointsLegend(entry);
-        }
+        if (has('colorBy') || has('range')) view.setColorBy(s.colorBy, s.range);
+        if (has('colormap')) view.setColormap(s.colormap);
+        if (has('colormap') || has('colorBy') || has('range')) this.updatePointsLegend(entry);
         return;
       case 'lines':
         if (has('visible') && s.visible) void this.ensureData(entry);
@@ -1405,9 +1434,10 @@ export class SceneEngine {
     const points = [...this.entries.values()].filter((e): e is LayerEntry & { view: PointCloudLayer } => e.view instanceof PointCloudLayer);
     const members: ScaleMember[] = [
       { own: SceneEngine.range(surfaces), contributes: doc.scene.surfacesShareScale ? shown : null },
+      // A layer colored by a channel keeps to that channel's scale.
       ...points.map(({ info, view }) => ({
-        own: view.elevationRange ?? null,
-        contributes: doc.layers[info.id]?.visible ? (view.elevationRange ?? null) : null,
+        own: view.coloredBy ? null : (view.elevationRange ?? null),
+        contributes: doc.layers[info.id]?.visible && !view.coloredBy ? (view.elevationRange ?? null) : null,
       })),
     ];
     const [surfaceRange, ...pointRanges] = colorRanges(members, true);
@@ -1428,9 +1458,62 @@ export class SceneEngine {
   }
 
   private updatePointsLegend(entry: LayerEntry): void {
-    if (!entry.remote || !(entry.view instanceof PointCloudLayer)) return;
+    if (!(entry.view instanceof PointCloudLayer)) return;
     const range = entry.view.colorRange;
-    this.updateRemote(entry.info.id, { legend: range && { range, gradient: cssGradient(entry.view.lut, ...range) } });
+    const legend = range && { range, gradient: cssGradient(entry.view.lut, ...range) };
+    if (entry.remote) this.updateRemote(entry.info.id, { legend });
+    const channels = entry.points?.channels;
+    if (!channels?.length) {
+      if (entry.pointsStatus) {
+        entry.pointsStatus = undefined;
+        this.publishLayers();
+      }
+      return;
+    }
+    if (entry.channelSummaries?.of !== channels) entry.channelSummaries = { of: channels, summaries: channels.map(summarizeColumn) };
+    const next: PointsStatus = { channels: entry.channelSummaries.summaries, coloredBy: entry.view.coloredBy?.name ?? null, legend };
+    const was = entry.pointsStatus;
+    if (was && was.channels === next.channels && was.coloredBy === next.coloredBy && JSON.stringify(was.legend) === JSON.stringify(next.legend)) return;
+    entry.pointsStatus = next;
+    this.publishLayers();
+  }
+
+  /** Registers a layout `data` entry, read by its data type the first time it is shown. */
+  private registerData(d: DataLayout): void {
+    const type = this.dataTypes.find((t) => t.id === d.type);
+    const entry = this.register({ id: d.id, label: d.label, kind: type?.kind ?? 'points', origin: 'dataset' });
+    if (!type) {
+      entry.data = 'error';
+      entry.error = `no data type ${JSON.stringify(d.type)}: is its plugin enabled?`;
+      return;
+    }
+    entry.dataType = type;
+    entry.load = async () => {
+      const opened = await type.open(d.files, d.options ?? {}, {
+        read: (path, init) => this.fetchFn(`${this.baseUrl}${encodePath(path)}`, init),
+        transform: this.transform,
+      });
+      for (const w of opened.warnings) console.warn(`${d.id}: ${w}`);
+      if (opened.data.kind !== type.kind) throw new Error(`data type ${type.id} gave ${opened.data.kind} data, not ${type.kind}`);
+      entry.opened = opened;
+      return opened.data;
+    };
+  }
+
+  /** The table a `data` layer was read from (every row, including any not drawn); null until it loads. */
+  dataTable(id: string): ColumnTable | null {
+    return this.entries.get(id)?.opened?.table ?? null;
+  }
+
+  /** The table row of a `data` layer's drawn item (a point's index, as {@link pick} gives it). */
+  dataRecord(id: string, index: number): Record<string, number | string | null> | null {
+    const opened = this.entries.get(id)?.opened;
+    return opened ? itemRecord(opened, index) : null;
+  }
+
+  /** 1 for each drawn item of a `data` layer that `selection` covers; null until it loads. */
+  dataMask(id: string, selection: Selection): Uint8Array | null {
+    return this.entries.get(id)?.opened?.mask(selection) ?? null;
   }
 
   // View
@@ -1567,6 +1650,7 @@ export class SceneEngine {
           error: e.error,
           ...(e.image ? { image: e.image } : {}),
           ...(e.hole ? { hole: this.holeStatus(e) } : {}),
+          ...(e.pointsStatus ? { points: e.pointsStatus } : {}),
         }),
       );
     this.update({ layers });

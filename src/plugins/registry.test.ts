@@ -67,4 +67,12 @@ describe('PluginRegistry', () => {
     holes = true;
     expect(r.panels('bottom', ctx).map((p) => p.id)).toEqual(['logs']);
   });
+
+  it('finds data types of enabled plugins, and refuses two with one id', () => {
+    const type = { id: 'point-table', title: 'Points', kind: 'points' as const, open: async () => Promise.reject(new Error('unused')) };
+    const tables: ViewerPlugin = { id: 'tables', title: 'Tables', dataTypes: [type] };
+    expect(new PluginRegistry([core, tables]).dataType('point-table')).toBe(type);
+    expect(new PluginRegistry([core, tables], ['tables']).dataType('point-table')).toBeUndefined();
+    expect(() => new PluginRegistry([tables, { id: 'other', title: 'Other', dataTypes: [type] }])).toThrow('data type point-table');
+  });
 });

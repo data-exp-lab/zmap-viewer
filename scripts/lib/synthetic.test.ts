@@ -244,3 +244,30 @@ describe('synthetic holes', () => {
     }
   });
 });
+
+describe('synthetic samples', () => {
+  it('read back as points between the first and last surfaces, with channels', async () => {
+    const { readDelimited } = await import('@data-exp-lab/tables');
+    const { pointsFromTable } = await import('../../src/data/pointTable.ts');
+    const files = SYNTHETIC_LAYOUT.data![0].files;
+    const table = readDelimited(readFileSync(join(src, files[0]), 'utf8'));
+    const { points, warnings } = pointsFromTable(table, {}, null);
+    expect(warnings).toEqual([]);
+    expect(points.elevations.length).toBeGreaterThan(1000);
+    expect(points.channels!.map((c) => [c.name, c.type])).toEqual([
+      ['Au_ppb', 'number'],
+      ['Cu_ppm', 'number'],
+      ['density_gcc', 'number'],
+      ['lithology', 'category'],
+    ]);
+    const grids = SURFACES.map((_, k) => parseZmap(readFileSync(gridPath(src, k), 'utf8')));
+    const { sampleGrid } = await import('@data-exp-lab/formats');
+    for (let k = 0; k < 20; k++) {
+      const [x, y, z] = [points.positions[3 * k] + points.origin[0], points.positions[3 * k + 1] + points.origin[1], points.elevations[k]];
+      const top = sampleGrid(grids[0], x, y)!.z;
+      const bottom = sampleGrid(grids[grids.length - 1], x, y)!.z;
+      expect(z).toBeLessThanOrEqual(top + 0.1);
+      expect(z).toBeGreaterThanOrEqual(bottom - 0.1);
+    }
+  });
+});

@@ -4,6 +4,7 @@
 import { defineAsyncComponent } from 'vue';
 import LayersPanel from '../components/panels/LayersPanel.vue';
 import ScenePanel from '../components/panels/ScenePanel.vue';
+import { pointTablesPlugin } from './pointTables';
 import type { ViewerContext, ViewerPlugin } from './types';
 
 const LogsPanel = defineAsyncComponent(() => import('../components/panels/LogsPanel.vue'));
@@ -149,4 +150,4 @@ export const holeLogsPlugin: ViewerPlugin = {
   ],
 };
 
-export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin];
+export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, pointTablesPlugin];

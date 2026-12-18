@@ -2,6 +2,7 @@ import copy
 import json
 
 import numpy as np
+import jsonschema
 import pytest
 
 from zmap_viewer import Grid, Lines, Points, ZmapViewer
@@ -274,3 +275,15 @@ def test_views_round_trip_through_files(viewer, tmp_path):
 def test_needs_one_data_source(crs_wkt):
     with pytest.raises(ValueError, match="either"):
         ZmapViewer()
+
+
+def test_opens_views_saved_before_point_channels(crs_wkt):
+    g = Grid("a", np.arange(6, dtype=float).reshape(2, 3), xmin=0, ymin=0, dx=1, dy=1)
+    old = doc_for(["a"])
+    old["layers"]["dem"] = {"kind": "points", "visible": True, "pointSize": 2, "opacity": 1, "colormap": "Grayscale"}
+    v = ZmapViewer(grids=[g], crs=crs_wkt, view=old)
+    assert v._start_view["layers"]["dem"] == {**old["layers"]["dem"], "colorBy": None, "range": None}
+    bad = copy.deepcopy(old)
+    bad["layers"]["dem"]["colorBy"] = 3
+    with pytest.raises(jsonschema.ValidationError):
+        ZmapViewer(grids=[g], crs=crs_wkt, view=bad)

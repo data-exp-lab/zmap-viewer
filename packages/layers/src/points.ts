@@ -1,4 +1,5 @@
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
+import type { Column } from '@data-exp-lab/tables';
 
 export interface PointCloudData {
   /** xyz triples with `origin` already subtracted. */
@@ -6,6 +7,8 @@ export interface PointCloudData {
   origin: Vec3;
   /** z of each point in feet, unscaled. */
   elevations: Float32Array;
+  /** Values measured at each point (one row per point, in order), which it can be colored by. */
+  channels?: readonly Column[];
 }
 
 /** Linearly interpolated percentiles of the finite values, in the order asked, or null if there are none. */

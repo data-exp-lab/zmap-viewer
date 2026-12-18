@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import Ajv2020 from 'ajv/dist/2020';
 import { describe, expect, it } from 'vitest';
 import { SYNTHETIC_LAYOUT } from '../../scripts/lib/synthetic.ts';
-import { validateLayout, validateSourceLayout } from './layout';
+import { datasetFiles, validateLayout, validateSourceLayout } from './layout';
 
 const schema = JSON.parse(readFileSync('schemas/layout.schema.json', 'utf8'));
 const example = JSON.parse(readFileSync('schemas/layout.example.json', 'utf8'));
@@ -15,6 +15,8 @@ const image = { id: 'photo', label: 'Photo', file: 'images/photo.tif' };
 const withImage = (patch: Record<string, unknown>) => ({ ...base, images: [{ ...image, ...patch }] });
 const holes = { id: 'wells', label: 'Wells', files: ['holes/collars.csv', 'holes/logs.csv'] };
 const withHoles = (patch: Record<string, unknown>) => ({ ...base, holes: [{ ...holes, ...patch }] });
+const data = { id: 'samples', label: 'Samples', type: 'point-table', files: ['points/samples.csv'] };
+const withData = (patch: Record<string, unknown>) => ({ ...base, data: [{ ...data, ...patch }] });
 const withSurface = (patch: Record<string, unknown>) => ({ ...base, surfaces: [{ ...surface, ...patch }] });
 
 /** [name, layout, valid for source layouts, valid for fully listed layouts]; the latter defaults to the former. */
@@ -42,6 +44,13 @@ const cases: [string, unknown, boolean, boolean?][] = [
   ['holes in metres', withHoles({ unit: 'm' }), true],
   ['holes in fathoms', withHoles({ unit: 'fathom' }), false],
   ['holes without files', withHoles({ files: [] }), false],
+  ['with data', withData({}), true],
+  ['data with options', withData({ options: { unit: 'm', x: 'east' } }), true],
+  ['data without a type', { ...base, data: [without(data, 'type')] }, false],
+  ['data with a bad type', withData({ type: 'Point Table' }), false],
+  ['data without files', withData({ files: [] }), false],
+  ['data with list options', withData({ options: ['x'] }), false],
+  ['data with an unknown key', withData({ color: '#ffffff' }), false],
   ['holes with an unknown key', withHoles({ color: '#ffffff' }), false],
 ];
 
@@ -104,5 +113,14 @@ describe('hole sets in a layout', () => {
   it('refuses files outside the dataset and ids already used', () => {
     expect(() => validateSourceLayout(withHoles({ files: ['../secret.csv'] }), 'x')).toThrow('inside the dataset directory');
     expect(() => validateSourceLayout({ ...withHoles({ id: 'photo' }), images: [image] }, 'x')).toThrow('already used');
+  });
+});
+
+describe('data entries in a layout', () => {
+  it('refuses files outside the dataset and ids already used, and lists their files', () => {
+    expect(() => validateSourceLayout(withData({ files: ['../secret.csv'] }), 'x')).toThrow('inside the dataset directory');
+    expect(() => validateSourceLayout(withData({ files: ['/etc/passwd'] }), 'x')).toThrow('inside the dataset directory');
+    expect(() => validateSourceLayout(withData({ id: 'a_1' }), 'x')).toThrow('already used');
+    expect(datasetFiles(validateLayout(withData({}), 'x'))).toContain('points/samples.csv');
   });
 });

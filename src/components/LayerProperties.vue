@@ -58,11 +58,39 @@ const holeShown = computed(() => {
 const holeCategories = computed(() => holeShown.value && !holeShown.value.numeric);
 const holeLegend = computed(() => (holeCategories.value ? [...categoryColors(holeShown.value!.summary.categories)] : []));
 
-const fields = computed(() =>
-  sharedFields(selected.value.map((s) => s.settings)).filter(
-    (f) => !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')),
-  ),
-);
+/** Channels every selected layer has, when all are point layers with channels: what they can be colored by. */
+const pointChannels = computed(() => {
+  const all = selected.value.map((s) => s.layer.points?.channels);
+  if (all.length === 0 || all.some((c) => !c)) return [];
+  return all[0]!.filter((c) => all.every((cs) => cs!.some((o) => o.name === c.name && o.type === c.type)));
+});
+/** What the selected point layers are colored by, when they agree: a channel, elevation (null), or undefined. */
+const pointsColoredBy = computed(() => {
+  const by = selected.value.map((s) => (s.settings.kind === 'points' ? (s.layer.points?.coloredBy ?? null) : undefined));
+  return by.length && by.every((b) => b === by[0]) ? by[0] : undefined;
+});
+const pointsChannel = computed(() => pointChannels.value.find((c) => c.name === pointsColoredBy.value) ?? null);
+const anyPoints = computed(() => selected.value.some((s) => s.settings.kind === 'points'));
+/** Point layers set a range only for a numeric channel, and categories have no colormap. */
+const pointsHide = (key: string): boolean => {
+  if (!anyPoints.value) return false;
+  if (key === 'colorBy') return pointChannels.value.length === 0;
+  if (key === 'range') return pointsChannel.value?.type !== 'number';
+  if (key === 'colormap') return pointsChannel.value?.type === 'category';
+  return false;
+};
+const pointsCategories = computed(() => (pointsChannel.value?.type === 'category' ? [...categoryColors(pointsChannel.value.categories ?? [])] : []));
+
+const fields = computed(() => {
+  const out = sharedFields(selected.value.map((s) => s.settings)).filter(
+    (f) => !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')) && !pointsHide(f.key),
+  );
+  // What the colors follow comes before how: a point layer's channel before its colormap.
+  const by = out.findIndex((f) => f.key === 'colorBy');
+  const map = out.findIndex((f) => f.key === 'colormap');
+  if (by > map && map >= 0) out.splice(map, 0, ...out.splice(by, 1));
+  return out;
+});
 const holeIds = computed(() => holes.value.map((h) => h.layer.id));
 /** Every hole of the sets the selected holes belong to. */
 const setHoles = computed(() => {
@@ -97,6 +125,7 @@ const LABELS: Record<string, string> = {
   drapeTarget: 'Drape on',
   property: 'Shows',
   collar: 'Collar from',
+  colorBy: 'Color by',
 };
 
 function setAll(key: string, value: unknown): void {
@@ -121,8 +150,15 @@ function setDraped(on: boolean): void {
 /** Values compactly: 4 significant digits, no trailing zeros. */
 const formatValue = (v: number): string => String(Number(v.toPrecision(4)));
 
+/** A point channel's own range (its 2nd to 98th percentile), as the engine last drew it. */
+const channelRange = computed(() => {
+  const s = single.value;
+  return s?.settings.kind === 'points' && s.settings.range === null && pointsChannel.value?.type === 'number' ? (s.layer.points?.legend?.range ?? null) : null;
+});
 /** One image's own value range, shown where its range is left to the image. */
-const ownRange = computed(() => single.value?.layer.image?.valueRange ?? (holeShown.value?.numeric ? holeShown.value.summary.range : null));
+const ownRange = computed(
+  () => single.value?.layer.image?.valueRange ?? (holeShown.value?.numeric ? holeShown.value.summary.range : null) ?? channelRange.value ?? pointsChannel.value?.range ?? null,
+);
 
 /** Sets the range's low (0) or high (1) end; the other end, if unset, starts from the image's own. */
 function setRangeEnd(end: 0 | 1, text: string, current: unknown): void {
@@ -145,7 +181,8 @@ const legend = computed(() => {
   let range: [number, number] | null = null;
   if (s?.settings.kind === 'image' && s.layer.image && s.layer.image.bands <= 2) range = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
   else if (s?.settings.kind === 'hole' && holeShown.value?.numeric) range = s.settings.range ?? holeShown.value.summary.range;
-  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole')) return null;
+  else if (s?.settings.kind === 'points' && pointsChannel.value?.type === 'number') range = s.settings.range ?? s.layer.points?.legend?.range ?? null;
+  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole' && s.settings.kind !== 'points')) return null;
   const [lo, hi] = range;
   const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
   return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
@@ -232,6 +269,25 @@ const dataNote = computed(() => {
         </label>
         <ul v-if="holeLegend.length" class="categories">
           <li v-for="[name, color] in holeLegend" :key="name"><span class="chip" :style="{ background: color }"></span>{{ name }}</li>
+        </ul>
+      </template>
+      <template v-else-if="f.key === 'colorBy'">
+        <label class="row">
+          <span>{{ LABELS.colorBy }}</span>
+          <select
+            :value="mixed(f.value) ? '\u0000' : (f.value ?? '')"
+            @change="
+              setAll('colorBy', ($event.target as HTMLSelectElement).value || null);
+              setAll('range', null);
+            "
+          >
+            <option v-if="mixed(f.value)" value="\u0000" disabled>(mixed)</option>
+            <option value="">Elevation</option>
+            <option v-for="c in pointChannels" :key="c.name" :value="c.name">{{ c.name }}{{ c.type === 'category' ? ` (${c.categories?.length ?? 0} categories)` : '' }}</option>
+          </select>
+        </label>
+        <ul v-if="pointsCategories.length" class="categories">
+          <li v-for="[name, color] in pointsCategories" :key="name"><span class="chip" :style="{ background: color }"></span>{{ name }}</li>
         </ul>
       </template>
       <label v-else-if="f.key === 'collar'" class="row">

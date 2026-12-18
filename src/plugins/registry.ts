@@ -1,3 +1,4 @@
+import type { DataType } from '../data/dataTypes';
 import type {
   CommandContribution,
   CommandGroup,
@@ -12,7 +13,7 @@ const byOrder = <T extends { order?: number }>(a: T, b: T): number => (a.order ?
 
 /**
  * The plugins in use, and what they contribute. Ids must be unique among plugins, and panel,
- * command and settings ids among all of them, so a contribution can be found by id alone.
+ * command, settings and data type ids among all of them, so a contribution can be found by id alone.
  * A disabled plugin contributes nothing; built-in plugins cannot be disabled.
  */
 export class PluginRegistry {
@@ -29,6 +30,9 @@ export class PluginRegistry {
     const taken = new Set(this.all.flatMap(contributionIds));
     const clash = contributionIds(plugin).find((id) => taken.has(id));
     if (clash) throw new Error(`Plugin ${plugin.id}: ${clash} is already contributed by another plugin`);
+    const types = new Set(this.all.flatMap((p) => p.dataTypes ?? []).map((t) => t.id));
+    const typeClash = (plugin.dataTypes ?? []).find((t) => types.has(t.id));
+    if (typeClash) throw new Error(`Plugin ${plugin.id}: data type ${typeClash.id} is already contributed by another plugin`);
     this.all.push(plugin);
   }
 
@@ -50,6 +54,11 @@ export class PluginRegistry {
       .flatMap((p) => p.panels ?? [])
       .filter((c) => c.location === location && (c.when?.(ctx) ?? true))
       .sort(byOrder);
+  }
+
+  /** An enabled plugin's data type, by id. */
+  dataType(id: string): DataType | undefined {
+    return this.active.flatMap((p) => p.dataTypes ?? []).find((t) => t.id === id);
   }
 
   panel(id: string): PanelContribution | undefined {

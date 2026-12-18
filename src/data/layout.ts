@@ -41,6 +41,22 @@ export interface HoleSetLayout {
   unit?: 'ft' | 'm';
 }
 
+/**
+ * Data read by a data type that a plugin contributes (see docs/data-plugins.md), shown as one
+ * layer: for example a table of sample points.
+ */
+export interface DataLayout {
+  /** Stable id, distinct from every other layer's. */
+  id: string;
+  label: string;
+  /** The data type's id, such as `point-table`. */
+  type: string;
+  /** Paths inside the dataset directory. */
+  files: string[];
+  /** The data type's own options; it checks them when the data loads. */
+  options?: Record<string, unknown>;
+}
+
 /** What a dataset contains and where. Paths are relative to the dataset directory. */
 export interface DatasetLayout {
   gridDir: string;
@@ -51,6 +67,8 @@ export interface DatasetLayout {
   images?: ImageLayout[];
   /** Drilled holes; they load the first time one is shown. */
   holes?: HoleSetLayout[];
+  /** Data read by plugins' data types; each loads the first time it is shown. */
+  data?: DataLayout[];
   /** Editor hint pointing at the JSON Schema; ignored by the viewer. */
   $schema?: string;
 }
@@ -58,7 +76,8 @@ export interface DatasetLayout {
 /** What a user writes in `layout.json`: `surfaces` may be left out to load every ZMAP file in `gridDir`. */
 export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
 
-const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'images', 'holes']);
+const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'images', 'holes', 'data']);
+const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options']);
 const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit']);
 const IMAGE_KEYS = new Set(['id', 'label', 'file']);
 
@@ -147,6 +166,24 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     if (h.unit !== undefined && h.unit !== 'ft' && h.unit !== 'm') throw new Error(`${where}: hole set ${h.id}: unit must be "ft" or "m"`);
     ids.add(h.id);
   }
+  if (layout?.data !== undefined && !Array.isArray(layout.data)) throw new Error(`${where}: data must be a list`);
+  for (const d of layout?.data ?? []) {
+    const name = typeof d?.id === 'string' ? d.id : JSON.stringify(d?.id);
+    for (const key of Object.keys(d ?? {})) {
+      if (!DATA_KEYS.has(key)) throw new Error(`${where}: data ${name}: unknown key ${JSON.stringify(key)}`);
+    }
+    if (typeof d.id !== 'string' || !/^[a-z0-9_]+$/.test(d.id)) throw new Error(`${where}: data id ${name} must be [a-z0-9_]+`);
+    if (ids.has(d.id)) throw new Error(`${where}: data id ${d.id} is already used`);
+    if (typeof d.label !== 'string' || !d.label) throw new Error(`${where}: data ${d.id}: label is required`);
+    if (typeof d.type !== 'string' || !/^[a-z0-9-]+$/.test(d.type)) throw new Error(`${where}: data ${d.id}: type must be [a-z0-9-]+`);
+    if (!Array.isArray(d.files) || d.files.length === 0 || !d.files.every((f: unknown) => typeof f === 'string' && isInsidePath(f))) {
+      throw new Error(`${where}: data ${d.id}: files must be relative paths inside the dataset directory`);
+    }
+    if (d.options !== undefined && (typeof d.options !== 'object' || d.options === null || Array.isArray(d.options))) {
+      throw new Error(`${where}: data ${d.id}: options must be an object`);
+    }
+    ids.add(d.id);
+  }
   if (!layout.gridDir || !layout.prjPath) throw new Error(`${where}: gridDir and prjPath are required`);
   return layout;
 }
@@ -168,6 +205,7 @@ export function datasetFiles(layout: DatasetLayout): string[] {
     ...layout.surfaces.map((s) => gridPath(layout, s)),
     ...(layout.images ?? []).map((im) => im.file),
     ...(layout.holes ?? []).flatMap((h) => h.files),
+    ...(layout.data ?? []).flatMap((d) => d.files),
   ];
 }
 

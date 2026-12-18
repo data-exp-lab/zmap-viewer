@@ -1,0 +1,15 @@
+{
+  "name": "@data-exp-lab/tables",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Columnar tables of samples and points: delimited text read into typed columns (numbers or categories), column roles found by name, and Apache Arrow tables for DuckDB, deck.gl and Python.",
+  "license": "BSD-3-Clause",
+  "type": "module",
+  "sideEffects": false,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "apache-arrow": "^21.2.0",
+    "d3-dsv": "^3.0.2"
+  },
+  "devDependencies": { "@types/d3-dsv": "^3.0.7" }
+}

@@ -6,6 +6,7 @@ import { PALETTE } from '../../src/data/palette.ts';
 import type { ZmapGrid } from '@data-exp-lab/formats';
 import { LAYOUT_FILE, type DatasetLayout } from '../surfaces.config.ts';
 import { HOLE_FILES, makeSyntheticHoles } from './syntheticHoles.ts';
+import { makeSyntheticSamples, SAMPLES_FILE } from './syntheticSamples.ts';
 import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from './tiff.ts';
 
 const SCHEMA_PATH = fileURLToPath(new URL('../../schemas/layout.schema.json', import.meta.url));
@@ -22,6 +23,7 @@ export const SYNTHETIC_LAYOUT: DatasetLayout = {
     { id: 'synthetic_anomaly_tiled', label: 'Synthetic anomaly (tiled)', file: 'images/synthetic_anomaly_tiled.tif' },
   ],
   holes: [{ id: 'synthetic_holes', label: 'Synthetic holes', files: [HOLE_FILES.collars, HOLE_FILES.lithology, HOLE_FILES.gamma] }],
+  data: [{ id: 'synthetic_samples', label: 'Synthetic samples', type: 'point-table', files: [SAMPLES_FILE] }],
 };
 
 /** Pixel sizes of the synthetic images, degrees: one small enough to read whole, one large and tiled. */
@@ -365,6 +367,8 @@ export function makeSynthetic(outDir: string, opts: SyntheticOptions = {}): Synt
     mkdirSync(dirname(join(outDir, file)), { recursive: true });
     writeFileSync(join(outDir, file), holes.files[key]);
   }
+  mkdirSync(dirname(join(outDir, SAMPLES_FILE)), { recursive: true });
+  writeFileSync(join(outDir, SAMPLES_FILE), makeSyntheticSamples(grids).text);
 
   return summary;
 }
