@@ -81,7 +81,7 @@ export class PluginRegistry {
         const command: CommandContribution = {
           id: `panel:${panel.id}`,
           title: `${panel.title} panel`,
-          description: `Show or hide the ${panel.title} panel`,
+          description: panel.description ? `Show or hide: ${panel.description}` : `Show or hide the ${panel.title} panel`,
           icon: panel.icon,
           group: 'view',
           toolbar: false,

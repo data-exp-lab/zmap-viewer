@@ -163,12 +163,13 @@ export const corePlugin: ViewerPlugin = {
 
 export const holeLogsPlugin: ViewerPlugin = {
   id: 'hole-logs',
-  title: 'Hole logs',
-  description: 'Logs of the selected drilled holes side by side, with an overview map to pick holes by brushing.',
+  title: 'Drill holes',
+  description: 'Strip logs of the selected drilled holes side by side, with an overview map to pick holes by brushing.',
   panels: [
     {
       id: 'hole-logs',
-      title: 'Logs',
+      title: 'Drill holes',
+      description: 'Strip logs of the selected drilled holes',
       icon: 'logs',
       location: 'bottom',
       component: LogsPanel,
@@ -181,10 +182,10 @@ export const holeLogsPlugin: ViewerPlugin = {
   commands: [
     {
       id: 'show-logs',
-      title: 'Logs',
+      title: 'Drill holes',
       icon: 'logs',
       group: 'tools',
-      description: 'Show the logs of the selected holes',
+      description: 'Show strip logs of the selected drilled holes',
       when: (ctx) => ctx.status.value?.layers.some((l) => l.kind === 'hole') ?? false,
       enabled: (ctx) => selectedHoles(ctx) > 0,
       run: (ctx) => ctx.workspace.open('hole-logs'),

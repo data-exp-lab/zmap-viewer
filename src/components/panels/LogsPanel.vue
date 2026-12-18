@@ -24,6 +24,7 @@ const any = computed(() => props.ctx.status.value !== null && holes(props.ctx.do
     :status="ctx.status.value"
     :holes="holes"
     :dem-ground="demGround"
+    :theme="ctx.theme.value"
     @apply="ctx.actions.apply"
     @frame="ctx.actions.frameLayers"
     @close="emit('close')"

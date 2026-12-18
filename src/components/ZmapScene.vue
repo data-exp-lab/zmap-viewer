@@ -526,7 +526,7 @@ onBeforeUnmount(() => {
           type="button"
           :class="{ active: sidePanel?.id === p.id }"
           :aria-pressed="sidePanel?.id === p.id"
-          :title="p.title"
+          :title="p.description ? `${p.title}: ${p.description}` : p.title"
           :data-panel="p.id"
           @click="workspace.toggle(p.id)"
         >
@@ -539,7 +539,7 @@ onBeforeUnmount(() => {
           type="button"
           :class="{ active: bottomPanel?.id === p.id }"
           :aria-pressed="bottomPanel?.id === p.id"
-          :title="p.title"
+          :title="p.description ? `${p.title}: ${p.description}` : p.title"
           :data-panel="p.id"
           @click="workspace.toggle(p.id)"
         >
@@ -616,6 +616,7 @@ onBeforeUnmount(() => {
               type="button"
               class="tab"
               :class="{ active: p.id === bottomPanel?.id }"
+              :title="p.description"
               @click="workspace.open(p.id)"
             >
               <Icon :name="p.icon" :size="14" />

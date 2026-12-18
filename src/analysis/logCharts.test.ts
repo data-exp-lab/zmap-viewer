@@ -66,4 +66,16 @@ describe('logs', () => {
     expect(spec.facet.column.sort).toHaveLength(MAX_LOGS);
     expect(spec.spec.layer).toHaveLength(1);
   });
+
+  it("draws text and rules in the theme's colours", () => {
+    const colors = { text: '#1f1f24', muted: '#5f5f68', rule: 'rgba(0, 0, 0, 0.18)' };
+    const logs = logsSpec({ layout: layoutLogs(holes, DEFAULT_LOGS), fill: 'unit', curve: 'gr', status, colormap: 'Grayscale', height: 100, columnWidth: 30, colors });
+    expect(logs.config.axis).toMatchObject({ labelColor: colors.text, titleColor: colors.text, gridColor: colors.rule, tickColor: colors.muted });
+    expect(logs.config.header.labelColor).toBe(colors.text);
+    expect(logs.title.color).toBe(colors.text);
+    expect(JSON.stringify(logs)).not.toMatch(/#fff\b|#ddd/);
+    const overview = overviewSpec(overviewRows([], new Set(), null), 'year', 'Viridis (matplotlib)', { width: 100, height: 100 }, colors);
+    expect(overview.config.legend.labelColor).toBe(colors.text);
+    expect(JSON.stringify(overview)).not.toMatch(/#fff\b|#ddd/);
+  });
 });
