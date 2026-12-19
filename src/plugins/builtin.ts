@@ -75,6 +75,37 @@ export const corePlugin: ViewerPlugin = {
       run: (ctx) => ctx.actions.pickView(),
     },
     {
+      id: 'undo',
+      title: 'Undo',
+      icon: 'undo',
+      group: 'file',
+      description: 'Take back the last change to the view (not camera moves or the selection)',
+      order: 40,
+      // Reading the document makes the toolbar look again after every change.
+      enabled: (ctx) => (ctx.doc.value, ctx.store.canUndo),
+      keys: ['$mod+KeyZ'],
+      toolbar: 'icon',
+      notWhileTyping: true,
+      run: (ctx) => {
+        if (!ctx.store.undo()) ctx.actions.say('That change can no longer be undone: what it changed is gone.');
+      },
+    },
+    {
+      id: 'redo',
+      title: 'Redo',
+      icon: 'redo',
+      group: 'file',
+      description: 'Make the change you took back again',
+      order: 41,
+      enabled: (ctx) => (ctx.doc.value, ctx.store.canRedo),
+      keys: ['$mod+Shift+KeyZ', '$mod+KeyY'],
+      toolbar: 'icon',
+      notWhileTyping: true,
+      run: (ctx) => {
+        if (!ctx.store.redo()) ctx.actions.say('That change can no longer be made again.');
+      },
+    },
+    {
       id: 'save-view',
       title: 'Save view',
       icon: 'save',
