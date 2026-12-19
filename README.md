@@ -246,6 +246,28 @@ A modifier is a DuckDB query over named input tables, made into an item: a **tab
 
 [`python/`](python/README.md) is a Python package that runs the viewer in a notebook cell with [anywidget](https://anywidget.dev). It loads a dataset folder or surfaces made from NumPy arrays, mirrors the viewer document in Python (`v.set("scene.verticalExaggeration", 40)`, `v.document`, `v.on_change(...)`), and checks everything the browser sends against the document schema. `npm run build:widget` builds its bundle into `python/src/zmap_viewer/static/`, which is not committed. The widget sends data only from the kernel to the browser showing the cell; sharing is off in it.
 
+## Assistant (experimental)
+
+A chat assistant in a bottom panel (**Alt+7**) that reads the view and the data and changes the view: "hide the images and exaggerate 40×", "which samples have the most gold?". Its tools run in the page:
+- read the layers, tables and document;
+- change the document, through the same validation as everything else;
+- run commands;
+- run read-only SQL.
+
+Each tool call shows as a card you can open.
+
+It is off unless the viewer is built or served with `VITE_ASSISTANT=1`. Without it, its code (and the [Vercel AI SDK](https://ai-sdk.dev) it uses) is left out of the build. The GitHub Pages build refuses it.
+
+The deploying organization chooses the model. The page talks only to the organization's gateway, an OpenAI-compatible endpoint (an LLM proxy, Azure OpenAI, vLLM, Ollama…) that signs the person in and holds the model's credentials. The page holds no key; it sends the gateway's cookies, also across origins.
+
+```bash
+VITE_ASSISTANT=1 VITE_ASSISTANT_URL=https://llm.example.org/v1 VITE_ASSISTANT_MODEL=some-model npm run build
+```
+
+`VITE_ASSISTANT_URL` defaults to `/llm/v1` on the viewer's own site. What the assistant reads goes to that gateway: the conversation, the document, the layer and table names with their columns, and the first rows of its queries. Point it only at a model approved for the data.
+
+Everything the assistant changes while answering one question is one step of undo: **Undo its changes** under the answer, or Ctrl+Z, takes it all back.
+
 ## Shared viewpoints
 
 Sharing is off unless the viewer is built or served with `VITE_SHARING=1` (`npm run dev:share` sets it). Without it, its code is left out of the build, there is no Share button, and `#join=` links open the normal viewer. The GitHub Pages build leaves it off.

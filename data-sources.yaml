@@ -84,6 +84,13 @@ outputs:
     note: >-
       code, not data: the Python interpreter and packages (NumPy, and any a script imports such as SciPy), fetched
       when the Python panel first opens. Scripts work on layers already in the page; nothing is sent anywhere.
+  - name: Assistant model gateway
+    location: the deploying organization's OpenAI-compatible gateway (VITE_ASSISTANT_URL), only in builds made with VITE_ASSISTANT=1
+    note: >-
+      receives the conversation and what the assistant's tools read: the viewer document, the layer and table
+      list with column names, and the first rows (at most 200) of its read-only SQL queries. With the restricted
+      dataset, that is restricted data: build the assistant in only for a gateway whose model is approved for it.
+      Off in the default build and refused in the GitHub Pages build.
   - name: Jupyter widget session
     location: the notebook kernel and the browser showing the widget's cell (python/)
     note: >-

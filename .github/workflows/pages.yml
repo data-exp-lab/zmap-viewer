@@ -31,6 +31,7 @@ jobs:
       - name: Build
         run: |
           if [ -n "${DATASET:-}" ]; then echo "DATASET must not be set for a public build" >&2; exit 1; fi
+          if [ -n "${VITE_ASSISTANT:-}" ]; then echo "VITE_ASSISTANT must not be set for the public build" >&2; exit 1; fi
           npm run build -- --base="${{ steps.pages.outputs.base_path }}/"
       - name: Check the build carries only synthetic data
         run: npm run check-synthetic-build -- dist

@@ -507,6 +507,7 @@ const ctx: ViewerContext = {
   itemMenu: () => registry.value.itemMenu(),
   stackSteps: () => registry.value.stackSteps(),
   chartTypes: () => registry.value.chartTypes(),
+  pluginEnabled: (id) => registry.value.isEnabled(id),
   holeSchemas: () => registry.value.holeSchemas(),
 };
 

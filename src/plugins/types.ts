@@ -255,4 +255,6 @@ export interface ViewerContext {
   stackSteps(): StepType[];
   chartTypes(): ChartType[];
   holeSchemas(): HoleSchema[];
+  /** Whether a plugin is offered and turned on. */
+  pluginEnabled(id: string): boolean;
 }
