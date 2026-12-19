@@ -264,7 +264,9 @@ The deploying organization chooses the model. The page talks only to the organiz
 VITE_ASSISTANT=1 VITE_ASSISTANT_URL=https://llm.example.org/v1 VITE_ASSISTANT_MODEL=some-model npm run build
 ```
 
-`VITE_ASSISTANT_URL` defaults to `/llm/v1` on the viewer's own site. What the assistant reads goes to that gateway: the conversation, the document, the layer and table names with their columns, and the first rows of its queries. Point it only at a model approved for the data. It has no undo yet ([#112](https://github.com/data-exp-lab/zmap-viewer/issues/112)).
+`VITE_ASSISTANT_URL` defaults to `/llm/v1` on the viewer's own site. What the assistant reads goes to that gateway: the conversation, the document, the layer and table names with their columns, and the first rows of its queries. Point it only at a model approved for the data.
+
+Everything the assistant changes while answering one question is one step of undo: **Undo its changes** under the answer, or Ctrl+Z, takes it all back.
 
 ## Shared viewpoints
 

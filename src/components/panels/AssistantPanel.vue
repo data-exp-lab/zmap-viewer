@@ -64,23 +64,49 @@ const where = computed(() => {
   }
 });
 
-function send(): void {
+/** The undo step each question's changes became, by the id of the person's message. */
+const steps = ref(new Map<string, number>());
+
+async function send(): Promise<void> {
   const text = draft.value.trim();
   if (!text || busy.value || !config.model) return;
   draft.value = '';
-  void chat.sendMessage({ text });
+  const store = props.ctx.store;
+  const label = `Assistant: ${text.length > 60 ? `${text.slice(0, 57)}…` : text}`;
+  // Everything the assistant changes while answering is one step of undo.
+  const end = store.beginGroup('assistant', label);
+  try {
+    await chat.sendMessage({ text });
+  } finally {
+    end();
+    const asked = [...chat.messages.value].reverse().find((m) => m.role === 'user');
+    const step = store.lastStep;
+    if (asked && step?.origin === 'assistant' && step.label === label) steps.value = new Map(steps.value).set(asked.id, step.id);
+  }
+}
+
+/** Whether this question's changes are the last step, which undo would take back. */
+function canUndo(messageId: string): boolean {
+  const id = steps.value.get(messageId);
+  // Reading the document looks again after every change.
+  return id !== undefined && props.ctx.doc.value !== null && props.ctx.store.lastStep?.id === id;
+}
+
+function undoAnswer(): void {
+  if (!props.ctx.store.undo()) props.ctx.actions.say('Those changes can no longer be undone: what they changed is gone.');
 }
 
 function onKey(e: KeyboardEvent): void {
   if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
     e.preventDefault();
-    send();
+    void send();
   }
 }
 
 function clear(): void {
   void chat.stop();
   chat.messages.value = [];
+  steps.value = new Map();
   chat.clearError();
 }
 
@@ -128,7 +154,7 @@ watch(
       <p v-else-if="!chat.messages.value.length" class="note">
         Ask about the data or the view: “Which samples have the most gold?”, “Hide the images and exaggerate 40×”, “Colour the samples by lithology”.
       </p>
-      <div v-for="m in chat.messages.value" :key="m.id" class="message" :class="m.role">
+      <div v-for="(m, i) in chat.messages.value" :key="m.id" class="message" :class="m.role">
         <template v-for="(part, k) in m.parts" :key="k">
           <p v-if="isTextUIPart(part) && part.text" class="text">{{ part.text }}</p>
           <details v-else-if="isToolUIPart(part)" class="tool" :class="part.state">
@@ -141,11 +167,14 @@ watch(
             <pre v-if="part.state === 'output-error'" class="bad">{{ part.errorText }}</pre>
           </details>
         </template>
+        <button v-if="m.role === 'assistant' && chat.messages.value[i - 1]?.role === 'user' && canUndo(chat.messages.value[i - 1].id)" type="button" class="quiet undo-answer" title="Take back what the assistant changed for this (Ctrl+Z)" @click="undoAnswer">
+          Undo its changes
+        </button>
       </div>
       <p v-if="chat.error.value" class="bad">{{ chat.error.value.message }}</p>
     </div>
 
-    <form class="ask" @submit.prevent="send">
+    <form class="ask" @submit.prevent="void send()">
       <textarea v-model="draft" rows="2" placeholder="Ask the assistant… (Enter sends, Shift+Enter for a new line)" :disabled="!config.model" @keydown="onKey" />
       <button v-if="busy" type="button" @click="chat.stop()">Stop</button>
       <button v-else type="submit" :disabled="!draft.trim() || !config.model">Send</button>
@@ -285,5 +314,9 @@ button:disabled {
 button.quiet {
   padding: 0.05rem 0.45rem;
   font-size: 0.72rem;
+}
+
+.undo-answer {
+  align-self: flex-start;
 }
 </style>
