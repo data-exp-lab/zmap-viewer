@@ -42,11 +42,12 @@ function run(c: CommandContribution): void {
         class="command"
         :disabled="!enabled(c)"
         :title="tooltip(c)"
+        :aria-label="c.title"
         :data-command="c.id"
         @click="run(c)"
       >
         <Icon v-if="c.icon" :name="c.icon" :size="16" />
-        <span class="label">{{ c.title }}</span>
+        <span v-if="c.toolbar !== 'icon' || !c.icon" class="label">{{ c.title }}</span>
       </button>
     </div>
     <span class="spacer"></span>

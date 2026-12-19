@@ -94,8 +94,10 @@ export interface CommandContribution {
   keys?: readonly string[];
   /** Default SpaceMouse buttons, by number (0 is the left button). */
   buttons?: readonly number[];
-  /** Shown in the toolbar unless false; every command is in the command palette. */
-  toolbar?: boolean;
+  /** Shown in the toolbar unless false; every command is in the command palette. `'icon'` shows it there without its title. */
+  toolbar?: boolean | 'icon';
+  /** Its keys are left to a text field while typing in one, even with Ctrl or Cmd (undo, say, which a field has of its own). */
+  notWhileTyping?: boolean;
 }
 
 /** Running commands by id, and what triggers them (keys and device buttons; see src/commands/bindings.ts). */

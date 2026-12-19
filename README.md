@@ -93,7 +93,7 @@ Like layers put in from Python, they last for the session.
 
 ## The workbench
 
-The toolbar across the top holds the commands. Under File are Open folder, Open files, Open view, Save view and Copy link. Under View are Reset camera and Zoom to selection; Look down and Face north are in the scene's tilt control and compass, and in the palette. Tools hold plugins' commands, such as Drill holes. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
+The toolbar across the top holds the commands. Under File are Open folder, Open files, Open view, Save view and Copy link, then Undo and Redo (Ctrl+Z, and Ctrl+Shift+Z or Ctrl+Y; ⌘ on a Mac). Undo takes back changes to the view, but not camera moves or the selection; in a text field, such as the SQL editor, Ctrl+Z undoes the typing instead. Under View are Reset camera and Zoom to selection; Look down and Face north are in the scene's tilt control and compass, and in the palette. Tools hold plugins' commands, such as Drill holes. Commands and Settings are at the right. In a narrow window, or a notebook cell, only the icons show.
 
 **Commands** opens the command palette (Ctrl+Shift+P or Ctrl+K, ⌘ on a Mac, or F1). Type part of a command's name and press Enter to run it; the palette shows each command's keys and SpaceMouse buttons. Defaults include:
 - **Files:** Ctrl+S saves the view, Ctrl+O opens one, Ctrl+, opens Settings.
