@@ -1,0 +1,289 @@
+<script setup lang="ts">
+/**
+ * The assistant: a chat whose tools act on the viewer. Compiled in only with `VITE_ASSISTANT=1`;
+ * this panel (and the AI SDK) loads when it first opens.
+ */
+import { computed, nextTick, ref, watch } from 'vue';
+import { useChat } from '@ai-sdk/vue';
+import { getToolName, isTextUIPart, isToolUIPart, type UIMessage } from 'ai';
+import { cellValue, fromArrow } from '@data-exp-lab/tables';
+import documentSchema from '../../../schemas/viewer-document.schema.json?raw';
+import { assistantTransport } from '../../assistant/agent';
+import { assistantConfig } from '../../assistant/config';
+import { assistantTools, type AssistantHost } from '../../assistant/tools';
+import { layerTables } from '../../data/layerTables';
+import { DocumentError } from '../../model/document';
+import type { ViewerContext } from '../../plugins/types';
+import { tablesFor } from '../../sql/catalog';
+import { sharedDatabase } from '../../sql/shared';
+
+const props = defineProps<{ ctx: ViewerContext }>();
+
+const config = assistantConfig();
+
+const host: AssistantHost = {
+  doc: () => props.ctx.store.doc,
+  status: () => props.ctx.status.value,
+  apply(changes) {
+    try {
+      props.ctx.store.apply(changes, 'assistant');
+      return null;
+    } catch (err) {
+      if (err instanceof DocumentError) return err.message;
+      throw err;
+    }
+  },
+  commands: () => props.ctx.commands.list(),
+  runCommand: (id) => props.ctx.commands.run(id),
+  tables() {
+    const engine = props.ctx.engine();
+    return engine ? layerTables(engine.tableSource()) : [];
+  },
+  async sql(query, limit) {
+    if (!props.ctx.pluginEnabled('sql')) throw new Error('The SQL plugin is off; the person can turn it on in the settings.');
+    const database = await sharedDatabase();
+    await database.sync(tablesFor(this.tables(), query, database.names));
+    const table = await fromArrow(await database.run(new Map(), {}, query));
+    const shown = Math.min(limit, table.rows);
+    const rows: unknown[][] = [];
+    for (let i = 0; i < shown; i++) rows.push(table.columns.map((c) => cellValue(c, i)));
+    return { columns: table.columns.map((c) => c.name), rows, total: table.rows };
+  },
+  schema: () => documentSchema,
+};
+
+const chat = useChat({ transport: assistantTransport(config, assistantTools(host)) });
+
+const draft = ref('');
+const busy = computed(() => chat.status.value === 'submitted' || chat.status.value === 'streaming');
+const where = computed(() => {
+  try {
+    return new URL(config.url, location.href).host || config.url;
+  } catch {
+    return config.url;
+  }
+});
+
+function send(): void {
+  const text = draft.value.trim();
+  if (!text || busy.value || !config.model) return;
+  draft.value = '';
+  void chat.sendMessage({ text });
+}
+
+function onKey(e: KeyboardEvent): void {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    send();
+  }
+}
+
+function clear(): void {
+  void chat.stop();
+  chat.messages.value = [];
+  chat.clearError();
+}
+
+type Part = UIMessage['parts'][number];
+
+function toolLabel(part: Part): string {
+  return isToolUIPart(part) ? getToolName(part).replace(/_/g, ' ') : '';
+}
+
+function toolState(part: Part): string {
+  if (!isToolUIPart(part)) return '';
+  if (part.state === 'output-available') return 'done';
+  if (part.state === 'output-error') return 'failed';
+  if (part.state === 'output-denied') return 'refused';
+  return 'running…';
+}
+
+function json(value: unknown): string {
+  const text = JSON.stringify(value, null, 1) ?? '';
+  return text.length > 4000 ? `${text.slice(0, 4000)}…` : text;
+}
+
+const log = ref<HTMLElement | null>(null);
+watch(
+  () => chat.messages.value,
+  async () => {
+    await nextTick();
+    log.value?.scrollTo({ top: log.value.scrollHeight });
+  },
+  { deep: true },
+);
+</script>
+
+<template>
+  <div class="assistant-panel">
+    <div class="head">
+      <span class="where" :title="`${config.url} · ${config.model}`">
+        Messages, and the data the assistant reads, go to <strong>{{ where }}</strong><template v-if="config.model"> ({{ config.model }})</template>.
+      </span>
+      <button v-if="chat.messages.value.length" type="button" class="quiet" @click="clear">Clear</button>
+    </div>
+
+    <div ref="log" class="log" aria-live="polite">
+      <p v-if="!config.model" class="note">This build names no model: set <code>VITE_ASSISTANT_MODEL</code> when building.</p>
+      <p v-else-if="!chat.messages.value.length" class="note">
+        Ask about the data or the view: “Which samples have the most gold?”, “Hide the images and exaggerate 40×”, “Colour the samples by lithology”.
+      </p>
+      <div v-for="m in chat.messages.value" :key="m.id" class="message" :class="m.role">
+        <template v-for="(part, k) in m.parts" :key="k">
+          <p v-if="isTextUIPart(part) && part.text" class="text">{{ part.text }}</p>
+          <details v-else-if="isToolUIPart(part)" class="tool" :class="part.state">
+            <summary>
+              <span class="tool-name">{{ toolLabel(part) }}</span>
+              <span class="tool-state">{{ toolState(part) }}</span>
+            </summary>
+            <pre v-if="part.input !== undefined">{{ json(part.input) }}</pre>
+            <pre v-if="part.state === 'output-available'">{{ json(part.output) }}</pre>
+            <pre v-if="part.state === 'output-error'" class="bad">{{ part.errorText }}</pre>
+          </details>
+        </template>
+      </div>
+      <p v-if="chat.error.value" class="bad">{{ chat.error.value.message }}</p>
+    </div>
+
+    <form class="ask" @submit.prevent="send">
+      <textarea v-model="draft" rows="2" placeholder="Ask the assistant… (Enter sends, Shift+Enter for a new line)" :disabled="!config.model" @keydown="onKey" />
+      <button v-if="busy" type="button" @click="chat.stop()">Stop</button>
+      <button v-else type="submit" :disabled="!draft.trim() || !config.model">Send</button>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.assistant-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 0.4rem;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.8rem;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  color: var(--zv-muted);
+  font-size: 0.72rem;
+}
+
+.where {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log {
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.note {
+  margin: 0;
+  color: var(--zv-muted);
+}
+
+.message {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  max-width: 52rem;
+}
+
+.message.user {
+  align-self: flex-end;
+}
+
+.message.user .text {
+  background: var(--zv-hover, rgba(127, 127, 127, 0.15));
+  border-radius: 6px;
+  padding: 0.3rem 0.55rem;
+}
+
+.text {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.4;
+}
+
+.tool {
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  padding: 0.15rem 0.45rem;
+  font-size: 0.74rem;
+}
+
+.tool summary {
+  display: flex;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.tool-name {
+  font-family: var(--zv-mono, ui-monospace, monospace);
+}
+
+.tool-state {
+  color: var(--zv-muted);
+}
+
+.tool.output-error .tool-state,
+.bad {
+  color: var(--zv-danger, #d9534f);
+}
+
+pre {
+  margin: 0.25rem 0;
+  max-height: 12rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.72rem;
+}
+
+.ask {
+  display: flex;
+  gap: 0.4rem;
+  align-items: stretch;
+}
+
+textarea {
+  flex: 1;
+  resize: none;
+  font: inherit;
+  color: var(--zv-text);
+  background: var(--zv-field, transparent);
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  padding: 0.3rem 0.45rem;
+}
+
+button {
+  font: inherit;
+  padding: 0.15rem 0.7rem;
+  color: var(--zv-text);
+  background: none;
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+button.quiet {
+  padding: 0.05rem 0.45rem;
+  font-size: 0.72rem;
+}
+</style>

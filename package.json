@@ -24,6 +24,8 @@
     "check-synthetic-build": "tsx scripts/check-synthetic-build.ts"
   },
   "dependencies": {
+    "@ai-sdk/openai-compatible": "^3.0.109",
+    "@ai-sdk/vue": "^4.0.205",
     "@codemirror/lang-python": "^6.2.1",
     "@codemirror/lang-sql": "^6.10.0",
     "@codemirror/state": "^6.7.6",
@@ -39,6 +41,7 @@
     "@data-exp-lab/tables": "0.1.0",
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
     "@kitware/vtk.js": "^38.2.17",
+    "ai": "^7.1.15",
     "codemirror": "^6.0.2",
     "d3-dsv": "^3.0.2",
     "fuzzysort": "^4.0.2",
