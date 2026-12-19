@@ -413,6 +413,8 @@ function answerPrompt(value: string | null): void {
 }
 const defaults = computed(() => defaultBindings(registry.value.allCommands().map((e) => e.command)));
 const bindings = computed(() => resolveBindings(defaults.value, preferences.value.bindings));
+/** Commands whose keys a text field keeps while typing in it. */
+const typingKeys = computed(() => new Set(registry.value.allCommands().filter((e) => e.command.notWhileTyping).map((e) => e.command.id)));
 function runCommand(id: string): boolean {
   const entry = registry.value.allCommands(ctx).find((e) => e.command.id === id);
   if (!entry || !(entry.command.enabled?.(ctx) ?? true)) return false;
@@ -436,6 +438,10 @@ const commands: CommandService = {
 
 const isEditable = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+/** A field text is typed in, which has its own undo: not a slider, checkbox or list. */
+const isTyping = (t: EventTarget | null): boolean =>
+  t instanceof HTMLElement &&
+  (t.isContentEditable || t.tagName === 'TEXTAREA' || (t instanceof HTMLInputElement && /^(text|search|number|email|url|tel|password)$/.test(t.type)));
 const root = ref<HTMLElement | null>(null);
 let unbindKeys: (() => void) | null = null;
 /**
@@ -455,7 +461,7 @@ function bindKeys(): void {
     handlers[t.keys] = (e) => {
       // An open dialog (the palette, the settings) takes the keys for itself.
       if (paletteOpen.value || settingsSection.value !== null || prompts.value.length > 0) return;
-      if (e.defaultPrevented || (isEditable(e.target) && !hasCommandModifier(t.keys))) return;
+      if (e.defaultPrevented || (isEditable(e.target) && !hasCommandModifier(t.keys)) || (isTyping(e.target) && typingKeys.value.has(id))) return;
       if (runCommand(id)) e.preventDefault();
     };
   }

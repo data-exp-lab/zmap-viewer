@@ -123,7 +123,7 @@ A command declares its default bindings:
 - `keys`: tinykeys notation with physical key codes, such as `$mod+Shift+KeyP` (`$mod` is Cmd on a Mac and Ctrl elsewhere).
 - `buttons`: SpaceMouse button numbers, 0 being the left button.
 
-Panels take `keys` for their show-or-hide command. `toolbar: false` keeps a command out of the toolbar, though it stays in the palette.
+Panels take `keys` for their show-or-hide command. `toolbar: false` keeps a command out of the toolbar, though it stays in the palette; `toolbar: 'icon'` shows it there as its icon alone (Undo, Redo). `notWhileTyping: true` leaves a command's keys to a text field while typing in one, even with Ctrl or Cmd, for keys a field has a use of its own for (Ctrl+Z).
 
 Keys and device buttons go through one binding table (`src/commands/bindings.ts`): defaults, with the person's changes on top. The changes are kept in preferences, and people edit them in Settings → Shortcuts and buttons by pressing the key or button.
 
@@ -133,6 +133,10 @@ Rules for keys:
 - **Navigation keys** (WASD, Q/E, arrows, +/−) move the camera while the scene has the focus. Settings warns when a plain binding uses one.
 
 Components run commands with `ctx.commands.run(id)`.
+
+### Undo
+
+The store keeps the history (`src/model/store.ts`). Changes made with the origins `ui` and `assistant` can be undone; the engine's, a load's, the notebook kernel's and those to `camera` and `selectedLayers` cannot. Changes to the same keys from the same origin within a second are one step, so a slider drag or a run of typing undoes at once. `store.beginGroup(origin, label)` makes everything an origin changes until the returned function is called into one labelled step. Undo applies its changes with the origin `history`, which listeners (sync, the notebook) pass on like any other, and opening a new document starts the history again. A step whose keys something else has removed meanwhile cannot be undone; it is dropped.
 
 ### Rules
 
