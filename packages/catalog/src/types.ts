@@ -7,7 +7,7 @@
 import type { MultiPolygon, Point, Polygon } from 'geojson';
 
 /** What the viewer can show an asset as; the same names as the viewer's layer kinds. */
-export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole';
+export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole' | 'mesh';
 
 /** Footprints and query regions: WGS84 lon/lat, as in GeoJSON. */
 export type Footprint = Polygon | MultiPolygon | Point;

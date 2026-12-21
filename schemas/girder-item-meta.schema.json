@@ -29,7 +29,7 @@
       },
       "anyOf": [{ "required": ["footprint"] }, { "required": ["bbox"] }]
     },
-    "kind": { "enum": ["surface", "points", "lines", "image", "hole"] },
+    "kind": { "enum": ["surface", "points", "lines", "image", "hole", "mesh"] },
     "datetime": { "type": "string", "description": "RFC 3339 instant or interval (a/b, either end ..), as STAC's datetime." },
     "zmapviewer": {
       "type": "object",
@@ -37,7 +37,7 @@
       "properties": {
         "type": { "enum": ["view", "result"] },
         "schema": { "type": "integer", "description": "For a view: the viewer document's version." },
-        "kind": { "enum": ["surface", "points", "lines", "image", "hole"], "description": "For a result: the layer kind it reopens as." },
+        "kind": { "enum": ["surface", "points", "lines", "image", "hole", "mesh"], "description": "For a result: the layer kind it reopens as." },
         "query": { "type": "string", "description": "For a result: the SQL that made it.", "maxLength": 100000 },
         "sources": {
           "type": "array",

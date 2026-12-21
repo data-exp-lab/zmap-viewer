@@ -14,6 +14,7 @@ const KIND_NAMES: Record<LayerKind, [string, string]> = {
   lines: ['line layer', 'line layers'],
   points: ['point layer', 'point layers'],
   hole: ['drilled hole', 'drilled holes'],
+  mesh: ['mesh layer', 'mesh layers'],
 };
 const counts = computed(() => {
   const c = new Map<LayerKind, number>();

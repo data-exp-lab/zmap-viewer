@@ -28,6 +28,21 @@ export {
   type ImageTexture,
 } from './imageDrape.ts';
 export { MAX_HEIGHT_NODES, rasterHeightField, type HeightFieldOptions } from './heightField.ts';
+export {
+  featureColor,
+  meshBounds,
+  meshColoring,
+  meshTriangle,
+  meshZRange,
+  orientTriangles,
+  triangleCount,
+  unionBounds,
+  vertexNormals,
+  type MeshColoring,
+  type MeshColorMode,
+  type MeshColorSettings,
+  type MeshFeature,
+} from './meshes.ts';
 export { lineTriangle } from './pick.ts';
 export { nearestSegment, segmentDistance, type ScreenSegment } from './pickSegments.ts';
 export { percentileRange, percentiles, pointBounds, TOP_PERCENTILE, vertexCells, type PointCloudData } from './points.ts';

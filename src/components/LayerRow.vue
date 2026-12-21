@@ -99,6 +99,11 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
   background: radial-gradient(circle, var(--zv-text) 1.2px, transparent 1.6px) 0 0 / 4px 4px;
 }
 
+.glyph.mesh {
+  background: linear-gradient(135deg, #b8a98c 50%, #8c7e64 50%);
+  clip-path: polygon(50% 0, 100% 100%, 0 100%);
+}
+
 .error {
   color: var(--zv-error);
   font-weight: 700;

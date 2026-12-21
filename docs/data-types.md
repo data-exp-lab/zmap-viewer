@@ -8,8 +8,8 @@ images), GeoJSON, selection, and analysis, and how each is meant to be finished.
 Every layer goes through one model, whatever its data's origin:
 
 - **Kind** decides how it is drawn and what its document entry holds: `surface` (visible,
-  opacity), `points` (visible, point size, opacity, colormap) or `lines` (visible, color, width,
-  drape target). The document (version 2) has one `layers` map, by id; `remote` keeps only the
+  opacity), `points` (visible, point size, opacity, colormap), `lines` (visible, color, width,
+  drape target), `image`, `hole` or `mesh` (below). The document (version 2) has one `layers` map, by id; `remote` keeps only the
   remote sources' fetch settings (outline, and the source's own settings). Version 1 documents,
   views and links are upgraded when read (`upgradeDocument`): the state and county lines become
   the layers `census-state` and `census-county`.
@@ -191,6 +191,37 @@ Picking a top (a category's top in a property, as for flattening) in the selecte
 - **Triangulated**: a TIN through the points. vtk.js has no 2D Delaunay filter, so this needs a small library (such as delaunator) and a mesh layer kind.
 
 Gridded comes first, since it needs nothing new in the scene. A depth brush in the log view could also highlight that depth range on the holes in 3D.
+
+## Triangle meshes
+
+A `mesh` layer draws arbitrary 3D triangles: surfaces cut by faults, closed bodies, steep faults,
+which a `surface` (a regular grid) cannot hold. Its data is `{ kind: 'mesh', features, table }`:
+each `MeshFeature` is `{ row, mesh }`, an indexed `TriangleMesh` (as `readMultiPatch` in
+`@data-exp-lab/formats` gives it: `origin`, float32 `positions` relative to it, `indices`) in scene
+x/y with elevations in feet, and its row in `table` (a `ColumnTable`, or null). `layerDataSize`
+counts triangles. Reading files into it is not done yet; `putLayer` takes one.
+
+**In the scene** (`MeshLayer`, `packages/layers/src/vtk/meshLayer.ts`): one actor per feature,
+placed at its mesh's origin so state-plane coordinates keep float32 precision, scaled for vertical
+exaggeration as surfaces are. `setFeature` adds or replaces one feature and `removeFeature` takes
+one out, so features can be drawn as they load; the engine adds and removes their actors as they
+come and go. Published files do not wind their triangles consistently, so `orientTriangles`
+(`meshes.ts`) turns triangles over until each connected piece has one winding, and
+`vertexNormals` follows it; with two-sided lighting both sides are lit alike.
+
+**Settings** (`MeshSettings`): visible (hidden by default), opacity, color, `colorMode` and,
+for it, `property`, `colormap` and `range`. `color` draws every feature in the color; `elevation`
+colors each vertex by its z over the layer's own range unless `range` is set; `property` colors
+each feature by its value in a column of the table: categories with the category colors, numbers
+with the colormap over `range` or the column's 2nd to 98th percentile (`meshColoring`). The panel
+shows a legend for the colormap and the categories.
+
+**Picking**: `pick` returns `{ kind: 'mesh', layer, x, y, z, feature }`, the exact hit on the
+selected triangle (`lineTriangle`), with `feature` the index in the layer's `features`.
+**SQL**: a mesh layer with a table offers it as `<id>`, one row per feature (`feature`, then the
+table's columns at the feature's row).
+
+Not yet: reading files into meshes, draping on them, contours, selections, sending them to Python.
 
 ## Selection
 

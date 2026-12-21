@@ -87,7 +87,7 @@ export interface LoadableAsset {
 const COG = /^image\/tiff;.*application=geotiff/i;
 /** An item may say outright what it is with this property; otherwise its assets' types decide. */
 export const KIND_PROPERTY = 'zmapviewer:kind';
-const KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole'];
+const KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole', 'mesh'];
 
 function assetKind(asset: CatalogAsset): LayerKind | null {
   const type = asset.type ?? '';

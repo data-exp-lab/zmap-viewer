@@ -1,11 +1,13 @@
 import type { GeoRaster, TileSource } from '@data-exp-lab/geo';
 import type { Hole, HoleSet, RegularGrid } from '@data-exp-lab/formats';
+import type { ColumnTable } from '@data-exp-lab/tables';
 import type { Line2 } from './drape.ts';
+import type { MeshFeature } from './meshes.ts';
 import type { PointCloudData } from './points.ts';
 
 /** Every kind of layer: it decides how a layer is drawn and which settings it has. */
-export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole';
-export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole'];
+export type LayerKind = 'surface' | 'points' | 'lines' | 'image' | 'hole' | 'mesh';
+export const LAYER_KINDS: readonly LayerKind[] = ['surface', 'points', 'lines', 'image', 'hole', 'mesh'];
 
 /** A layer's data, by kind. A tiled image holds a tile source rather than pixels. */
 export type LayerData =
@@ -18,9 +20,11 @@ export type LayerData =
   /** A tiled image with overviews, loaded a tile at a time for the view. */
   | { kind: 'image'; tiles: TileSource }
   /** One drilled hole, with the set it belongs to: holes of a set share color scales and categories. */
-  | { kind: 'hole'; hole: Hole; set: HoleSet };
+  | { kind: 'hole'; hole: Hole; set: HoleSet }
+  /** Triangle meshes in scene x/y, elevations in feet, each with its row in `table`. */
+  | { kind: 'mesh'; features: MeshFeature[]; table: ColumnTable | null };
 
-/** Grid nodes, points or line vertices: what a layer's data holds, for progress and budgets. */
+/** Grid nodes, points, line vertices or triangles: what a layer's data holds, for progress and budgets. */
 export function layerDataSize(data: LayerData): number {
   switch (data.kind) {
     case 'surface':
@@ -34,5 +38,7 @@ export function layerDataSize(data: LayerData): number {
       return data.raster.width * data.raster.height;
     case 'hole':
       return Object.values(data.hole.values).reduce((n, v) => n + v.from.length, 0);
+    case 'mesh':
+      return data.features.reduce((n, f) => n + Math.floor(f.mesh.indices.length / 3), 0);
   }
 }

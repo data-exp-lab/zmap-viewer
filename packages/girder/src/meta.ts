@@ -36,7 +36,7 @@ export interface GeoMeta {
   crs?: string;
 }
 
-const KINDS: readonly string[] = ['surface', 'points', 'lines', 'image', 'hole'];
+const KINDS: readonly string[] = ['surface', 'points', 'lines', 'image', 'hole', 'mesh'];
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** The value at a dotted path; a key that itself has a dot (`zmapviewer:kind`) is found too. */

@@ -3,7 +3,7 @@ import { readHoleTables, type RegularGrid } from '@data-exp-lab/formats';
 import type { LayerData } from '@data-exp-lab/layers';
 import { rowRecord } from '@data-exp-lab/tables';
 import type { LayerStatus } from '../scene/engine';
-import { gridTable, holeTables, layerTables, linesTable } from './layerTables';
+import { gridTable, holeTables, layerTables, linesTable, meshTable } from './layerTables';
 import { tablesFor } from '../sql/catalog';
 
 /** Scene x/y are lon/lat × 1000: enough to tell the transform was used. */
@@ -74,6 +74,39 @@ describe('gridTable and linesTable', () => {
       { line: 0, seq: 1, x: 3000, y: 4000 },
       { line: 1, seq: 0, x: 5000, y: 6000 },
     ]);
+  });
+});
+
+describe('meshTable', () => {
+  const mesh = { origin: [0, 0, 0] as [number, number, number], positions: new Float32Array(9), indices: Uint32Array.of(0, 1, 2) };
+  const data: Extract<LayerData, { kind: 'mesh' }> = {
+    kind: 'mesh',
+    // Row 1 is a null shape: it has no feature.
+    features: [{ row: 0, mesh }, { row: 2, mesh }],
+    table: {
+      rows: 3,
+      columns: [
+        { name: 'UNIT', type: 'category', codes: Int32Array.of(0, -1, 1), categories: ['Granite', 'Basalt'] },
+        { name: 'feature', type: 'number', values: Float64Array.of(7, 8, 9) },
+      ],
+    },
+  };
+
+  it('gives a row per feature, with its values in the table', () => {
+    const t = meshTable(data);
+    expect(t.rows).toBe(2);
+    expect([0, 1].map((r) => rowRecord(t, r))).toEqual([
+      { feature: 0, UNIT: 'Granite', feature_2: 7 },
+      { feature: 1, UNIT: 'Basalt', feature_2: 9 },
+    ]);
+    expect(meshTable(data)).toBe(t);
+  });
+
+  it('is offered to SQL for a mesh layer with a table, and not without one', () => {
+    const layer = { id: 'Bodies', label: 'Bodies', kind: 'mesh', origin: 'put', data: 'ready', error: '' } as unknown as LayerStatus;
+    const offered = layerTables({ layers: [layer], dataTable: () => null, layerData: () => data, transform: null });
+    expect(offered.map((t) => [t.name, t.rows, t.columns.map((c) => c.name)])).toEqual([['bodies', 2, ['feature', 'UNIT', 'feature_2']]]);
+    expect(layerTables({ layers: [layer], dataTable: () => null, layerData: () => ({ ...data, table: null }), transform: null })).toEqual([]);
   });
 });
 

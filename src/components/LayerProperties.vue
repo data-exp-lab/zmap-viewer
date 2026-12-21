@@ -111,11 +111,48 @@ const pointsHide = (key: string): boolean => {
 };
 const pointsCategories = computed(() => (pointsChannel.value?.type === 'category' ? [...categoryColors(pointsChannel.value.categories ?? [])] : []));
 
+/** The selected mesh layers, with what their engine status says of them once their data is in. */
+const meshes = computed(() => selected.value.flatMap(({ layer, settings }) => (settings.kind === 'mesh' ? [{ layer, settings }] : [])));
+const allMeshes = computed(() => meshes.value.length > 0 && meshes.value.length === selected.value.length);
+/** The columns every selected mesh layer's table has. */
+const meshColumns = computed(() => {
+  const [first, ...rest] = meshes.value.map((m) => m.layer.mesh?.columns ?? []);
+  return (first ?? []).filter((c) => rest.every((cs) => cs.some((o) => o.name === c.name && o.type === c.type)));
+});
+const meshMode = computed(() => {
+  const modes = new Set(meshes.value.map((m) => m.settings.colorMode));
+  return modes.size === 1 ? [...modes][0] : null;
+});
+const meshColumn = computed(() => {
+  const names = new Set(meshes.value.map((m) => m.settings.property));
+  return meshMode.value === 'property' && names.size === 1 ? (meshColumns.value.find((c) => c.name === [...names][0]) ?? null) : null;
+});
+/** Mesh layers colored by one color have no colormap, and those colored by a category no range. */
+const meshHide = (key: string): boolean => {
+  if (meshes.value.length === 0) return false;
+  if (!allMeshes.value) return key === 'property';
+  const mode = meshMode.value;
+  if (mode === null) return key === 'color' || key === 'property' || key === 'colormap' || key === 'range';
+  if (key === 'color') return mode !== 'color';
+  if (key === 'property') return mode !== 'property';
+  if (key === 'colormap' || key === 'range') return mode === 'color' || (mode === 'property' && meshColumn.value?.type !== 'number');
+  return false;
+};
+const meshCategories = computed(() => {
+  const s = single.value;
+  return s?.settings.kind === 'mesh' && s.settings.colorMode === 'property' ? (s.layer.mesh?.categories ?? []) : [];
+});
+function setMeshColoring(key: 'colorMode' | 'property', value: string | null): void {
+  setAll(key, value);
+  setAll('range', null);
+}
+
 const fields = computed(() => {
   const out = sharedFields(selected.value.map((s) => s.settings)).filter(
     (f) =>
       !((colourImage.value || holeCategories.value) && (f.key === 'colormap' || f.key === 'range')) &&
       !pointsHide(f.key) &&
+      !meshHide(f.key) &&
       !(f.key === 'height' && !heightable.value) &&
       !(f.key === 'crs' && !placeable.value),
   );
@@ -123,6 +160,10 @@ const fields = computed(() => {
   const by = out.findIndex((f) => f.key === 'colorBy');
   const map = out.findIndex((f) => f.key === 'colormap');
   if (by > map && map >= 0) out.splice(map, 0, ...out.splice(by, 1));
+  // A mesh's color mode comes before the color, the property or the colormap it picks between.
+  const mode = out.findIndex((f) => f.key === 'colorMode');
+  const color = out.findIndex((f) => f.key === 'color');
+  if (mode > color && color >= 0) out.splice(color, 0, ...out.splice(mode, 1));
   return out;
 });
 const holeIds = computed(() => holes.value.map((h) => h.layer.id));
@@ -160,6 +201,7 @@ const LABELS: Record<string, string> = {
   property: 'Shows',
   collar: 'Collar from',
   colorBy: 'Color by',
+  colorMode: 'Color by',
 };
 
 function setAll(key: string, value: unknown): void {
@@ -189,9 +231,21 @@ const channelRange = computed(() => {
   const s = single.value;
   return s?.settings.kind === 'points' && s.settings.range === null && pointsChannel.value?.type === 'number' ? (s.layer.points?.legend?.range ?? null) : null;
 });
+/** A mesh layer's own range, as the engine last drew it: its elevations, or its property's 2nd to 98th percentile. */
+const meshRange = computed(() => {
+  const s = single.value;
+  if (s?.settings.kind !== 'mesh' || s.settings.range !== null) return null;
+  return s.layer.mesh?.legend?.range ?? (s.settings.colorMode === 'elevation' ? (s.layer.mesh?.zRange ?? null) : null);
+});
 /** One image's own value range, shown where its range is left to the image. */
 const ownRange = computed(
-  () => single.value?.layer.image?.valueRange ?? (holeShown.value?.numeric ? holeShown.value.summary.range : null) ?? channelRange.value ?? pointsChannel.value?.range ?? null,
+  () =>
+    single.value?.layer.image?.valueRange ??
+    (holeShown.value?.numeric ? holeShown.value.summary.range : null) ??
+    channelRange.value ??
+    pointsChannel.value?.range ??
+    meshRange.value ??
+    null,
 );
 
 /** Sets the range's low (0) or high (1) end; the other end, if unset, starts from the image's own. */
@@ -216,7 +270,8 @@ const legend = computed(() => {
   if (s?.settings.kind === 'image' && s.layer.image && s.layer.image.bands <= 2) range = s.settings.range ?? s.layer.image.valueRange ?? [0, 255];
   else if (s?.settings.kind === 'hole' && holeShown.value?.numeric) range = s.settings.range ?? holeShown.value.summary.range;
   else if (s?.settings.kind === 'points' && pointsChannel.value?.type === 'number') range = s.settings.range ?? s.layer.points?.legend?.range ?? null;
-  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole' && s.settings.kind !== 'points')) return null;
+  else if (s?.settings.kind === 'mesh' && (s.settings.colorMode === 'elevation' || meshColumn.value?.type === 'number')) range = s.settings.range ?? meshRange.value;
+  if (!s || !range || (s.settings.kind !== 'image' && s.settings.kind !== 'hole' && s.settings.kind !== 'points' && s.settings.kind !== 'mesh')) return null;
   const [lo, hi] = range;
   const lut = buildElevationLut(lo, hi, s.settings.colormap as ColormapName);
   return { lo: formatValue(lo), hi: formatValue(hi), gradient: cssGradient(lut, lo, hi, 'to right') };
@@ -265,6 +320,7 @@ const dataNote = computed(() => {
   if (layer.data === 'error') return `Unavailable: ${layer.error}`;
   if (layer.data === 'loading') return 'Loading…';
   if (layer.data === 'none' && layer.origin !== 'remote') return 'Loads when first shown.';
+  if (layer.mesh) return `${layer.mesh.features.toLocaleString()} features, ${layer.mesh.triangles.toLocaleString()} triangles.`;
   return '';
 });
 </script>
@@ -304,6 +360,31 @@ const dataNote = computed(() => {
           @input="setAll(f.key, el($event).valueAsNumber)"
         />
       </label>
+      <label v-else-if="f.key === 'colorMode'" class="row">
+        <span>{{ LABELS.colorMode }}</span>
+        <select :value="mixed(f.value) ? '' : f.value" @change="setMeshColoring('colorMode', ($event.target as HTMLSelectElement).value)">
+          <option v-if="mixed(f.value)" value="" disabled>(mixed)</option>
+          <option value="color">One color</option>
+          <option value="elevation">Elevation</option>
+          <option value="property" :disabled="meshColumns.length === 0">Property</option>
+        </select>
+      </label>
+      <template v-else-if="f.key === 'property' && allMeshes">
+        <label class="row">
+          <span>Property</span>
+          <select
+            :value="mixed(f.value) ? '\u0000' : (f.value ?? '')"
+            @change="setMeshColoring('property', ($event.target as HTMLSelectElement).value || null)"
+          >
+            <option v-if="mixed(f.value)" value="\u0000" disabled>(mixed)</option>
+            <option value="">None (one color)</option>
+            <option v-for="c in meshColumns" :key="c.name" :value="c.name">{{ c.name }}{{ c.type === 'category' ? ` (${c.categories?.length ?? 0} categories)` : '' }}</option>
+          </select>
+        </label>
+        <ul v-if="meshCategories.length" class="categories">
+          <li v-for="c in meshCategories" :key="c.name"><span class="chip" :style="{ background: c.color }"></span>{{ c.name }}</li>
+        </ul>
+      </template>
       <template v-else-if="f.key === 'property'">
         <label class="row">
           <span>{{ LABELS.property }}</span>
