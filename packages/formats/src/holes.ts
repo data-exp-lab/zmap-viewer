@@ -1,5 +1,5 @@
 /**
- * Drilled holes from CSV tables: where each hole is, what is known about it, and what was measured
+ * Drilled holes from tables (CSV text or parsed rows): where each hole is, what is known about it, and what was measured
  * down it. The tables' layout is not fixed: columns are recognized by name (`detectColumns`), a
  * table without depths is a collar table joined to the others by hole id, and each remaining column
  * is a property (measured along the hole) or metadata (one value per hole). Depths are measured
@@ -73,11 +73,11 @@ export interface HoleSet {
   warnings: string[];
 }
 
-export interface HoleTable {
+/** CSV text, or rows already parsed (from a dBASE table, say), every value as text and '' where missing. */
+export type HoleTable = {
   /** A file name, for messages and to tell properties of the same name apart. */
   name: string;
-  text: string;
-}
+} & ({ text: string } | { header: readonly string[]; rows: readonly (readonly string[])[] });
 
 const ROLE_NAMES: Record<ColumnRole, string[]> = {
   hole: ['hole', 'holeid', 'holename', 'well', 'wellid', 'wellname', 'borehole', 'boreholeid', 'bore', 'site', 'siteid', 'uwi', 'api', 'id', 'name'],
@@ -190,6 +190,11 @@ export function csvHeader(text: string): string[] {
   return (csvParseRows(line)[0] ?? []).map((h) => h.trim());
 }
 
+/** A table's column names, for recognising its schema. */
+export function holeTableHeader(table: HoleTable): string[] {
+  return 'text' in table ? csvHeader(table.text) : table.header.map((h) => h.trim());
+}
+
 /** Turns projected x, y (in place) into lon, lat. */
 export type ToLonLat = (x: Float64Array, y: Float64Array) => void;
 
@@ -208,7 +213,7 @@ const toNumber = (v: string | undefined): number => (isMissing(v) ? NaN : Number
 interface ParsedTable {
   name: string;
   header: string[];
-  rows: string[][];
+  rows: (readonly string[])[];
   roles: Partial<Record<ColumnRole, number>>;
 }
 
@@ -224,9 +229,9 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
   const warnings: string[] = [];
   let rowCount = 0;
   const parsed: ParsedTable[] = tables.map((t) => {
-    const all = csvParseRows(t.text.replace(/^\uFEFF/, ''));
-    const header = (all.shift() ?? []).map((h) => h.trim());
-    const rows = all.filter((r) => r.some((c) => c.trim() !== ''));
+    const all = 'text' in t ? csvParseRows(t.text.replace(/^\uFEFF/, '')) : [t.header, ...t.rows];
+    const header = (all[0] ?? []).map((h) => h.trim());
+    const rows = all.slice(1).filter((r) => r.some((c) => c.trim() !== ''));
     rowCount += rows.length;
     if (rowCount > MAX_HOLE_ROWS) throw new Error(`more than ${MAX_HOLE_ROWS} rows in the hole tables`);
     return { name: t.name, header, rows, roles: detectColumns(header, schema) };
@@ -234,7 +239,7 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
 
   const holes = new Map<string, Hole>();
   /** Collar columns seen per hole, to warn when tables disagree. */
-  const holeOf = (table: ParsedTable, row: string[]): Hole | null => {
+  const holeOf = (table: ParsedTable, row: readonly string[]): Hole | null => {
     const { roles } = table;
     const lat = toNumber(row[roles.lat ?? -1]);
     const lon = toNumber(row[roles.lon ?? -1]);
@@ -285,8 +290,15 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     const ignored = new Set((schema?.ignore ?? []).map(normalize));
     const others = header.map((_, k) => k).filter((k) => !roleColumns.has(k) && header[k] !== '' && !ignored.has(normalize(header[k])));
 
+    // An empty or reversed interval still says where its hole is, but nothing about what is down it.
+    const usable = shape === 'intervals' ? rows.filter((r) => !isEmptyInterval(r, roles)) : rows;
+    const isUsable = new Set(usable);
+    if (usable.length < rows.length) {
+      warnings.push(`${table.name}: ${rows.length - usable.length} intervals that do not end below their start; dropped`);
+    }
+
     // Rows by hole, in the table's order.
-    const byHole = new Map<Hole, string[][]>();
+    const byHole = new Map<Hole, (readonly string[])[]>();
     let skipped = 0;
     for (const row of rows) {
       const hole = holeOf(table, row);
@@ -294,6 +306,7 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
         skipped++;
         continue;
       }
+      if (!isUsable.has(row)) continue;
       let list = byHole.get(hole);
       if (!list) byHole.set(hole, (list = []));
       list.push(row);
@@ -320,8 +333,8 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
 
     for (const k of others) {
       const name = header[k];
-      const numeric = rows.every((r) => isMissing(r[k]) || Number.isFinite(Number(r[k].trim())));
-      const type: ValueType = numeric && rows.some((r) => !isMissing(r[k])) ? 'number' : 'category';
+      const numeric = usable.every((r) => isMissing(r[k]) || Number.isFinite(Number(r[k].trim())));
+      const type: ValueType = numeric && usable.some((r) => !isMissing(r[k])) ? 'number' : 'category';
       // A column with one value per hole describes the hole; one that varies was measured down it.
       const perHole = [...byHole.values()].every((list) => {
         const first = list.find((r) => !isMissing(r[k]))?.[k]?.trim();
@@ -401,9 +414,15 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
   return { holes: located, properties, meta: [...metaColumns].map(([name, type]) => ({ name, type })), warnings };
 }
 
+/** Whether an interval row ends at or above where it starts. A missing depth is not judged. */
+function isEmptyInterval(row: readonly string[], roles: Partial<Record<ColumnRole, number>>): boolean {
+  if (roles.from !== undefined && roles.to !== undefined) return toNumber(row[roles.to]) <= toNumber(row[roles.from]);
+  return toNumber(row[roles.thickness!]) <= 0;
+}
+
 /** The depths each row covers, in the table's order: `NaN` where the row does not say. */
 function rowDepths(
-  rows: string[][],
+  rows: (readonly string[])[],
   roles: Partial<Record<ColumnRole, number>>,
   shape: PropertyShape,
   toFeet: number,
@@ -448,7 +467,7 @@ type Angles = Pick<HoleDirection, 'azimuth' | 'inclination'>;
  * no row has both angles.
  */
 function holeDirections(
-  rows: string[][],
+  rows: (readonly string[])[],
   angles: (Angles | null)[],
   roles: Partial<Record<ColumnRole, number>>,
   source: number,
@@ -496,7 +515,7 @@ function holeDirections(
 
 /** One property of one hole from its rows: samples sorted by depth, or intervals (thicknesses added up from the top). */
 function holeValues(
-  rows: string[][],
+  rows: (readonly string[])[],
   roles: Partial<Record<ColumnRole, number>>,
   column: number,
   shape: PropertyShape,

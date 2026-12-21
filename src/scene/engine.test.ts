@@ -3,12 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { gridExtent } from '@data-exp-lab/formats';
+import { gridExtent, HOLE_SCHEMAS } from '@data-exp-lab/formats';
 import { createSceneTransform, crsDefinition } from '@data-exp-lab/geo';
 import { rowRecord } from '@data-exp-lab/tables';
 import { layerTables } from '../data/layerTables';
 import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
+import { dbfBytes } from '../data/__fixtures__/dbf';
 import { loadDataset, type Fetch } from '../data/dataset';
 import { pointTableType } from '../data/pointTable';
 import { DocumentStore } from '../model/store';
@@ -55,6 +56,7 @@ async function open(fetch: Fetch): Promise<SceneEngine> {
     fetch,
     sources: [],
     dataTypes: [pointTableType],
+    holeSchemas: HOLE_SCHEMAS,
     navigation: 'trackball',
   });
   await engine.load();
@@ -205,5 +207,40 @@ describe('angled holes', () => {
     expect(row.z_from).toBeCloseTo(0);
     expect(row.z_to).toBeCloseTo(-drop);
     engine.dispose();
+  });
+});
+
+describe('a dataset with a dBASE hole set', () => {
+  const utm = (zone: number): string => `+proj=utm +zone=${zone} +datum=WGS84 +units=m +no_defs`;
+  const HEADER = ['HoleID', 'FromFt', 'ToFt', 'Azimuth', 'Inclinatio', 'TopElevati', 'Easting', 'Northing'];
+  const GEOSTORM = ['api', 'fmtop', 'fmbase', 'a', 'b', 'ELEV_FT', 'UTM_X', 'UTM_Y'];
+  const ROWS = [['A', '0', '100', '90', '-45', '600', '500000', '4400000']];
+
+  /** The CRS the set was read in, and the hole's longitude. */
+  async function placed(set: { crs?: string }, prj: string | null, header = HEADER): Promise<[string | null | undefined, number]> {
+    const layout = {
+      crs: utm(16),
+      surfaces: [],
+      holes: [{ id: 'h', label: 'H', files: ['h.dbf', ...(prj ? ['h.prj'] : [])], ...set }],
+    };
+    const contents: Record<string, string | Uint8Array> = { 'layout.json': JSON.stringify(layout), 'h.dbf': dbfBytes(header, ROWS) };
+    if (prj) contents['h.prj'] = prj;
+    const engine = await open(async (url) => {
+      const body = contents[url.slice(BASE.length)];
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body as BodyInit);
+    });
+    const crs = engine.status.layers.find((l) => l.id === 'h:A')?.hole?.crs;
+    const [{ hole }] = engine.holes();
+    engine.dispose();
+    return [crs, hole.lon];
+  }
+
+  it("reads x and y in the layout's crs, else the .prj, else the schema's, else the scene's", async () => {
+    // A UTM zone's central meridian is at easting 500000.
+    expect(await placed({ crs: utm(14) }, utm(15))).toEqual([utm(14), expect.closeTo(-99)]);
+    expect(await placed({}, utm(15))).toEqual([utm(15), expect.closeTo(-93)]);
+    expect(await placed({}, utm(15), GEOSTORM)).toEqual([utm(15), expect.closeTo(-93)]);
+    expect((await placed({}, null, GEOSTORM))[0]).toBe('EPSG:26916');
+    expect(await placed({}, null)).toEqual([utm(16), expect.closeTo(-87)]);
   });
 });

@@ -164,10 +164,10 @@ surface. Remote point layers (a DEM, say) are not drape targets yet.
 
 ## Drilled holes
 
-A hole set is one or more CSV tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `@data-exp-lab/formats` (`holes.ts`) reads them without a fixed layout:
+A hole set is one or more CSV or dBASE tables (`holes` in `layout.json`, or `putLayer` with `{ kind: 'hole', hole, set }`). `readHoleTables` in `@data-exp-lab/formats` (`holes.ts`) reads them without a fixed layout:
 
 - Columns are recognized by name (`detectColumns`): hole id, latitude and longitude, collar elevation, depth, from and to, thickness, total depth. Units in names (`depth_ft`, `Top (m)`) are ignored; the set's `unit` says feet or metres.
-- A table with depths is **samples** (a sensor log); one with from and to, or thicknesses added up from the top, is **intervals** (layers). A table with neither is a collar table, joined to the others by hole id. Without a hole id column, a hole is its location.
+- A table with depths is **samples** (a sensor log); one with from and to, or thicknesses added up from the top, is **intervals** (layers). A table with neither is a collar table, joined to the others by hole id. Without a hole id column, a hole is its location. Intervals that do not end below their start are dropped and counted.
 - Every other column is a property if it varies down a hole, and hole metadata if it has one value per hole. Numbers or categories are told apart by their values.
 - Depths are measured along the hole from the collar. Holes are vertical unless `azimuth` and `inclination` columns give them a path (`holePath.ts`), of straight lines between stations.
 
