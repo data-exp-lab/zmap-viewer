@@ -11,6 +11,8 @@ const fakeTransform = {
   },
 };
 
+const sceneCrs = async () => 'EPSG:26916';
+
 describe('pointsFromTable', () => {
   it('finds coordinates by name, leaves out rows without a position, and keeps the rest as channels', () => {
     const table = readDelimited(CSV);
@@ -62,6 +64,7 @@ describe('pointTableType', () => {
         return new Response(CSV);
       },
       transform: null,
+      sceneCrs,
     });
     expect(asked).toEqual(['points/s.csv']);
     expect(opened.data.kind).toBe('points');
@@ -73,7 +76,7 @@ describe('pointTableType', () => {
   });
 
   it('reports a failed read', async () => {
-    const ctx = { read: async () => new Response('', { status: 404 }), transform: null };
+    const ctx = { read: async () => new Response('', { status: 404 }), transform: null, sceneCrs };
     await expect(pointTableType.open(['missing.csv'], {}, ctx)).rejects.toThrow('HTTP 404');
     await expect(pointTableType.open(['a.csv', 'b.csv'], {}, ctx)).rejects.toThrow('one file');
   });
@@ -86,6 +89,7 @@ describe('pointTableType.extent', () => {
       return new Response('x,y,z\n10,20,-5\n30,,9\n40,60,100\n');
     },
     transform: null,
+    sceneCrs,
   });
 
   it('bounds the rows with a position, and leaves the table for open so the file is read once', async () => {

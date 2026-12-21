@@ -20,6 +20,8 @@ export interface DbfTable {
   values: DbfValue[][];
   /** The 1-based record number of each row, which links it to its shape; deleted rows are left out. */
   recordNumbers: Uint32Array;
+  /** Records in the file, deleted ones included: the number of shapes it goes with. */
+  records: number;
 }
 
 export interface DbfOptions {
@@ -106,5 +108,5 @@ export function parseDbf(bytes: Uint8Array, opts: DbfOptions = {}): DbfTable {
     rows.push(row);
     values.push(typed);
   }
-  return { fields, header: fields.map((f) => f.name), rows, values, recordNumbers: recordNumbers.slice(0, rows.length) };
+  return { fields, header: fields.map((f) => f.name), rows, values, recordNumbers: recordNumbers.slice(0, rows.length), records: count };
 }
