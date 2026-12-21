@@ -17,6 +17,8 @@ export interface DataReadContext {
   read(path: string, init?: Parameters<Fetch>[1]): Promise<Response>;
   /** The scene's coordinate system, or null if the dataset has none (or it did not load). */
   transform: SceneTransform | null;
+  /** The definition (proj4 or WKT) of the scene's coordinate system, to compare with a file's. */
+  sceneCrs(): Promise<string>;
 }
 
 export interface OpenedData {

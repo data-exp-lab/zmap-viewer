@@ -4,7 +4,7 @@ Everything in the workbench besides the scene is contributed by plugins:
 - the panels in the side bar and the bottom dock;
 - the toolbar's commands;
 - the sections of Settings;
-- data types: how a kind of data named in a dataset's `layout.json` is read into a layer and offered for analysis (see [`data-plugins.md`](data-plugins.md)). The built-in `point-tables` plugin reads CSV and TSV tables of points.
+- data types: how a kind of data named in a dataset's `layout.json` is read into a layer and offered for analysis (see [`data-plugins.md`](data-plugins.md)). The built-in `point-tables` plugin reads CSV and TSV tables of points, and `shapefiles` reads ESRI point shapefiles.
 
 The viewer's own panels and commands are plugins too (`src/plugins/builtin.ts`). So a new tool is added the same way whether or not it ships with the viewer, and the shell (`ZmapScene.vue`) has no tool-specific code.
 

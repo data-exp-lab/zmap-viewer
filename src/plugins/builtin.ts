@@ -11,6 +11,7 @@ import { groupLayers, nextGroupLabel, selectedGroups, ungroup } from '../model/l
 import { newScript } from '../model/scripts';
 import { openScript } from '../components/scriptBuffer';
 import { pointTablesPlugin } from './pointTables';
+import { shapefilesPlugin } from './shapefiles';
 import type { ViewerContext, ViewerPlugin } from './types';
 
 const LogsPanel = defineAsyncComponent(() => import('../components/panels/LogsPanel.vue'));
@@ -354,4 +355,4 @@ async function loadExample(ctx: ViewerContext): Promise<void> {
   ctx.actions.say(`Example: ${example.made.join(', ')}.`);
 }
 
-export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, chartsPlugin, pointTablesPlugin];
+export const BUILTIN_PLUGINS: readonly ViewerPlugin[] = [corePlugin, holeLogsPlugin, chartsPlugin, pointTablesPlugin, shapefilesPlugin];

@@ -12,7 +12,7 @@ import { lonLatProjector } from '@data-exp-lab/geo';
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
-import type { DataLayout, HoleSetLayout } from '../data/layout';
+import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataReadContext, type DataType, type OpenedData } from '../data/dataTypes';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
 import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
@@ -29,7 +29,7 @@ import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, Hol
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
-import { loadSceneTransform } from '../geo/sceneCrs.ts';
+import { loadSceneCrs, loadSceneTransform } from '../geo/sceneCrs.ts';
 import type { Box } from '@data-exp-lab/core';
 import {
   attachNavigation,
@@ -1423,7 +1423,7 @@ export class SceneEngine {
     const problems: string[] = [];
     const holeSets = await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(hs, problems)));
     if (this.disposed) return;
-    for (const d of dataset.layout.data ?? []) this.registerData(d);
+    for (const d of dataset.layout.data ?? []) this.registerData(dataset.layout, d);
     const surfaces = dataset.surfaces;
     if (surfaces.length === 0) {
       // Placing holes and longitude and latitude needs the CRS, so here it comes before the domain.
@@ -2019,7 +2019,7 @@ export class SceneEngine {
   }
 
   /** Registers a layout `data` entry, read by its data type the first time it is shown. */
-  private registerData(d: DataLayout): void {
+  private registerData(layout: DatasetLayout, d: DataLayout): void {
     const type = this.dataTypes.find((t) => t.id === d.type);
     const entry = this.register({ id: d.id, label: d.label, kind: type?.kind ?? 'points', origin: 'dataset' });
     if (!type) {
@@ -2029,8 +2029,10 @@ export class SceneEngine {
     }
     entry.dataType = type;
     const transform = (): SceneTransform | null => this.transform;
+    let sceneCrs: Promise<string> | undefined;
     const context: DataReadContext = {
       read: (path, init) => this.fetchFn(`${this.baseUrl}${encodePath(path)}`, init),
+      sceneCrs: () => (sceneCrs ??= loadSceneCrs(layout, this.baseUrl, this.fetchFn)),
       get transform() {
         return transform();
       },

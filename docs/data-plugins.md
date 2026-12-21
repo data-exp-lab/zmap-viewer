@@ -19,7 +19,7 @@ layout.json  data: [{ id, label, type: "point-table", files, options }]
 ```
 
 - **`@data-exp-lab/tables`** (package) holds a table as typed columns: numbers in a `Float64Array` (`NaN` where empty) or categories as `Int32Array` codes into a list of names (`-1` where empty). It reads delimited text (CSV, TSV, semicolon, pipe; the delimiter is found from the header), finds what columns mean from their names (`x`/`easting`, `y`/`northing`, `z`/`elevation`, `depth`, `lon`, `lat`, `id`; case, punctuation and a trailing unit are ignored), and turns a table into an **Apache Arrow** table with `toArrow`. The number arrays and category codes are used as they are, without copying, and empty values become Arrow nulls. `apache-arrow` is loaded the first time `toArrow` is called, so the viewer does not pay for it until something asks for Arrow.
-- **`DataType`** (`src/data/dataTypes.ts`): `id`, `title`, the layer `kind` its data is drawn as, default settings for its layers, and `open(files, options, ctx)`. `ctx.read(path)` reads a file of the dataset, by its path inside the dataset directory. `ctx.transform` is the scene's coordinate system. `open` returns `OpenedData`:
+- **`DataType`** (`src/data/dataTypes.ts`): `id`, `title`, the layer `kind` its data is drawn as, default settings for its layers, and `open(files, options, ctx)`. `ctx.read(path)` reads a file of the dataset, by its path inside the dataset directory. `ctx.transform` is the scene's coordinate system, and `ctx.sceneCrs()` its definition, for comparing with a file's. `open` returns `OpenedData`:
   - `data`: what the layer draws;
   - `table`: every row it read;
   - `rowOf`: the table row behind each drawn item;
@@ -45,6 +45,37 @@ layout.json  data: [{ id, label, type: "point-table", files, options }]
 ```
 
 The synthetic dataset has one: `points/samples.csv`, about 2,500 samples between the first and last surfaces. Its channels are two assays that rise toward an invented anomaly, a density, and the lithology of the formation each sample lies in.
+
+### Point shapefiles
+
+`shapefile-points` (plugin `shapefiles`, `src/data/shapefilePoints.ts`) reads an ESRI point shapefile as published, with no conversion:
+- **Files:** `files` lists the `.shp` and the files that go with it, in any order: `.dbf`, `.prj`, `.cpg` and `.shx`. Only the `.shp` is required, and all must share one base name. The `.cpg` names the text encoding of the `.dbf`; the `.shx` is not needed to read points.
+- **Position:** the geometry's x and y, in the scene CRS, and its z.
+- **CRS:** a listed `.prj` must give the same coordinates as the scene's CRS; a shapefile in another CRS is refused with a message naming both. It is not reprojected. With no `.prj`, the scene's CRS is assumed.
+- **Channels:** every dBASE column. `N` and `F` fields are numbers; text, dates (`YYYY-MM-DD`) and logical fields are categories.
+- **Table:** one row per record that is not deleted, with the geometry as `x`, `y` and `z` (as in the file; no `z` for shapes that have none) before the dBASE columns. A dBASE column of one of those names keeps it, and the geometry's column is `shape_x`, `shape_y` or `shape_z`.
+- **Extent:** taken from the `.shp` header. With the `z` or `require` option, which change what is drawn, the whole shapefile is read for it instead.
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `unit` | Unit of z: `"ft"` (default) or `"m"`. |
+| `z` | A numeric column to use for elevation in place of the geometry's z. Required for shapes without z. |
+| `missing` | By column name, the numbers that mean "no value", for example `{ "DEPTH": [-1000] }`. Those cells become empty. |
+| `require` | Column names. A row that is empty in any of them stays in the table but is not drawn. Use it where placeholder depths are baked into z. |
+
+Rows with a null shape, an empty required column or no elevation are not drawn, with a warning giving the number of each.
+
+```json
+"data": [
+  {
+    "id": "picks", "label": "Picks", "type": "shapefile-points",
+    "files": ["points/picks.shp", "points/picks.dbf", "points/picks.prj"],
+    "options": { "missing": { "DEPTH": [-1000] }, "require": ["DEPTH"] }
+  }
+]
+```
 
 ## Why Arrow, and where DuckDB and deck.gl come in
 
