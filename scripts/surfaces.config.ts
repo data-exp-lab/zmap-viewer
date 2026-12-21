@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset } from '../src/data/resolveDataset.ts';
@@ -21,6 +21,16 @@ function nodeFiles(root: string): DatasetFiles {
     readBytes: async (path) => {
       const b = await readFile(abs(path));
       return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    },
+    readRange: async (path, start, length) => {
+      const file = await open(abs(path), 'r');
+      try {
+        const out = new Uint8Array(length);
+        const { bytesRead } = await file.read(out, 0, length, start);
+        return out.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
     },
     exists: async (path) => existsSync(abs(path)),
     label: (path) => abs(path),

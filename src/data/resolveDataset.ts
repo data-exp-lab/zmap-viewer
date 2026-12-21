@@ -3,6 +3,7 @@ import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, typ
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
 import { auxXmlCrs } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
+import { scanShapefiles } from './shapefileScan.ts';
 
 /** Read access to a dataset directory. Paths use forward slashes and are relative to the dataset root ('.' is the root). */
 export interface DatasetFiles {
@@ -12,6 +13,8 @@ export interface DatasetFiles {
   readText(path: string): Promise<string>;
   /** Bytes of a file, for binary grids (GeoTIFF, Surfer); without it only text grids are found. */
   readBytes?(path: string): Promise<ArrayBuffer>;
+  /** Up to `length` bytes of a file from `start`; without it a folder's shapefiles are not looked for. */
+  readRange?(path: string, start: number, length: number): Promise<Uint8Array>;
   exists(path: string): Promise<boolean>;
   /** How to show `path` in error messages (e.g. the full disk path). Defaults to `path`. */
   label?(path: string): string;
@@ -19,7 +22,7 @@ export interface DatasetFiles {
 
 export interface ResolvedDataset {
   layout: DatasetLayout;
-  /** Files in a scanned directory that are not grids the viewer reads. */
+  /** Files in a scanned directory that the viewer does not read. */
   skipped: SkippedFile[];
 }
 
@@ -64,7 +67,7 @@ export function sidecarPrjs(names: readonly string[]): Set<string> {
   return new Set(names.filter((n) => /\.prj$/i.test(n) && others.has(stemOf(n))));
 }
 
-async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly HoleSchema[]): Promise<ResolvedDataset> {
+async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly HoleSchema[], withShapefiles = false): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
   if (source.gridDir !== '.' && !(await files.exists(source.gridDir))) {
     throw new Error(`${label(source.gridDir)}: grid directory not found`);
@@ -92,17 +95,30 @@ async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly H
   }
   const found = discoverHoleSets(tables, source, schemas);
   const withHoles = found.holes.length ? { ...source, holes: [...(source.holes ?? []), ...found.holes] } : source;
-  return resolveLayout(
-    withHoles,
-    [...tables.filter((c) => !found.used.has(c.name)), ...grids],
-    (name) => sidecarText.get(name),
-  );
+  const shp =
+    withShapefiles && files.readRange
+      ? await scanShapefiles(all, (name, start, length) => files.readRange!(at(name), start, length))
+      : { shapefiles: [], skipped: [] };
+  let resolved: ResolvedDataset;
+  try {
+    resolved = await resolveLayout(
+      withHoles,
+      [...tables.filter((c) => !found.used.has(c.name)), ...grids],
+      (name) => sidecarText.get(name),
+      shp.shapefiles,
+    );
+  } catch (err) {
+    if (!shp.skipped.length || !(err instanceof Error)) throw err;
+    throw new Error(err.message + shp.skipped.map((s) => `\n  ${s.name}: ${s.error}`).join(''));
+  }
+  return { layout: resolved.layout, skipped: [...resolved.skipped, ...shp.skipped] };
 }
 
 /**
  * Resolves a dataset to a fully listed layout: a `layout.json` with surfaces is used as is,
  * one without scans `gridDir`, and with no `layout.json` the root itself is scanned, with the
- * root's single `.prj` (one not named for a grid beside it) or else the grids' own CRS.
+ * root's single `.prj` (one not named for a file beside it) or else the grids' own CRS. Only that
+ * last case looks for shapefiles.
  */
 export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: readonly HoleSchema[] = HOLE_SCHEMAS): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
@@ -119,5 +135,5 @@ export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: rea
     throw new Error(`${label('.')}: no ${LAYOUT_FILE}, and found ${prjs.length} .prj files (${prjs.join(', ')}); add a ${LAYOUT_FILE} or keep exactly one .prj at the top level`);
   }
   // Without a .prj, the scene takes the CRS the grids name (in their files, or in a .prj beside each).
-  return scan(files, prjs.length ? { gridDir: '.', prjPath: prjs[0] } : { gridDir: '.' }, holeSchemas);
+  return scan(files, prjs.length ? { gridDir: '.', prjPath: prjs[0] } : { gridDir: '.' }, holeSchemas, true);
 }

@@ -12,9 +12,9 @@ import type { MeshSettings } from '../model/document.ts';
 import type { DataReadContext, DataType, OpenedData } from './dataTypes.ts';
 import { PALETTE } from './palette.ts';
 import { attributeColumns, checkShapefileCrs, readDbf, readResponse, shapefileFiles, type ShapefileFiles } from './shapefileFiles.ts';
+import { MAX_SHP_BYTES, SHAPEFILE_MESH, sizeError } from './shapefileScan.ts';
 
-export const SHAPEFILE_MESH = 'shapefile-mesh';
-export const MAX_SHP_BYTES = 200 * 1024 * 1024;
+export { MAX_SHP_BYTES, SHAPEFILE_MESH };
 const OPTION_KEYS = new Set(['unit', 'where', 'color', 'colorBy']);
 const MULTIPATCH = 31;
 const HEADER_BYTES = 100;
@@ -148,9 +148,7 @@ export function shapefileMesh(file: MultiPatchShapefile, options: ShapefileMeshO
 }
 
 function checkSize(file: string, bytes: number | null): void {
-  if (bytes === null || !(bytes > MAX_SHP_BYTES)) return;
-  const mb = (n: number) => Math.ceil(n / 1024 / 1024);
-  throw new Error(`${file} is ${mb(bytes)} MB; a .shp over ${mb(MAX_SHP_BYTES)} MB is not read yet`);
+  if (bytes !== null && bytes > MAX_SHP_BYTES) throw new Error(sizeError(file, bytes));
 }
 
 /** The whole file's size as the response headers give it, or null. */

@@ -55,7 +55,7 @@ async function rename(groupId: string): Promise<void> {
   <div v-if="ctx.status.value" class="layers-panel">
     <p v-if="ctx.status.value.datumWarning" class="warning">{{ ctx.status.value.datumWarning }}</p>
     <details v-if="ctx.host.skippedFiles.length" class="warning">
-      <summary>{{ ctx.host.skippedFiles.length }} file(s) skipped (not grids)</summary>
+      <summary>{{ ctx.host.skippedFiles.length }} file(s) skipped</summary>
       <ul>
         <li v-for="s in ctx.host.skippedFiles" :key="s.name">{{ s.name }}: {{ s.error }}</li>
       </ul>

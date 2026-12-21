@@ -63,6 +63,8 @@ export interface DataLayout {
   files: string[];
   /** The data type's own options; it checks them when the data loads. */
   options?: Record<string, unknown>;
+  /** Whether its layer starts shown; the data type's choice when left out. */
+  visible?: boolean;
   /** False leaves this data out of the default view of a dataset with no grid surfaces. */
   frame?: boolean;
 }
@@ -91,7 +93,7 @@ export interface DatasetLayout {
 export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
 
 const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'crs', 'images', 'holes', 'data']);
-const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options', 'frame']);
+const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options', 'visible', 'frame']);
 const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit', 'schema', 'crs']);
 const IMAGE_KEYS = new Set(['id', 'label', 'file']);
 
@@ -203,6 +205,7 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     if (d.options !== undefined && (typeof d.options !== 'object' || d.options === null || Array.isArray(d.options))) {
       throw new Error(`${where}: data ${d.id}: options must be an object`);
     }
+    if (d.visible !== undefined && typeof d.visible !== 'boolean') throw new Error(`${where}: data ${d.id}: visible must be true or false`);
     if (d.frame !== undefined && typeof d.frame !== 'boolean') throw new Error(`${where}: data ${d.id}: frame must be true or false`);
     ids.add(d.id);
   }

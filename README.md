@@ -26,7 +26,7 @@ A dataset directory is described in one of three ways. Grids can be ZMAP, ESRI A
 
 1. **`layout.json` listing `surfaces`**: loads only the listed surfaces, each with its id, display name, file and color. This is how to load a subset of a directory's grids.
 2. **`layout.json` without `surfaces`**: loads every grid file in `gridDir` that parses (scan rules below). (An empty list is something else: a dataset with no grids, below.)
-3. **No `layout.json`**: for a flat directory of grids. The scene's CRS is the one `.prj` at the top level (one not named for a grid, see below); without one, it is the CRS the grids name themselves (a GeoTIFF's GeoKeys, or a `.prj` beside a grid).
+3. **No `layout.json`**: for a flat directory of grids, shapefiles or both (see [Loading a folder](#loading-a-folder)). The scene's CRS is the one `.prj` at the top level (one not named for another file, see below); without one, it is the CRS the grids name themselves (a GeoTIFF's GeoKeys, or a `.prj` beside a grid).
 
 ```json
 {
@@ -60,7 +60,7 @@ Options: `unit` (of z, `"ft"` by default, or `"m"`), `where` (column values a fe
 
 Drilled holes go under `holes`: a collar table and data tables (or data tables alone) as CSV, joined by hole id. The columns are found by name (hole id, lat/lon or x/y, elevation, depths or from/to). Tables with their own conventions are read through a **hole schema**, which names their columns, the depth unit, the CRS of x/y, and the columns to ignore. A hole set names one (`"schema": "isgs-geostorm"`, and optionally `"crs"`), or the viewer finds one from the column names. The built-in preset `isgs-geostorm` reads the ISGS GEOSTORM borehole tables: a header table (`API, UTM_X, UTM_Y, BORE_ID, TD, ELEV_FT`) and a lithology table (`api, fmtop, fmbase, …, INTERPRETED`), or the two combined. Depths are in feet and positions in NAD83 / UTM zone 16N, and `INTERPRETED` is shown first. Holes placed from x/y can be given another coordinate system after they are read in, one hole or many at a time: select them and set *Coordinates in* in their properties (for example `EPSG:26915` for holes in UTM zone 15). Blank goes back to the set's. Holes with x/y and no coordinate system are kept, unplaced, until they are given one. Plugins add schemas with `holeSchemas`. In a scanned folder (cases 2 and 3), CSV tables a schema recognises become a hole set without being listed.
 
-**Datasets with no grid surfaces.** `"surfaces": []` is valid when `data` or `holes` lists something; `gridDir` is then optional. (Leaving `surfaces` out still scans `gridDir`.) The CRS is still needed, as `prjPath` or `crs`. The camera, default view, flat drape plane and elevation legend are then built on the extent of the `data` entries and of the holes from collar to total depth, fixed when the dataset loads. A `data` entry with `"frame": false` is left out of that extent, for data that should not affect the default view, such as faults far deeper than everything else.
+**Datasets with no grid surfaces.** `"surfaces": []` is valid when `data` or `holes` lists something; `gridDir` is then optional. (Leaving `surfaces` out still scans `gridDir`.) The CRS is still needed, as `prjPath` or `crs`. The camera, default view, flat drape plane and elevation legend are then built on the extent of the `data` entries and of the holes from collar to total depth, fixed when the dataset loads. A `data` entry with `"frame": false` is left out of that extent, for data that should not affect the default view, such as faults far deeper than everything else. `"visible": true` or `false` on a `data` entry sets whether its layer starts shown, over its type's choice.
 
 ```json
 {
@@ -115,7 +115,16 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 ### Loading a folder
 
-Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that are not grids the viewer reads are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
+Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files the viewer does not read are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
+
+A folder without a `layout.json` can hold shapefiles, alone or beside grids; no layout is needed. A folder with a layout shows only what the layout says.
+
+- Each point `.shp` (types 1, 11 and 21) becomes a `shapefile-points` layer, and each multipatch `.shp` a `shapefile-mesh` layer, with whichever of its `.dbf`, `.shx`, `.prj` and `.cpg` are beside it. To find the type, only the first 100 bytes of each `.shp` are read.
+- Other shape types, unreadable headers and multipatch files over 200 MB are listed as skipped, with the reason.
+- Layers are named for their files and ordered by name. Only the first point layer and the first mesh layer start shown, so that a folder of many files opens quickly.
+- Point shapefiles without z (types 1 and 21) are listed but do not draw: give their elevation column with the `z` option in a `layout.json`.
+- A `.prj` named for a shapefile is that file's CRS. With no other `.prj` and no grids, the scene takes the CRS of the first shapefile (by name) that has one. A shapefile in another CRS than the scene's is refused when it loads.
+- Subfolders are not searched, and borehole tables in `.dbf` files are not recognised.
 
 ### Opening files
 

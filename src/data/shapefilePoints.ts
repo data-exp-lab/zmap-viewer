@@ -11,8 +11,9 @@ import { pointsMask } from '../analysis/select.ts';
 import type { DataReadContext, DataType, OpenedData } from './dataTypes.ts';
 import { placePoints, pointBounds } from './pointTable.ts';
 import { attributeColumns, checkShapefileCrs, readDbf, readResponse, shapefileFiles, type ShapefileFiles } from './shapefileFiles.ts';
+import { SHAPEFILE_POINTS } from './shapefileScan.ts';
 
-export const SHAPEFILE_POINTS = 'shapefile-points';
+export { SHAPEFILE_POINTS };
 const OPTION_KEYS = new Set(['unit', 'z', 'missing', 'require']);
 const POINT_Z = 11;
 const METERS_TO_FEET = 1 / 0.3048;
@@ -167,7 +168,8 @@ export const shapefilePointsType: DataType = {
       reads.set(key, reading);
       return pointBounds(shapefilePoints(await reading, options).points);
     }
-    const header = readShpHeader(new Uint8Array(await (await readResponse(parts.shp, ctx)).arrayBuffer()));
+    const response = await readResponse(parts.shp, ctx, { headers: { Range: 'bytes=0-99' } });
+    const header = readShpHeader(new Uint8Array(await response.arrayBuffer()));
     await checkShapefileCrs(parts.prj, header, ctx);
     return headerBounds(header, options.unit);
   },
