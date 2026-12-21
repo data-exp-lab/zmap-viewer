@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { Bounds } from '@data-exp-lab/core';
-import { dataDomain } from './domain';
+import { dataDomain, type HoleReach } from './domain';
 
 const points: Bounds = [0, 1000, 0, 2000, -500, -100];
-const holes = [
-  { x: 1500, y: 100, collar: 600, depth: 2000 },
-  { x: -200, y: 300, collar: 550, depth: 100 },
+const holes: HoleReach[] = [
+  [
+    [1500, 100, 600],
+    [1500, 100, -1400],
+  ],
+  [
+    [-200, 300, 550],
+    [-200, 300, 450],
+  ],
 ];
 
 describe('dataDomain', () => {
@@ -22,6 +28,15 @@ describe('dataDomain', () => {
     expect(dataDomain([{ bounds: points }], holes)).toEqual([-200, 1500, 0, 2000, -1400, 600]);
   });
 
+  it('frames the whole path of an angled hole, not just its collar', () => {
+    const angled: HoleReach = [
+      [0, 0, 600],
+      [700, 0, -100],
+      [700, 900, -200],
+    ];
+    expect(dataDomain([], [angled])).toEqual([0, 700, 0, 900, -200, 600]);
+  });
+
   it('leaves out entries with frame false', () => {
     const deep: Bounds = [-9000, 9000, -9000, 9000, -90000, -80000];
     expect(dataDomain([{ bounds: points }, { frame: false, bounds: deep }], [])).toEqual(points);
@@ -30,7 +45,7 @@ describe('dataDomain', () => {
 
   it('is null with no data, and skips bounds that are not numbers', () => {
     expect(dataDomain([], [])).toBeNull();
-    expect(dataDomain([{ bounds: null }, { bounds: [NaN, 1, 0, 1, 0, 1] }], [{ x: NaN, y: 0, collar: 0, depth: 1 }])).toBeNull();
+    expect(dataDomain([{ bounds: null }, { bounds: [NaN, 1, 0, 1, 0, 1] }], [[[NaN, 0, 0]]])).toBeNull();
   });
 
   it('gives a lone point or a line of data some size', () => {
