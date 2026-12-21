@@ -89,6 +89,19 @@ function draw(): void {
     const [x0, y0] = at([layer.box[0], layer.box[3]]);
     const [x1, y1] = at([layer.box[1], layer.box[2]]);
     ctx.globalAlpha = layer.visible ? 1 : 0.45;
+    if (layer.line) {
+      const points = layer.line.map(at);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      points.forEach((p, i) => (i === 0 ? ctx.moveTo(...p) : ctx.lineTo(...p)));
+      ctx.stroke();
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(...points[0], layer.visible ? 1.8 : 1.2, 0, 2 * Math.PI);
+      ctx.fill();
+      continue;
+    }
     if (layer.box[0] === layer.box[1] && layer.box[2] === layer.box[3]) {
       ctx.fillStyle = color;
       ctx.beginPath();

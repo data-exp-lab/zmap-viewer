@@ -27,4 +27,21 @@ describe('holeGeometry', () => {
     expect(g.perPoint).toBe(true);
     expect(holeGeometry({ kind: 'none' })).toBeNull();
   });
+
+  it('adds a point at a bend inside an interval, which stays one cell of one color', () => {
+    const colors = new Map([['Drift', '#ff0000']]);
+    const g = holeGeometry({ kind: 'category', values: hole.values.unit, colors }, [60])!;
+    expect([...g.depths]).toEqual([0, 40, 40, 60, 100]);
+    expect([...g.cells]).toEqual([2, 0, 1, 3, 2, 3, 4]);
+    expect(g.rgb).toHaveLength(6);
+  });
+
+  it('adds points to samples at bends between them, interpolating the value', () => {
+    const g = holeGeometry({ kind: 'number', values: hole.values.gr, samples: true, colormap: 'Grayscale', range: [0, 100] }, [15, 500])!;
+    expect([...g.depths]).toEqual([0, 10, 15, 20]);
+    expect([...g.cells]).toEqual([4, 0, 1, 2, 3]);
+    expect([...g.scalars!]).toEqual([30, NaN, NaN, 90]);
+    const between = holeGeometry({ kind: 'number', values: hole.values.gr, samples: true, colormap: 'Grayscale', range: [0, 100] }, [5])!;
+    expect([...between.depths]).toEqual([0, 5, 10, 20]);
+  });
 });

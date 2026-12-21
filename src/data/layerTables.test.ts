@@ -32,11 +32,33 @@ describe('holeTables', () => {
     expect(rowRecord(t.header, 0)).toMatchObject({ hole: 'H1', x: -89000, y: 40000, lon: -89, lat: 40, elevation: 700, depth: 25, driller: 'Acme' });
     expect(t.lithology!.rows).toBe(3);
     expect([0, 1, 2].map((r) => rowRecord(t.lithology!, r))).toEqual([
-      { hole: 'H1', from: 0, to: 10, lith: 'clay', grade: 1.5 },
-      { hole: 'H1', from: 10, to: 25, lith: 'sand', grade: 2.5 },
-      { hole: 'H2', from: 0, to: 5, lith: 'till', grade: null },
+      { hole: 'H1', from: 0, to: 10, z_from: 700, z_to: 690, x: -89000, y: 40000, lith: 'clay', grade: 1.5 },
+      { hole: 'H1', from: 10, to: 25, z_from: 690, z_to: 675, x: -89000, y: 40000, lith: 'sand', grade: 2.5 },
+      { hole: 'H2', from: 0, to: 5, z_from: 710, z_to: 705, x: -88000, y: 41000, lith: 'till', grade: null },
     ]);
-    expect(rowRecord(t.samples!, 1)).toEqual({ hole: 'H1', depth: 4, gamma: 42 });
+    expect(rowRecord(t.samples!, 1)).toEqual({ hole: 'H1', depth: 4, z: 696, x: -89000, y: 40000, gamma: 42 });
+  });
+
+  it('follows an angled hole, and leaves property names their columns', () => {
+    const angled = readHoleTables([
+      { name: 'c.csv', text: 'hole,lon,lat,elevation\nA,-89,40,700\n' },
+      { name: 's.csv', text: 'hole,depth,azimuth,inclination\nA,0,90,-30\n' },
+      { name: 'u.csv', text: 'hole,from,to,Z_from,z_to\nA,0,100,1,a\nA,100,200,2,b\n' },
+    ]);
+    const path = (x: number) => [
+      { depth: 0, east: x, north: 5, down: 0 },
+      { depth: 200, east: x + 173, north: 5, down: 100 },
+    ];
+    const t = holeTables(angled, transform, () => path(10));
+    const row = rowRecord(t.lithology!, 1);
+    expect(row).toMatchObject({ Z_from: 2, z_to: 'b', y: 5 });
+    expect(row.z_from_2).toBeCloseTo(650);
+    expect(row.z_to_2).toBeCloseTo(600);
+    expect(row.x).toBeCloseTo(96.5);
+    // Without a way to place it, its positions are unknown, its elevations not.
+    const unplaced = rowRecord(holeTables(angled, transform).lithology!, 1);
+    expect(unplaced.x).toBeNull();
+    expect(unplaced.z_to_2).toBeCloseTo(600);
   });
 });
 
