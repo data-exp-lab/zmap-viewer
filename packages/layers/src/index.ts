@@ -43,6 +43,7 @@ export {
   type MeshColorSettings,
   type MeshFeature,
 } from './meshes.ts';
+export { MAX_MESH_CONDITIONS, meshFilter, type MeshCondition, type MeshFilterResult } from './meshFilter.ts';
 export { createMeshHandler, type MeshWorkerRequest, type MeshWorkerResponse } from './meshWorker.ts';
 export { simplifyMesh, type SimplifiedMesh } from './simplifyMesh.ts';
 export { lineTriangle } from './pick.ts';

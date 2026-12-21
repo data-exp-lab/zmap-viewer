@@ -11,8 +11,8 @@ export interface MeshWorkerRequest {
    * larger read.
    */
   content: Uint8Array;
-  /** In the file's units, or in those `scale` converts to. */
-  maxError: number;
+  /** In the file's units, or in those `scale` converts to. Omitted, the mesh is as published. */
+  maxError?: number;
   /** Factors of x, y and z from the file's units to those of `maxError`. The mesh comes back in the file's. */
   scale?: [number, number, number];
 }
@@ -41,9 +41,13 @@ export function createMeshHandler(post: Post): (request: MeshWorkerRequest) => P
   return async ({ id, content, maxError, scale }) => {
     try {
       const record = parseMultiPatchRecord(content);
-      const simplified = await simplifyMesh(scale ? scaled(record.mesh, scale) : record.mesh, { maxError });
-      const { error } = simplified;
-      const mesh = scale ? scaled(simplified.mesh, scale.map((s) => 1 / s)) : simplified.mesh;
+      let { mesh } = record;
+      let error = 0;
+      if (maxError !== undefined) {
+        const simplified = await simplifyMesh(scale ? scaled(mesh, scale) : mesh, { maxError });
+        error = simplified.error;
+        mesh = scale ? scaled(simplified.mesh, scale.map((s) => 1 / s)) : simplified.mesh;
+      }
       post(
         {
           type: 'done',

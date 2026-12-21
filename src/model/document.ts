@@ -1,4 +1,4 @@
-import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP, FLAT_TARGET_ID, type LayerKind } from '@data-exp-lab/layers';
+import { type ColormapName, COLORMAPS, DEFAULT_COLORMAP, FLAT_TARGET_ID, type LayerKind, MAX_MESH_CONDITIONS, type MeshCondition } from '@data-exp-lab/layers';
 import { isNum, isObject } from '@data-exp-lab/core';
 import { isCameraState, type CameraState } from '@data-exp-lab/navigation';
 import type { Footprint } from '@data-exp-lab/geo';
@@ -271,6 +271,8 @@ export interface MeshSettings {
   colormap: ColormapName;
   /** The values the colormap spans (elevations in feet, or the property's); null for the layer's own range. */
   range: [number, number] | null;
+  /** Only the features that meet every condition are shown; null for all. */
+  filter: MeshCondition[] | null;
 }
 
 export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings | HoleSettings | MeshSettings;
@@ -317,7 +319,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
     image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null, height: null },
     hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file', crs: null },
-    mesh: { kind: 'mesh', visible: false, opacity: 1, color: '#b8a98c', colorMode: 'color', property: null, colormap: DEFAULT_COLORMAP, range: null },
+    mesh: { kind: 'mesh', visible: false, opacity: 1, color: '#b8a98c', colorMode: 'color', property: null, colormap: DEFAULT_COLORMAP, range: null, filter: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -433,6 +435,28 @@ function inRange(x: unknown, [lo, hi]: [number, number]): boolean {
 const isColormap = (x: unknown): boolean => (COLORMAPS as readonly unknown[]).includes(x);
 const isBool = (x: unknown): boolean => typeof x === 'boolean';
 
+/** Most values one condition lists, as many as a category column has. */
+const MAX_FILTER_VALUES = 100_000;
+
+function checkMeshFilter(x: unknown, path: string): void {
+  if (x === null) return;
+  check(Array.isArray(x) && x.length <= MAX_MESH_CONDITIONS, path, `not null or a list of at most ${MAX_MESH_CONDITIONS} conditions`);
+  (x as unknown[]).forEach((c, i) => {
+    const at = `${path}.${i}`;
+    check(isObject(c), at, 'not an object');
+    const o = c as Record<string, unknown>;
+    exactKeys(o, ['property', 'values' in o ? 'values' : 'range'], at);
+    check(typeof o.property === 'string' && o.property.length <= 500, `${at}.property`, 'not a string');
+    if ('values' in o) {
+      const ok = Array.isArray(o.values) && o.values.length <= MAX_FILTER_VALUES && o.values.every((v) => typeof v === 'string' && v.length <= 500);
+      check(ok, `${at}.values`, 'not a list of strings');
+    } else {
+      const ok = Array.isArray(o.range) && o.range.length === 2 && o.range.every((v) => v === null || isNum(v));
+      check(ok, `${at}.range`, 'not [low, high] with numbers or null');
+    }
+  });
+}
+
 function checkLayer(x: unknown, path: string): void {
   check(isObject(x), path, 'not an object');
   const o = x as Record<string, unknown>;
@@ -482,7 +506,8 @@ function checkLayer(x: unknown, path: string): void {
       check(o.collar === 'file' || o.collar === 'dem', `${path}.collar`, 'not "file" or "dem"');
       return;
     case 'mesh':
-      exactKeys(o, ['kind', 'visible', 'opacity', 'color', 'colorMode', 'property', 'colormap', 'range'], path);
+      exactKeys(o, ['kind', 'visible', 'opacity', 'color', 'colorMode', 'property', 'colormap', 'range', 'filter'], path);
+      checkMeshFilter(o.filter, `${path}.filter`);
       check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
       check(typeof o.color === 'string' && HEX.test(o.color), `${path}.color`, 'not a #rrggbb color');
       check((MESH_COLOR_MODES as readonly unknown[]).includes(o.colorMode), `${path}.colorMode`, 'not "color", "elevation" or "property"');
@@ -695,7 +720,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  * A document in the current shape. Version 1 kept surfaces, the two boundary line sets and the
  * remote layers apart; they become layers (the lines as {@link STATE_LINES} and {@link COUNTY_LINES},
  * which share v1's one drape target). Point layers saved before `colorBy` and `range` existed get
- * null for both. Anything else is returned as is, for validation to judge.
+ * null for both, and mesh layers saved before `filter` get null for it. Anything else is returned as is, for validation to judge.
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
@@ -736,6 +761,7 @@ function withPointColoring(d: Record<string, unknown>): Record<string, unknown> 
     else if (isObject(l) && l.kind === 'image' && !('height' in l)) layers[id] = { ...l, height: null };
     // Holes saved before they could be placed again are in their set's coordinate system.
     else if (isObject(l) && l.kind === 'hole' && !('crs' in l)) layers[id] = { ...l, crs: null };
+    else if (isObject(l) && l.kind === 'mesh' && !('filter' in l)) layers[id] = { ...l, filter: null };
     else layers[id] = l;
   }
   return { ...d, layers };

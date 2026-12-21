@@ -27,7 +27,7 @@ export const rangeIgnored = (file: string): string => `${file}: the server ignor
 
 const messageOf = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
-async function readRange(request: MeshStreamRequest, { offset, length }: ReadRange, signal: AbortSignal): Promise<Uint8Array> {
+async function readRange(request: Pick<MeshStreamRequest, 'shp' | 'read'>, { offset, length }: ReadRange, signal: AbortSignal): Promise<Uint8Array> {
   const response = await request.read(request.shp, { headers: { Range: `bytes=${offset}-${offset + length - 1}` }, signal });
   const discard = () => void response.body?.cancel().catch(() => {});
   if (response.status !== 206) {
@@ -105,6 +105,31 @@ async function streamRange(request: MeshStreamRequest, pool: MeshPool, range: Re
       }
     }),
   );
+}
+
+/** One record (0-based), read by its byte range and parsed in a worker, not simplified. */
+export async function readFullRecord(
+  request: Pick<MeshStreamRequest, 'shp' | 'index' | 'read'>,
+  record: number,
+  pool: MeshPool,
+  gate: ByteGate,
+  signal: AbortSignal,
+): Promise<SimplifiedRecord> {
+  const [range] = planRecordReads(request.index, { maxBytes: 1, include: (i) => i === record });
+  if (!range) throw new Error(`there is no record ${record + 1}`);
+  const release = pool.retain();
+  try {
+    const lease = await gate.acquire(range.length, signal);
+    try {
+      const bytes = await readRange(request, range, signal);
+      lease.fetched();
+      return await pool.simplify({ content: recordFromRange(range, bytes, range.records[0]) }, signal);
+    } finally {
+      lease.close();
+    }
+  } finally {
+    release();
+  }
 }
 
 /**

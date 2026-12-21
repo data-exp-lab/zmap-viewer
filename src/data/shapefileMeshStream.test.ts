@@ -331,3 +331,32 @@ describe('the limits', () => {
     expect(large).toBe(true);
   });
 });
+
+describe('a simplified feature in full detail', () => {
+  it('is read by its byte range, as published', async () => {
+    const ranges: string[] = [];
+    const { opened, features } = await open({}, context(FILES, ranges));
+    await stream(opened, collector().sink);
+    const simplified = features.find((f) => f.row === 2)!;
+    ranges.length = 0;
+    const full = await opened.fullDetail!(2, new AbortController().signal);
+    expect(full.indices.length / 3).toBe(2 * SIZES[2] * SIZES[2]);
+    expect(simplified.mesh.indices.length).toBeLessThan(full.indices.length);
+    expect(ranges).toHaveLength(1);
+    const [from, to] = ranges[0].slice('bytes='.length).split('-').map(Number);
+    expect(to - from + 1).toBe(RECORD_BYTES[2]);
+  });
+
+  it('converts metres, and fails on a bad row or an abort', async () => {
+    const { opened } = await open({ unit: 'm' });
+    const full = await opened.fullDetail!(0, new AbortController().signal);
+    expect(full.origin[2] + full.positions[2]).toBeCloseTo(-100 / 0.3048, 2);
+    await expect(opened.fullDetail!(99, new AbortController().signal)).rejects.toThrow('no feature');
+    await expect(opened.fullDetail!(0, AbortSignal.abort(new Error('stop')))).rejects.toThrow('stop');
+  });
+
+  it('is not offered for a file read whole', async () => {
+    const type = createShapefileMeshType({ createWorker: fakeWorkers().createWorker, workers: 1 });
+    expect((await type.open(LISTED, {}, context())).fullDetail).toBeUndefined();
+  });
+});

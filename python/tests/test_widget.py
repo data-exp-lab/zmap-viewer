@@ -295,6 +295,25 @@ def test_opens_views_saved_before_point_channels(crs_wkt):
         ZmapViewer(grids=[g], crs=crs_wkt, view=bad)
 
 
+def test_opens_views_saved_before_mesh_filters(crs_wkt):
+    g = Grid("a", np.arange(6, dtype=float).reshape(2, 3), xmin=0, ymin=0, dx=1, dy=1)
+    old = doc_for(["a"])
+    old["layers"]["faults"] = {
+        "kind": "mesh", "visible": True, "opacity": 1, "color": "#aabbcc", "colorMode": "color",
+        "property": None, "colormap": "Grayscale", "range": None,
+    }
+    v = ZmapViewer(grids=[g], crs=crs_wkt, view=old)
+    assert v._start_view["layers"]["faults"] == {**old["layers"]["faults"], "filter": None}
+    filtered = copy.deepcopy(old)
+    filtered["layers"]["faults"]["filter"] = [{"property": "N", "values": ["a"]}, {"property": "D", "range": [None, 2]}]
+    v = ZmapViewer(grids=[g], crs=crs_wkt, view=filtered)
+    assert v._start_view["layers"]["faults"] == filtered["layers"]["faults"]
+    bad = copy.deepcopy(old)
+    bad["layers"]["faults"]["filter"] = [{"property": "N"}]
+    with pytest.raises(jsonschema.ValidationError):
+        ZmapViewer(grids=[g], crs=crs_wkt, view=bad)
+
+
 def test_a_view_from_before_groups_opens_with_none(viewer, tmp_path):
     view = doc_for(["a"])
     del view["groups"]

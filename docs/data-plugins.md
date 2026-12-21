@@ -138,6 +138,7 @@ A multipatch file of about 1 GB (hundreds of fault surfaces) is too large to rea
 - **Error:** simplifying moves a surface by about `simplify` feet at most, the simplifier's estimate, and keeps its borders.
 - **Progress and failures:** the layer row shows how many features are in ("120 of 291"). A feature that fails is listed in the layer's properties and the rest carry on; nothing is retried.
 - **Hiding** the layer stops the reading. Showing it again reads only what is missing.
+- **Full detail:** clicking a feature offers "Full detail", which reads its record again by range and draws it as published until "Simplified" puts it back. At most 3 features and 2 million triangles are in full detail at once.
 - **Memory:** only the simplified meshes are kept. Nothing is cached on disk, so every load reads the file again.
 - **Not in the Jupyter widget:** it has no workers, so a `simplify` layer there lists each feature as failed.
 
