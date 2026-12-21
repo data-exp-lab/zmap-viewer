@@ -255,7 +255,25 @@ export interface HoleSettings {
   crs: string | null;
 }
 
-export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings | HoleSettings;
+export type MeshColorMode = 'color' | 'elevation' | 'property';
+export const MESH_COLOR_MODES: readonly MeshColorMode[] = ['color', 'elevation', 'property'];
+
+/** Triangle surfaces and bodies, colored alike, by elevation, or by a column of their table. */
+export interface MeshSettings {
+  kind: 'mesh';
+  visible: boolean;
+  opacity: number;
+  /** `#rrggbb`: every feature's color in the `color` mode. */
+  color: string;
+  colorMode: MeshColorMode;
+  /** In the `property` mode: the column of the layer's table each feature is colored by. */
+  property: string | null;
+  colormap: ColormapName;
+  /** The values the colormap spans (elevations in feet, or the property's); null for the layer's own range. */
+  range: [number, number] | null;
+}
+
+export type LayerSettings = SurfaceSettings | PointsSettings | LinesSettings | ImageSettings | HoleSettings | MeshSettings;
 export type SettingsOf<K extends LayerKind> = Extract<LayerSettings, { kind: K }>;
 
 export type RemoteSettingValue = number | boolean;
@@ -299,6 +317,7 @@ export function defaultLayerSettings<K extends LayerKind>(kind: K, overrides: Pa
     lines: { kind: 'lines', visible: true, color: '#ffffff', width: 2, drapeTarget: null, elevation: null },
     image: { kind: 'image', visible: true, opacity: 1, drapeTarget: null, elevation: null, colormap: 'Grayscale', range: null, height: null },
     hole: { kind: 'hole', visible: true, property: null, colormap: DEFAULT_COLORMAP, range: null, width: 4, collar: 'file', crs: null },
+    mesh: { kind: 'mesh', visible: false, opacity: 1, color: '#b8a98c', colorMode: 'color', property: null, colormap: DEFAULT_COLORMAP, range: null },
   };
   return { ...base[kind], ...overrides, kind } as SettingsOf<K>;
 }
@@ -462,8 +481,17 @@ function checkLayer(x: unknown, path: string): void {
       check(inRange(o.width, HOLE_WIDTH_RANGE), `${path}.width`, `not a number in ${HOLE_WIDTH_RANGE.join('–')}`);
       check(o.collar === 'file' || o.collar === 'dem', `${path}.collar`, 'not "file" or "dem"');
       return;
+    case 'mesh':
+      exactKeys(o, ['kind', 'visible', 'opacity', 'color', 'colorMode', 'property', 'colormap', 'range'], path);
+      check(inRange(o.opacity, [0, 1]), `${path}.opacity`, 'not a number in 0–1');
+      check(typeof o.color === 'string' && HEX.test(o.color), `${path}.color`, 'not a #rrggbb color');
+      check((MESH_COLOR_MODES as readonly unknown[]).includes(o.colorMode), `${path}.colorMode`, 'not "color", "elevation" or "property"');
+      check(o.property === null || (typeof o.property === 'string' && o.property.length <= 500), `${path}.property`, 'not a string or null');
+      check(isColormap(o.colormap), `${path}.colormap`, 'not a known colormap');
+      check(isRange(o.range), `${path}.range`, 'not null or [low, high] with low < high');
+      return;
     default:
-      check(false, `${path}.kind`, 'not "surface", "points", "lines", "image" or "hole"');
+      check(false, `${path}.kind`, 'not "surface", "points", "lines", "image", "hole" or "mesh"');
   }
 }
 

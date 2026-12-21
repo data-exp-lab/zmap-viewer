@@ -23,9 +23,9 @@ import { pointsFromTable } from '../data/pointTable';
 import { tableToCsv, withLonLat } from '../modifiers/output';
 import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
-import { categoryColors, colorRanges, type DrapeTarget, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
+import { categoryColors, colorRanges, type DrapeTarget, meshColoring, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
-import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
+import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
@@ -97,6 +97,21 @@ export interface LayerStatus extends LayerInfo {
   hole?: HoleStatus;
   /** A point layer with channels: what they hold, and the scale of the one its points are colored by. */
   points?: PointsStatus;
+  /** A mesh layer's size, its table's columns, and what its colors mean; once its data is in. */
+  mesh?: MeshStatus;
+}
+
+export interface MeshStatus {
+  features: number;
+  triangles: number;
+  /** The columns of the layer's table, which features can be colored by. */
+  columns: ColumnSummary[];
+  /** Smallest and largest elevation drawn, feet; null without triangles. */
+  zRange: [number, number] | null;
+  /** The colormap in use (by elevation or a numeric property); null otherwise. */
+  legend: Legend | null;
+  /** Colored by a category property: each category and its color. */
+  categories: { name: string; color: string }[] | null;
 }
 
 export interface PointsStatus {
@@ -120,7 +135,9 @@ export type PickResult =
   /** On a surface's triangle, with the grid node nearest the hit and its value (NaN when empty). */
   | { kind: 'surface'; layer: string; x: number; y: number; z: number; node: { i: number; j: number }; value: number }
   /** A point layer's point, by its index in the layer's latest data. */
-  | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number };
+  | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number }
+  /** On a mesh's triangle; `feature` is its index in the layer's `features`. */
+  | { kind: 'mesh'; layer: string; x: number; y: number; z: number; feature: number };
 
 /** What the engine derives from the data and the document; the UI shows it but never sets it. */
 export interface EngineStatus {
@@ -185,7 +202,7 @@ export interface EngineOptions {
 export type { NavigationMode };
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
-const KIND_ORDER = { surface: 0, image: 1, lines: 2, points: 3, hole: 4 } as const;
+const KIND_ORDER = { surface: 0, mesh: 1, image: 2, lines: 3, points: 4, hole: 5 } as const;
 
 /** The bundled lines: one JSON file holds both. */
 const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
@@ -197,7 +214,7 @@ const BUNDLED_LINES: { info: LayerInfo; key: 'state' | 'county' }[] = [
 interface LayerEntry {
   info: LayerInfo;
   /** Null until a surface or lines layer has data (a surface is built from its grid). */
-  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | TiledImageLayer | HoleLayer | null;
+  view: SurfaceLayer | PointCloudLayer | LineLayer | ImageLayer | TiledImageLayer | HoleLayer | MeshLayer | null;
   /** A surface's grid and statistics. */
   surface?: Surface;
   /** Lines in scene x/y. */
@@ -216,6 +233,9 @@ interface LayerEntry {
   raster?: { raster: GeoRaster; toRaster: ToRasterCrs; heights?: { key: string; target: DrapeTarget | null } };
   /** A drilled hole and the set it belongs to. */
   hole?: { hole: Hole; set: HoleSet };
+  /** A mesh layer's features and their table. */
+  mesh?: { features: MeshFeature[]; table: ColumnTable | null; columns: ColumnSummary[] };
+  meshStatus?: MeshStatus;
   /** For a layout's `data` entry: its data type, and what it read once loaded. */
   dataType?: DataType;
   /** One per entry, so that the data type sees the same one for `extent` and `open`. */
@@ -967,6 +987,8 @@ export class SceneEngine {
         return null;
       case 'hole':
         return entry.hole ? { kind: 'hole', ...entry.hole } : null;
+      case 'mesh':
+        return entry.mesh ? { kind: 'mesh', features: entry.mesh.features, table: entry.mesh.table } : null;
     }
   }
 
@@ -1020,6 +1042,9 @@ export class SceneEngine {
       if (view instanceof HoleLayer) {
         const [x, y] = view.ends[0];
         box = [x, x, y, y];
+      } else if (view instanceof MeshLayer) {
+        const b = view.dataBounds;
+        box = b[0] <= b[1] ? [b[0], b[1], b[2], b[3]] : null;
       } else {
         box = unionBox(
           view.actors
@@ -1137,6 +1162,19 @@ export class SceneEngine {
       const p = entry.view.pointAt(cell);
       return p && { kind: 'point', layer: entry.info.id, x: p[0], y: p[1], z: p[2], index: cell };
     }
+    if (entry.view instanceof MeshLayer && entry.mesh) {
+      const corners = entry.view.cellTriangle(prop, cell);
+      const row = entry.view.rowOf(prop);
+      if (!corners || row === null) return null;
+      const ve = this.store.doc.scene.verticalExaggeration;
+      const scene = (p: number[]): Vec3 => [p[0], p[1], p[2] / ve];
+      const [cx, cy] = [x + 0.5, y + 0.5];
+      const hit = lineTriangle(scene(view.displayToWorld(cx, cy, 0, renderer)), scene(view.displayToWorld(cx, cy, 1, renderer)), ...corners);
+      if (!hit) return null;
+      const feature = entry.mesh.features.findIndex((f) => f.row === row);
+      const [hx, hy, hz] = hit.point;
+      return { kind: 'mesh', layer: entry.info.id, x: hx, y: hy, z: hz, feature };
+    }
     return null;
   }
 
@@ -1190,7 +1228,12 @@ export class SceneEngine {
     for (const id of ids) {
       const view = this.entries.get(id)?.view;
       if (view instanceof HoleLayer) for (const [x, y, z] of view.ends) grow(x, y, z * ve);
-      else if (view) {
+      else if (view instanceof MeshLayer) {
+        const mb = view.dataBounds;
+        if (!(mb[0] <= mb[1])) continue;
+        grow(mb[0], mb[2], mb[4] * ve);
+        grow(mb[1], mb[3], mb[5] * ve);
+      } else if (view) {
         for (const a of view.actors) {
           const ab = a.getBounds();
           if (!(ab[0] <= ab[1])) continue;
@@ -1345,6 +1388,23 @@ export class SceneEngine {
         entry.hole = { hole, set };
         const xy = this.placeHole(entry);
         this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, xy, hole.depth));
+        break;
+      }
+      case 'mesh': {
+        entry.mesh = { features: data.features, table: data.table, columns: data.table ? data.table.columns.map(summarizeColumn) : [] };
+        let view = entry.view;
+        if (!(view instanceof MeshLayer)) {
+          const renderer = this.grw.getRenderer();
+          view = new MeshLayer(entry.info.id, entry.info.label, {
+            onActorsChanged: (added, removed) => {
+              for (const a of removed) renderer.removeActor(a);
+              for (const a of added) renderer.addActor(a);
+            },
+          });
+          this.attachView(entry, view);
+        }
+        view.setFeatures(data.features);
+        this.applyMeshColoring(entry);
         break;
       }
     }
@@ -1698,6 +1758,16 @@ export class SceneEngine {
         if (has('collar')) this.applyCollar(entry, view, s.collar);
         if (has('kind')) view.setSelected(doc.selectedLayers.includes(id));
         return;
+      case 'mesh':
+        if (has('visible') && s.visible) void this.ensureData(entry);
+        if (!(view instanceof MeshLayer)) return;
+        if (has('visible')) {
+          view.setVisible(s.visible);
+          this.grw.getRenderer().resetCameraClippingRange();
+        }
+        if (has('opacity')) view.setOpacity(s.opacity);
+        if (['color', 'colorMode', 'property', 'colormap', 'range'].some(has)) this.applyMeshColoring(entry);
+        return;
     }
   }
 
@@ -1997,6 +2067,26 @@ export class SceneEngine {
     }
   }
 
+  /** Colors a mesh layer's features by its settings, and publishes what the colors mean. */
+  private applyMeshColoring(entry: LayerEntry): void {
+    const s = this.store.doc.layers[entry.info.id];
+    if (!(entry.view instanceof MeshLayer) || !entry.mesh || s?.kind !== 'mesh') return;
+    const view = entry.view;
+    const zRange = view.zRange;
+    const coloring = meshColoring(s, entry.mesh.table, zRange);
+    view.setColoring(coloring);
+    const range = view.colorRange;
+    entry.meshStatus = {
+      features: entry.mesh.features.length,
+      triangles: view.triangles,
+      columns: entry.mesh.columns,
+      zRange,
+      legend: range && { range, gradient: cssGradient(view.lut, ...range) },
+      categories: coloring.kind === 'category' ? [...coloring.colors].map(([name, color]) => ({ name, color })) : null,
+    };
+    this.publishLayers();
+  }
+
   private updatePointsLegend(entry: LayerEntry): void {
     if (!(entry.view instanceof PointCloudLayer)) return;
     const range = entry.view.colorRange;
@@ -2256,6 +2346,7 @@ export class SceneEngine {
           ...(e.image ? { image: e.image } : {}),
           ...(e.hole ? { hole: this.holeStatus(e) } : {}),
           ...(e.pointsStatus ? { points: e.pointsStatus } : {}),
+          ...(e.meshStatus ? { mesh: e.meshStatus } : {}),
         }),
       );
     this.update({ layers });

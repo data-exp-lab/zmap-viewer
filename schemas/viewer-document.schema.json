@@ -51,6 +51,9 @@
           },
           {
             "$ref": "#/$defs/holeLayer"
+          },
+          {
+            "$ref": "#/$defs/meshLayer"
           }
         ]
       }
@@ -501,6 +504,35 @@
           "description": "The coordinate system of the hole's x and y (an EPSG code, proj4 or WKT), to place it again after it was read in; null for its set's own. Holes saved without it use their set's."
         },
         "collar": { "$ref": "#/$defs/collarSource", "description": "Where the collar's elevation comes from." }
+      }
+    },
+    "meshLayer": {
+      "type": "object",
+      "description": "Triangle surfaces and bodies (one feature per row of the layer's table), colored alike, by elevation, or by a column of the table.",
+      "required": ["kind", "visible", "opacity", "color", "colorMode", "property", "colormap", "range"],
+      "additionalProperties": false,
+      "properties": {
+        "kind": { "const": "mesh" },
+        "visible": { "type": "boolean" },
+        "opacity": { "type": "number", "minimum": 0, "maximum": 1 },
+        "color": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "description": "Every feature's color in the color mode." },
+        "colorMode": {
+          "enum": ["color", "elevation", "property"],
+          "description": "One color, each vertex by its elevation, or each feature by its value in the column named by property."
+        },
+        "property": {
+          "type": ["string", "null"],
+          "maxLength": 500,
+          "description": "In the property mode: the column of the layer's table each feature is colored by. Categories take the category colors, numbers the colormap."
+        },
+        "colormap": { "$ref": "#/$defs/colormap", "description": "For the elevation mode and numeric properties." },
+        "range": {
+          "description": "The values the colormap spans, low to high (low < high): elevations in feet, or the property's values; null for the layer's own range.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
+          ]
+        }
       }
     }
   }

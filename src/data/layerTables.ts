@@ -6,7 +6,8 @@
  * - a hole set: `<set>_header` (one row per hole) and `<set>_lithology` (one row per interval),
  *   as GEOSTORM names them, and `<set>_samples` (one row per depth) when it has sampled values;
  * - a surface: `<id>` with a row per grid node (`i, j, x, y, z`);
- * - lines: `<id>` with a row per vertex (`line, seq, x, y`).
+ * - lines: `<id>` with a row per vertex (`line, seq, x, y`);
+ * - a mesh layer with a table: `<id>` with a row per feature (`feature`, then the table's columns).
  *
  * Tables are made when first asked for (a grid can be millions of rows), once per data object.
  */
@@ -182,6 +183,19 @@ export function linesTable(data: Extract<LayerData, { kind: 'lines' }>, transfor
 }
 const linesTables = new WeakMap<object, ColumnTable>();
 
+/** A mesh layer's table, a row per drawn feature: its index in `features`, then its row's values. */
+export const meshTable = memo((data: Extract<LayerData, { kind: 'mesh' }>): ColumnTable => {
+  const rows = data.features.map((f) => f.row);
+  const taken = new Set(['feature']);
+  const columns: Column[] = (data.table?.columns ?? []).map((c) => {
+    const name = uniqueName(c.name, taken);
+    return c.type === 'number'
+      ? { name, type: 'number', values: Float64Array.from(rows, (r) => c.values[r] ?? NaN) }
+      : { name, type: 'category', categories: [...c.categories], codes: Int32Array.from(rows, (r) => c.codes[r] ?? -1) };
+  });
+  return { rows: rows.length, columns: [{ name: 'feature', type: 'number', values: Float64Array.from(rows, (_, k) => k) }, ...columns] };
+});
+
 export interface HoleTables {
   header: ColumnTable;
   lithology: ColumnTable | null;
@@ -321,6 +335,9 @@ export function layerTables(source: LayerTableSource): LayerTable[] {
         );
         break;
       }
+      case 'mesh':
+        if (data.table) out.push(ready(meshTable(data), nameFor(layer.id), layer.id, `${layer.label}: a row per feature`, data));
+        break;
       case 'hole': {
         if (seenSets.has(data.set)) break;
         seenSets.add(data.set);

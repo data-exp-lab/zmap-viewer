@@ -19,6 +19,7 @@ const KIND_COLORS: Record<LayerKind, string> = {
   lines: '#4a86d0',
   points: '#9a63cf',
   hole: '#e0473d',
+  mesh: '#b8a98c',
 };
 
 const canvas = ref<HTMLCanvasElement | null>(null);

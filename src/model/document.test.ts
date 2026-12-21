@@ -36,6 +36,13 @@ const withHole = (f: (h: Record<string, any>) => void): unknown =>
     f(d.layers['holes:A-1']);
   });
 
+/** The document with one mesh layer, `f` applied to its settings. */
+const withMesh = (f: (m: Record<string, any>) => void): unknown =>
+  mutate((d) => {
+    d.layers.faults = defaultLayerSettings('mesh');
+    f(d.layers.faults);
+  });
+
 const cases: [string, unknown, boolean][] = [
   ['empty', emptyDocument(), true],
   ['for a dataset', base(), true],
@@ -72,6 +79,16 @@ const cases: [string, unknown, boolean][] = [
   ['hole collar from a surface', withHole((h) => (h.collar = 'surface')), false],
   ['hole too wide', withHole((h) => (h.width = 40)), false],
   ['hole with an image key', withHole((h) => (h.opacity = 1)), false],
+  ['mesh with its defaults', withMesh(() => {}), true],
+  ['mesh by elevation over a range', withMesh((m) => Object.assign(m, { colorMode: 'elevation', range: [-2000, 500], opacity: 0.6 })), true],
+  ['mesh by a property', withMesh((m) => Object.assign(m, { colorMode: 'property', property: 'UNIT', colormap: 'Viridis (matplotlib)' })), true],
+  ['mesh with an unknown color mode', withMesh((m) => (m.colorMode = 'normal')), false],
+  ['mesh with a bad color', withMesh((m) => (m.color = 'tan')), false],
+  ['mesh opacity over 1', withMesh((m) => (m.opacity = 1.2)), false],
+  ['mesh property not a string', withMesh((m) => (m.property = 3)), false],
+  ['mesh range of one number', withMesh((m) => (m.range = [1])), false],
+  ['mesh with a hole key', withMesh((m) => (m.width = 4)), false],
+  ['mesh missing its color mode', withMesh((m) => delete m.colorMode), false],
   ['logs sorted by a top, flattened', mutate((d) => Object.assign(d.logs, { sortBy: 'top:unit=Shale', datum: 'flatten', flattenOn: 'unit=Shale' })), true],
   ['logs on elevations from the DEM', mutate((d) => Object.assign(d.logs, { datum: 'elevation', collar: 'dem', fill: 'unit', curve: 'gamma' })), true],
   ['logs with an unknown datum', mutate((d) => (d.logs.datum = 'sea level')), false],
@@ -94,6 +111,11 @@ describe('document schema and validateDocument', () => {
     expect(() => validateDocument(mutate((d) => (d.selectedLayers = ['gone'])))).toThrow('"gone" is not a layer');
     // The schema cannot say low < high.
     expect(() => validateDocument(mutate((d) => (d.layers.photo.range = [5, 5])))).toThrow('layers.photo.range');
+  });
+
+  it('starts meshes hidden, in one color', () => {
+    expect(defaultLayerSettings('mesh')).toMatchObject({ visible: false, colorMode: 'color', property: null, range: null });
+    expect(() => validateDocument(withMesh((m) => (m.range = [5, 5])))).toThrow('layers.faults.range');
   });
 
   it('lists the same colormaps as the viewer', () => {

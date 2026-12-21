@@ -10,6 +10,7 @@ import { loadDataset, type Fetch } from '../data/dataset';
 import { pointTableType } from '../data/pointTable';
 import { DocumentStore } from '../model/store';
 import { emptyDocument } from '../model/document';
+import type { LayerData, MeshFeature } from '@data-exp-lab/layers';
 import { SceneEngine } from './engine';
 
 vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
@@ -142,6 +143,45 @@ describe('a dataset with no grid surfaces', () => {
     expect(engine.status.phase).toBe('error');
     expect(engine.status.error).toMatch(/nothing to frame the scene on/);
     error.mockRestore();
+    engine.dispose();
+  });
+});
+
+describe('a mesh put in', () => {
+  it('draws, colors and offers its features', async () => {
+    const files: Record<string, string> = {
+      'layout.json': JSON.stringify({ crs: 'EPSG:26916', surfaces: [], data: [{ id: 'near', label: 'Near', type: 'point-table', files: ['near.csv'] }] }),
+      'near.csv': lonLatCsv([
+        [400000, 4400000, -100],
+        [402000, 4404000, 300],
+      ]),
+    };
+    const engine = await open(textFetch((p) => files[p]));
+    const mesh = (z: number): MeshFeature['mesh'] => ({ origin: [401000, 4402000, z], positions: Float32Array.of(0, 0, 0, 500, 0, 0, 0, 500, 40), indices: Uint32Array.of(0, 1, 2) });
+    const data: LayerData = {
+      kind: 'mesh',
+      features: [{ row: 0, mesh: mesh(-200) }, { row: 2, mesh: mesh(0) }],
+      table: { rows: 3, columns: [{ name: 'unit', type: 'category', codes: Int32Array.of(0, 1, 1), categories: ['Granite', 'Basalt'] }] },
+    };
+    engine.putLayer({ id: 'bodies', label: 'Bodies', kind: 'mesh' }, data);
+
+    const layer = engine.status.layers.find((l) => l.id === 'bodies')!;
+    expect(layer.data).toBe('ready');
+    expect(layer.mesh).toMatchObject({ features: 2, triangles: 2, zRange: [-200, 40], legend: null, categories: null });
+    expect(engine.layerData('bodies')).toEqual(data);
+    expect(engine.layerExtents().find((e) => e.id === 'bodies')!.box).toEqual([401000, 401500, 4402000, 4402500]);
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(engine['entries'].get('bodies')!.view!.actors.length + 1);
+
+    engine['store'].apply([{ path: ['layers', 'bodies', 'colorMode'], value: 'property' }, { path: ['layers', 'bodies', 'property'], value: 'unit' }], 'test');
+    expect(engine.status.layers.find((l) => l.id === 'bodies')!.mesh!.categories).toEqual([
+      { name: 'Basalt', color: expect.any(String) },
+      { name: 'Granite', color: expect.any(String) },
+    ]);
+    engine['store'].apply([{ path: ['layers', 'bodies', 'colorMode'], value: 'elevation' }], 'test');
+    expect(engine.status.layers.find((l) => l.id === 'bodies')!.mesh!.legend!.range).toEqual([-200, 40]);
+
+    engine.removeLayer('bodies');
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(1);
     engine.dispose();
   });
 });

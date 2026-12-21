@@ -4,5 +4,6 @@ export { SurfaceLayer, type SceneLayer, type SurfaceData, type SurfaceLayerOptio
 export { PointCloudLayer } from './pointCloud.ts';
 export { LineLayer, type LineStyle } from './lineLayer.ts';
 export { HoleLayer } from './holeLayer.ts';
+export { MeshLayer, type MeshLayerOptions } from './meshLayer.ts';
 export { ImageLayer } from './imageLayer.ts';
 export { TiledImageLayer, type TiledImageOptions } from './tiledImageLayer.ts';
