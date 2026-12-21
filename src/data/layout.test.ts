@@ -103,9 +103,13 @@ describe('surface formats', () => {
     expect(validateSchema(layout('zmap'))).toBe(true);
     expect(validateLayout(layout('zmap'), 'test').surfaces[0].format).toBe('zmap');
   });
-  it('refuses formats with no reader yet', () => {
-    expect(validateSchema(layout('geotiff'))).toBe(false);
-    expect(() => validateLayout(layout('geotiff'), 'test')).toThrow(/unknown format "geotiff".*zmap/);
+  it('accepts every surface format, and refuses others', () => {
+    for (const f of ['zmap', 'esri-ascii', 'surfer', 'geotiff']) {
+      expect(validateSchema(layout(f))).toBe(true);
+      expect(() => validateLayout(layout(f), 'test')).not.toThrow();
+    }
+    expect(validateSchema(layout('netcdf'))).toBe(false);
+    expect(() => validateLayout(layout('netcdf'), 'test')).toThrow(/unknown format "netcdf".*zmap/);
   });
 });
 

@@ -1,6 +1,7 @@
-import { LAYOUT_FILE, type DatasetLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
+import { LAYOUT_FILE, type DatasetLayout, type ImageLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
 import { PALETTE } from './palette.ts';
-import { parseZmap } from '@data-exp-lab/formats';
+import { sniffGridFormat } from '@data-exp-lab/formats';
+import { readHeightField, surfaceUnit } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
 
 export interface SkippedFile {
@@ -8,9 +9,19 @@ export interface SkippedFile {
   error: string;
 }
 
-/** Whether a file name in a scanned directory may be a ZMAP grid: not hidden, not a `.prj`, not `layout.json`. */
+/** Files that go with a grid or a shapefile and are never grids themselves. */
+const SIDECAR = /\.(prj|tfw|tifw|tfwx|wld|aux\.xml|ovr|xml|cpg|dbf|shx|shp|sbn|sbx|qpj|lock)$/i;
+
+/** Whether a file name in a scanned directory may be a grid: not hidden, not a sidecar (`.prj`, `.tfw`, `.aux.xml`...), not `layout.json`. */
 export function isCandidateFile(name: string): boolean {
-  return !name.startsWith('.') && !/\.prj$/i.test(name) && name !== LAYOUT_FILE;
+  return !name.startsWith('.') && !SIDECAR.test(name) && name !== LAYOUT_FILE;
+}
+
+/** A file in a scanned directory: its bytes, or its text. */
+export interface CandidateFile {
+  name: string;
+  text?: string;
+  bytes?: ArrayBuffer;
 }
 
 const stem = (name: string): string => name.replace(/\.[^.]*$/, '');
@@ -35,38 +46,76 @@ function meanZ(values: Float32Array): number {
   return n === 0 ? -Infinity : sum / n;
 }
 
+const bytesOf = (f: CandidateFile): ArrayBuffer => f.bytes ?? (new TextEncoder().encode(f.text ?? '').buffer as ArrayBuffer);
+
 /**
  * Directory mode: builds a fully listed layout from the candidate files of `source.gridDir`
- * (the caller filters them with {@link isCandidateFile}). Files that do not parse are skipped.
+ * (the caller filters them with {@link isCandidateFile}). Grids in any format the viewer reads
+ * become surfaces, shallowest first; colour GeoTIFFs become images. `crsOf` gives a file's CRS from
+ * a `.prj` or `.aux.xml` beside it. Without a `.prj` (or `crs`) in `source`, the scene takes the
+ * first grid's CRS, so grids that name one are drawn as they are. Files that do not parse are
+ * skipped.
  */
-export function resolveLayout(
+export async function resolveLayout(
   source: SourceLayout,
-  files: { name: string; text: string }[],
-): { layout: DatasetLayout; skipped: SkippedFile[] } {
+  files: CandidateFile[],
+  crsOf: (name: string) => string | undefined = () => undefined,
+): Promise<{ layout: DatasetLayout; skipped: SkippedFile[] }> {
   const skipped: SkippedFile[] = [];
-  const loaded: { name: string; z: number }[] = [];
+  const loaded: { name: string; z: number; format: string; crs?: string; ownCrs?: string }[] = [];
+  const images: ImageLayout[] = [...(source.images ?? [])];
+  const listed = new Set(images.map((im) => im.file));
+  const joined = (name: string): string => (source.gridDir === '.' ? name : `${source.gridDir}/${name}`);
+  const newImages: string[] = [];
   for (const f of [...files].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    if (listed.has(joined(f.name))) continue;
+    const bytes = bytesOf(f);
+    const format = sniffGridFormat(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 4096)));
+    if (!format) {
+      skipped.push({ name: f.name, error: 'not a grid the viewer reads (ZMAP, ESRI ASCII, Surfer or GeoTIFF)' });
+      continue;
+    }
     try {
-      loaded.push({ name: f.name, z: meanZ(parseZmap(f.text).values) });
+      const file = await readHeightField(bytes, format, f.name);
+      if ((file.bands ?? 1) > 2) {
+        newImages.push(f.name);
+        continue;
+      }
+      const z = meanZ(file.grid.values) * (surfaceUnit(format, file.unit, undefined) === 'm' ? 1 / 0.3048 : 1);
+      const crs = crsOf(f.name);
+      loaded.push({ name: f.name, z, format, ...(crs ? { crs } : {}), ...(file.crs ? { ownCrs: file.crs } : {}) });
     } catch (err) {
       skipped.push({ name: f.name, error: err instanceof Error ? err.message : String(err) });
     }
   }
   if (loaded.length === 0) {
     const detail = skipped.map((s) => `\n  ${s.name}: ${s.error}`).join('');
-    throw new Error(`no ZMAP files found in ${source.gridDir}${detail}`);
+    throw new Error(`no grid files found in ${source.gridDir}${detail}`);
   }
   loaded.sort((a, b) => (a.z === b.z ? 0 : b.z - a.z));
 
-  const used = new Set<string>([...(source.images ?? []).map((im) => im.id), ...(source.holes ?? []).map((h) => h.id), ...(source.data ?? []).map((d) => d.id)]);
+  const used = new Set<string>([...images.map((im) => im.id), ...(source.holes ?? []).map((h) => h.id), ...(source.data ?? []).map((d) => d.id)]);
   const surfaces: SurfaceLayout[] = loaded.map((f, k) => {
-    const base = baseId(f.name);
-    const id = freeId(base, used);
+    const id = freeId(baseId(f.name), used);
     used.add(id);
-    return { id, label: stem(f.name), file: f.name, color: PALETTE[k % PALETTE.length] };
+    return { id, label: stem(f.name), file: f.name, ...(f.format !== 'zmap' ? { format: f.format } : {}), ...(f.crs ? { crs: f.crs } : {}), color: PALETTE[k % PALETTE.length] };
   });
-  const images = source.images ? { images: source.images } : {};
+  for (const name of newImages) {
+    const id = freeId(baseId(name), used);
+    used.add(id);
+    images.push({ id, label: stem(name), file: joined(name) });
+  }
+
+  let scene: Pick<DatasetLayout, 'prjPath' | 'crs'>;
+  if (source.prjPath) scene = { prjPath: source.prjPath, ...(source.crs !== undefined ? { crs: source.crs } : {}) };
+  else if (source.crs !== undefined) scene = { crs: source.crs };
+  else {
+    const first = loaded.find((f) => f.crs ?? f.ownCrs);
+    if (!first) throw new Error(`no .prj, and none of the grids in ${source.gridDir} names its coordinate system: add a .prj`);
+    scene = { crs: first.crs ?? first.ownCrs };
+  }
+  const withImages = images.length ? { images } : {};
   const holes = source.holes ? { holes: source.holes } : {};
   const data = source.data ? { data: source.data } : {};
-  return { layout: { gridDir: source.gridDir, prjPath: source.prjPath, surfaces, ...images, ...holes, ...data }, skipped };
+  return { layout: { gridDir: source.gridDir, ...scene, surfaces, ...withImages, ...holes, ...data }, skipped };
 }

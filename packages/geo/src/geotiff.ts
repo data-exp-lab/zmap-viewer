@@ -66,7 +66,7 @@ async function tileSource(tiff: GeoTIFF, base: GeoTIFFImage): Promise<TileSource
   });
   const nodata = base.getGDALNoData();
   return {
-    crs: rasterCrs(base.getGeoKeys() ?? {}),
+    crs: geoKeysCrs(base.getGeoKeys() ?? {}),
     bands,
     nodata,
     valueRange: bands <= 2 ? await openingRange(base, images[images.length - 1], bands, nodata) : null,
@@ -120,7 +120,7 @@ async function rasterFromImage(image: GeoTIFFImage, opts: { maxPixels?: number; 
   }
   const read = (await image.readRasters({ interleave: false, signal: opts.signal })) as unknown as ArrayLike<number>[];
   const bands = Array.from({ length: image.getSamplesPerPixel() }, (_, k) => Float32Array.from(read[k]));
-  return { width, height, bands, nodata: image.getGDALNoData(), transform: imageTransform(image), crs: rasterCrs(image.getGeoKeys() ?? {}) };
+  return { width, height, bands, nodata: image.getGDALNoData(), transform: imageTransform(image), crs: geoKeysCrs(image.getGeoKeys() ?? {}) };
 }
 
 function imageTransform(image: GeoTIFFImage): GeoTransform {
@@ -131,14 +131,29 @@ function imageTransform(image: GeoTIFFImage): GeoTransform {
   return { x0, a, b: 0, y0, d: 0, e };
 }
 
-function rasterCrs(keys: Record<string, unknown>): RasterCrs {
+/**
+ * A GeoTIFF's CRS from its GeoKeys: the EPSG code of a projected or geographic CRS, or for a
+ * user-defined projection the WKT that ArcGIS writes into its citation ("ESRI PE String = ...").
+ * A projected model with neither has no CRS here: its geographic base alone would be wrong.
+ */
+export function geoKeysCrs(keys: Record<string, unknown>): RasterCrs {
   const code = (k: string): number | undefined => {
     const v = keys[k];
     return typeof v === 'number' && v > 0 && v !== USER_DEFINED ? v : undefined;
   };
   // GTModelTypeGeoKey: 1 projected, 2 geographic.
-  const epsg = keys.GTModelTypeGeoKey === 2 ? code('GeographicTypeGeoKey') : (code('ProjectedCSTypeGeoKey') ?? code('GeographicTypeGeoKey'));
-  return epsg === undefined ? {} : { epsg };
+  if (keys.GTModelTypeGeoKey === 2) {
+    const epsg = code('GeographicTypeGeoKey');
+    return epsg === undefined ? {} : { epsg };
+  }
+  const epsg = code('ProjectedCSTypeGeoKey');
+  if (epsg !== undefined) return { epsg };
+  for (const k of ['PCSCitationGeoKey', 'GTCitationGeoKey']) {
+    const v = keys[k];
+    const m = typeof v === 'string' ? /ESRI PE String\s*=\s*((?:PROJCS|PROJCRS)\s*\[[\s\S]*\])/.exec(v) : null;
+    if (m) return { wkt: m[1] };
+  }
+  return keys.GTModelTypeGeoKey === undefined && code('GeographicTypeGeoKey') !== undefined ? { epsg: code('GeographicTypeGeoKey') } : {};
 }
 
 /** geotiff.js's range requests, made with the viewer's {@link Fetch} so dropped folders work too. */

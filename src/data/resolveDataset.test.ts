@@ -74,8 +74,8 @@ describe('resolveDatasetLayout', () => {
     expect(skipped).toEqual([]);
   });
 
-  it('without layout.json, fails when there are no .prj files', async () => {
-    await expect(resolveDatasetLayout(memoryFiles({ top: grid(1) }))).rejects.toThrow(/no \.prj file.*layout\.json/);
+  it('without layout.json or a .prj, fails when no grid names its CRS', async () => {
+    await expect(resolveDatasetLayout(memoryFiles({ top: grid(1) }))).rejects.toThrow(/no \.prj, and none of the grids.*coordinate system/);
   });
 
   it('without layout.json, fails naming the .prj files when there are several', async () => {

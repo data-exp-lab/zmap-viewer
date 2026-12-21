@@ -92,10 +92,10 @@ describe('readLayout modes', () => {
     expect(skipped).toEqual([]);
   });
 
-  it('without layout.json, fails when there are no .prj files', async () => {
+  it('without layout.json, fails when the folder has no grids', async () => {
     const dir = join(root, 'noprj');
     mkdirSync(dir);
-    await expect(readLayout(dir)).rejects.toThrow(/no \.prj file.*layout\.json/);
+    await expect(readLayout(dir)).rejects.toThrow(/no grid files found/);
   });
 
   it('without layout.json, fails naming the .prj files when there are several', async () => {

@@ -8,7 +8,7 @@ import { DEFAULT_DATASET_DIR, LAYOUT_FILE, datasetFiles, readLayout, type Resolv
 export const DATA_URL_DIR = 'data';
 
 function skippedWarning(dir: string, skipped: ResolvedDataset['skipped']): string {
-  return `${dir}: skipped ${skipped.length} file(s) that do not parse as ZMAP:` + skipped.map((s) => `\n  ${s.name}: ${s.error}`).join('');
+  return `${dir}: skipped ${skipped.length} file(s) that are not grids the viewer reads:` + skipped.map((s) => `\n  ${s.name}: ${s.error}`).join('');
 }
 
 /**

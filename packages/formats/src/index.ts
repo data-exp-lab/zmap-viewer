@@ -1,6 +1,7 @@
 export { cellZ, gridExtent, gridStats, sampleGrid, type GridSample, type GridStats, type RegularGrid } from './grid.ts';
 export { parseZmap, type ZmapGrid } from './zmap.ts';
-export { DEFAULT_FORMAT, GRID_READERS, gridReader, type GridReader } from './readers.ts';
+export { DEFAULT_FORMAT, GRID_READERS, gridReader, looksLikeZmap, sniffGridFormat, type GridReader } from './readers.ts';
+export { parseEsriAscii, parseSurfer } from './asciiGrids.ts';
 export { checkedGrid, checkGeometry, MAX_SURFACE_NODES, type GridGeometry } from './gridSurface.ts';
 export {
   csvHeader,

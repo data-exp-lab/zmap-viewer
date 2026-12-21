@@ -18,6 +18,10 @@ function nodeFiles(root: string): DatasetFiles {
       return entries.filter((e) => e.isFile()).map((e) => e.name);
     },
     readText: (path) => readFile(abs(path), 'utf8'),
+    readBytes: async (path) => {
+      const b = await readFile(abs(path));
+      return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+    },
     exists: async (path) => existsSync(abs(path)),
     label: (path) => abs(path),
   };

@@ -1,6 +1,7 @@
-import { isCandidateFile, resolveLayout, type SkippedFile } from './autoLayout.ts';
+import { isCandidateFile, resolveLayout, type CandidateFile, type SkippedFile } from './autoLayout.ts';
 import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout, type SourceLayout } from './layout.ts';
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
+import { auxXmlCrs } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
 
 /** Read access to a dataset directory. Paths use forward slashes and are relative to the dataset root ('.' is the root). */
@@ -9,6 +10,8 @@ export interface DatasetFiles {
   list(dir: string): Promise<string[]>;
   /** Text of a file. Rejects if it is missing. */
   readText(path: string): Promise<string>;
+  /** Bytes of a file, for binary grids (GeoTIFF, Surfer); without it only text grids are found. */
+  readBytes?(path: string): Promise<ArrayBuffer>;
   exists(path: string): Promise<boolean>;
   /** How to show `path` in error messages (e.g. the full disk path). Defaults to `path`. */
   label?(path: string): string;
@@ -16,7 +19,7 @@ export interface DatasetFiles {
 
 export interface ResolvedDataset {
   layout: DatasetLayout;
-  /** Files in a scanned directory that did not parse as ZMAP. */
+  /** Files in a scanned directory that are not grids the viewer reads. */
   skipped: SkippedFile[];
 }
 
@@ -53,27 +56,53 @@ export function discoverHoleSets(
   return { holes, used };
 }
 
+const stemOf = (name: string): string => name.replace(/\.[^.]*$/, '');
+
+/** `.prj` files named for another file in the list (`a.asc.prj` or `a.prj` beside `a.asc`): one grid's CRS, not the scene's. */
+export function sidecarPrjs(names: readonly string[]): Set<string> {
+  const others = new Set(names.filter((n) => !/\.prj$/i.test(n)).flatMap((n) => [n, stemOf(n)]));
+  return new Set(names.filter((n) => /\.prj$/i.test(n) && others.has(stemOf(n))));
+}
+
 async function scan(files: DatasetFiles, source: SourceLayout, schemas: readonly HoleSchema[]): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
   if (source.gridDir !== '.' && !(await files.exists(source.gridDir))) {
     throw new Error(`${label(source.gridDir)}: grid directory not found`);
   }
-  const names = (await files.list(source.gridDir)).filter(isCandidateFile);
-  const candidates = await Promise.all(
-    names.map(async (name) => ({ name, text: await files.readText(joinPath(source.gridDir, name)) })),
+  const all = await files.list(source.gridDir);
+  const names = all.filter(isCandidateFile);
+  const at = (name: string): string => joinPath(source.gridDir, name);
+  const isTable = (name: string): boolean => /\.(csv|tsv)$/i.test(name);
+  const tables = await Promise.all(names.filter(isTable).map(async (name) => ({ name, text: await files.readText(at(name)) })));
+  const grids: CandidateFile[] = await Promise.all(
+    names
+      .filter((n) => !isTable(n))
+      .map(async (name) => (files.readBytes ? { name, bytes: await files.readBytes(at(name)) } : { name, text: await files.readText(at(name)) })),
   );
-  const found = discoverHoleSets(candidates, source, schemas);
+  const present = new Set(all);
+  const sidecarText = new Map<string, string>();
+  for (const name of names) {
+    for (const prj of [`${name}.prj`, `${stemOf(name)}.prj`]) {
+      if (prj !== source.prjPath && present.has(prj) && !sidecarText.has(name)) sidecarText.set(name, (await files.readText(at(prj))).trim());
+    }
+    if (!sidecarText.has(name) && present.has(`${name}.aux.xml`)) {
+      const crs = auxXmlCrs(await files.readText(at(`${name}.aux.xml`)));
+      if (crs) sidecarText.set(name, crs);
+    }
+  }
+  const found = discoverHoleSets(tables, source, schemas);
   const withHoles = found.holes.length ? { ...source, holes: [...(source.holes ?? []), ...found.holes] } : source;
   return resolveLayout(
     withHoles,
-    candidates.filter((c) => !found.used.has(c.name)),
+    [...tables.filter((c) => !found.used.has(c.name)), ...grids],
+    (name) => sidecarText.get(name),
   );
 }
 
 /**
  * Resolves a dataset to a fully listed layout: a `layout.json` with surfaces is used as is,
- * one without scans `gridDir`, and with no `layout.json` the root's single `.prj` is used and
- * the root itself is scanned.
+ * one without scans `gridDir`, and with no `layout.json` the root itself is scanned, with the
+ * root's single `.prj` (one not named for a grid beside it) or else the grids' own CRS.
  */
 export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: readonly HoleSchema[] = HOLE_SCHEMAS): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
@@ -83,10 +112,12 @@ export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: rea
     if (source.surfaces) return { layout: validateLayout(source, path), skipped: [] };
     return scan(files, source, holeSchemas);
   }
-  const prjs = (await files.list('.')).filter((n) => /\.prj$/i.test(n) && !n.startsWith('.'));
-  if (prjs.length !== 1) {
-    const found = prjs.length ? `found ${prjs.length} .prj files (${prjs.join(', ')})` : 'found no .prj file';
-    throw new Error(`${label('.')}: no ${LAYOUT_FILE}, and ${found}; add a ${LAYOUT_FILE} or keep exactly one .prj at the top level`);
+  const top = (await files.list('.')).filter((n) => !n.startsWith('.'));
+  const sidecars = sidecarPrjs(top);
+  const prjs = top.filter((n) => /\.prj$/i.test(n) && !sidecars.has(n));
+  if (prjs.length > 1) {
+    throw new Error(`${label('.')}: no ${LAYOUT_FILE}, and found ${prjs.length} .prj files (${prjs.join(', ')}); add a ${LAYOUT_FILE} or keep exactly one .prj at the top level`);
   }
-  return scan(files, { gridDir: '.', prjPath: prjs[0] }, holeSchemas);
+  // Without a .prj, the scene takes the CRS the grids name (in their files, or in a .prj beside each).
+  return scan(files, prjs.length ? { gridDir: '.', prjPath: prjs[0] } : { gridDir: '.' }, holeSchemas);
 }

@@ -251,6 +251,7 @@ const actions: PanelActions = {
       putTable: (id, label, table) => e.putTable(id, label, table),
       putHoles: (id, label, f, schema) => e.putHoleFiles(id, label, f, schema),
       putSurface: (id, label, color, grid) => e.putLayer({ id, label, kind: 'surface', color }, { kind: 'surface', grid }),
+      sceneCrs: e.sceneTransform?.definition.prjText ?? null,
     });
     viewMessage.value = said.join(' ');
   },

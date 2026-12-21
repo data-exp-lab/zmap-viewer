@@ -2,7 +2,7 @@
   "name": "@data-exp-lab/formats",
   "version": "0.1.0",
   "private": true,
-  "description": "Geological data formats: regular grids, ZMAP, grid readers by format, checked grids from untrusted values, and drilled-hole tables from CSV.",
+  "description": "Geological data formats: regular grids, ZMAP, ESRI ASCII and Surfer grids, grid readers by format and a format sniffer, checked grids from untrusted values, and drilled-hole tables from CSV.",
   "license": "BSD-3-Clause",
   "type": "module",
   "sideEffects": false,

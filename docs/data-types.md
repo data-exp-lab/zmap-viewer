@@ -44,22 +44,25 @@ To add a kind (an `image` layer, say): its settings in `document.ts` and the sch
 
 ## GeoTIFF as a height field
 
-1. Read the file with `geotiff` (already a dependency: the DEM layer decodes with it) into a
-   `GeoRaster`: the band, `nodata`, the geotransform from `ModelPixelScale`/`ModelTiepoint` or
-   `ModelTransformation`, and the CRS from the GeoKeys (an EPSG code) or an accompanying `.prj`.
-2. Register a `geotiff` reader in `GRID_READERS`, and add `"geotiff"` to `format` in
-   `schemas/layout.schema.json`.
-3. If the raster is north-up and in the scene's CRS, `rasterToGrid` gives the grid directly.
-   Otherwise it is resampled onto a scene-CRS grid: transform the scene grid's nodes into the
-   raster's CRS and sample there with `crsToPixel`. Either way the result is a `RegularGrid`, so
-   everything downstream (the scene, draping, picking, masks) works unchanged.
-4. Readers then need the scene transform in their context. Today the CRS loads after the surfaces;
-   it would load first (it needs only `layout.json` and the `.prj`).
-5. Units: ZMAP surfaces are taken as feet. A GeoTIFF's vertical unit is often metres, so the layout
-   entry or the reader needs a vertical unit and converts.
+Built (`packages/geo/src/heightFields.ts`). `readHeightField` reads any grid format, ZMAP, ESRI
+ASCII, Surfer or GeoTIFF, into a `RegularGrid` in the file's own coordinates, with the CRS and the
+vertical unit the file states. Nothing is resampled:
 
-The DEM layer's `DemGrid` (`src/remote/dem/fetch.ts`) is the same idea as a `GeoRaster` in Web
-Mercator; it could move onto `GeoRaster` when the reader exists.
+1. A GeoTIFF's first band becomes the grid with `rasterToGrid` (north-up only), its nodata as NaN.
+   Its CRS comes from the GeoKeys (`geoKeysCrs`): an EPSG code, or the WKT ArcGIS writes into the
+   citation for a user-defined projection. A projected model with neither has no CRS, rather than
+   its geographic base's.
+2. `sameCoordinates` checks the grid's CRS against the scene's by mapping the grid's corners and
+   center from one to the other (so ESRI and OGC WKT of one CRS agree), or by a shared EPSG code.
+   A grid in another CRS is refused, not reprojected.
+3. Without a `.prj`, a scanned folder's scene takes the first grid's CRS, so a folder of grids in
+   one CRS is drawn as it is.
+4. Elevations in metres are scaled to feet when the grid loads (`inFeet`), the one conversion.
+
+Next: grids in another CRS than the scene's. Rather than resampling them onto a scene grid, the
+surface could keep its nodes and values and draw them at transformed positions (a curvilinear
+mesh, positions computed once and cached), which would need the analysis code (picking, drapes,
+selections, contours) to accept node positions as well as a regular geometry.
 
 ## GeoTIFF as an image
 
