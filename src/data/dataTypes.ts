@@ -6,7 +6,7 @@
  * Every data type gives its rows as a {@link ColumnTable}, the common form for analysis: it
  * becomes an Apache Arrow table with `toArrow`, which DuckDB, deck.gl and Python read.
  */
-import type { Fetch } from '@data-exp-lab/core';
+import type { Bounds, Fetch } from '@data-exp-lab/core';
 import type { Selection, SceneTransform } from '@data-exp-lab/geo';
 import type { LayerData, LayerKind } from '@data-exp-lab/layers';
 import { rowRecord, type ColumnTable } from '@data-exp-lab/tables';
@@ -43,6 +43,12 @@ export interface DataType {
   extensions?: string[];
   /** Settings its layers start with, over the kind's defaults. */
   defaults?: Partial<LayerSettings>;
+  /**
+   * Where the data lies, found more cheaply than by drawing it: scene x/y and elevation in feet, as
+   * [xmin, xmax, ymin, ymax, zmin, zmax], or null. Frames a dataset with no grid surfaces. `open`
+   * is later given the same `ctx`.
+   */
+  extent?(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): Promise<Bounds | null>;
   /** Reads `files` (paths in the dataset) with the layout's `options`, which it must check: they are untrusted. */
   open(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): Promise<OpenedData>;
 }

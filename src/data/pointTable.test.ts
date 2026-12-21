@@ -78,3 +78,27 @@ describe('pointTableType', () => {
     await expect(pointTableType.open(['a.csv', 'b.csv'], {}, ctx)).rejects.toThrow('one file');
   });
 });
+
+describe('pointTableType.extent', () => {
+  const context = (asked: string[]) => ({
+    read: async (path: string) => {
+      asked.push(path);
+      return new Response('x,y,z\n10,20,-5\n30,,9\n40,60,100\n');
+    },
+    transform: null,
+  });
+
+  it('bounds the rows with a position, and leaves the table for open so the file is read once', async () => {
+    const asked: string[] = [];
+    const ctx = context(asked);
+    expect(await pointTableType.extent!(['s.csv'], { unit: 'm' }, ctx)).toEqual([10, 40, 20, 60, expect.closeTo(-16.404, 3), expect.closeTo(328.084, 3)]);
+    const opened = await pointTableType.open(['s.csv'], { unit: 'm' }, ctx);
+    expect(opened.table.rows).toBe(3);
+    expect(asked).toEqual(['s.csv']);
+  });
+
+  it('checks its options and files', async () => {
+    await expect(pointTableType.extent!(['a', 'b'], {}, context([]))).rejects.toThrow('one file');
+    await expect(pointTableType.extent!(['a'], { file: 'x' }, context([]))).rejects.toThrow('unknown option');
+  });
+});

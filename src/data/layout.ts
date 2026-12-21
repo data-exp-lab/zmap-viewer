@@ -63,12 +63,15 @@ export interface DataLayout {
   files: string[];
   /** The data type's own options; it checks them when the data loads. */
   options?: Record<string, unknown>;
+  /** False leaves this data out of the default view of a dataset with no grid surfaces. */
+  frame?: boolean;
 }
 
 /** What a dataset contains and where. Paths are relative to the dataset directory. */
 export interface DatasetLayout {
-  gridDir: string;
-  /** Shallowest to deepest. */
+  /** Directory of the grid files; only a layout with `surfaces: []` may leave it out. */
+  gridDir?: string;
+  /** Shallowest to deepest. Empty when the dataset is only `data` or `holes`. */
   surfaces: SurfaceLayout[];
   /** The `.prj` with the scene's CRS (WKT). One of `prjPath` and `crs` is required. */
   prjPath?: string;
@@ -88,7 +91,7 @@ export interface DatasetLayout {
 export type SourceLayout = Omit<DatasetLayout, 'surfaces'> & { surfaces?: SurfaceLayout[] };
 
 const LAYOUT_KEYS = new Set(['$schema', 'gridDir', 'surfaces', 'prjPath', 'crs', 'images', 'holes', 'data']);
-const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options']);
+const DATA_KEYS = new Set(['id', 'label', 'type', 'files', 'options', 'frame']);
 const HOLE_SET_KEYS = new Set(['id', 'label', 'files', 'unit', 'schema', 'crs']);
 const IMAGE_KEYS = new Set(['id', 'label', 'file']);
 
@@ -127,13 +130,14 @@ export function validateLayout(raw: unknown, where: string): DatasetLayout {
   return layout as DatasetLayout;
 }
 
-/** Checks a parsed `layout.json` as a user writes it: `surfaces` may be missing but not empty. */
+/** Checks a parsed `layout.json` as a user writes it: `surfaces` may be missing, or empty if `data` or `holes` lists something. */
 export function validateSourceLayout(raw: unknown, where: string): SourceLayout {
   const layout = raw as SourceLayout;
   for (const key of Object.keys(layout ?? {})) {
     if (!LAYOUT_KEYS.has(key)) throw new Error(`${where}: unknown key ${JSON.stringify(key)}`);
   }
   const ids = new Set<string>();
+  if (layout?.surfaces !== undefined && !Array.isArray(layout.surfaces)) throw new Error(`${where}: surfaces must be a list`);
   for (const s of layout?.surfaces ?? []) {
     for (const key of Object.keys(s)) {
       if (!SURFACE_KEYS.has(key)) throw new Error(`${where}: surface ${s.id}: unknown key ${JSON.stringify(key)}`);
@@ -152,7 +156,6 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     }
     ids.add(s.id);
   }
-  if (layout?.surfaces !== undefined && ids.size === 0) throw new Error(`${where}: no surfaces`);
   if (layout?.images !== undefined && !Array.isArray(layout.images)) throw new Error(`${where}: images must be a list`);
   for (const im of layout?.images ?? []) {
     const name = typeof im?.id === 'string' ? im.id : JSON.stringify(im?.id);
@@ -200,9 +203,12 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     if (d.options !== undefined && (typeof d.options !== 'object' || d.options === null || Array.isArray(d.options))) {
       throw new Error(`${where}: data ${d.id}: options must be an object`);
     }
+    if (d.frame !== undefined && typeof d.frame !== 'boolean') throw new Error(`${where}: data ${d.id}: frame must be true or false`);
     ids.add(d.id);
   }
-  if (!layout.gridDir) throw new Error(`${where}: gridDir is required`);
+  const noGrids = layout.surfaces?.length === 0;
+  if (noGrids && !layout.data?.length && !layout.holes?.length) throw new Error(`${where}: no surfaces, data or holes`);
+  if (layout.gridDir === undefined ? !noGrids : !layout.gridDir) throw new Error(`${where}: gridDir is required`);
   if (!layout.prjPath && layout.crs === undefined) throw new Error(`${where}: prjPath (or crs) is required`);
   if (layout.prjPath !== undefined && (typeof layout.prjPath !== 'string' || !isInsidePath(layout.prjPath))) {
     throw new Error(`${where}: prjPath must be a relative path inside the dataset directory`);

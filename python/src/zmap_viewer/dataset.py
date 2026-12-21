@@ -28,20 +28,22 @@ def _visible_files(root: Path, directory: str) -> list[str]:
 
 
 def _listed_files(root: Path, layout: dict) -> list[str]:
-    """The image files and hole tables the layout names, as the viewer's ``datasetFiles`` lists them."""
+    """The image files, hole tables and data files the layout names, as the viewer's ``datasetFiles`` lists them."""
     images = layout.get("images") if isinstance(layout.get("images"), list) else []
-    holes = layout.get("holes") if isinstance(layout.get("holes"), list) else []
     files = [im.get("file") for im in images if isinstance(im, dict)]
-    files += [f for h in holes if isinstance(h, dict) and isinstance(h.get("files"), list) for f in h["files"]]
+    for key in ("holes", "data"):
+        entries = layout.get(key) if isinstance(layout.get(key), list) else []
+        files += [f for e in entries if isinstance(e, dict) and isinstance(e.get("files"), list) for f in e["files"]]
     return [_relative(root, f) for f in files if isinstance(f, str)]
 
 
 def dataset_files(directory: str | Path) -> list[tuple[str, bytes]]:
     """The files to send for a dataset folder, as (path relative to the folder, contents).
 
-    With a ``layout.json``: it, its ``.prj``, the grids it lists (or every file directly in
-    ``gridDir`` when it lists none), and the files of its images and hole sets. Without one: the files at the top level. Only files inside the
-    folder are ever read, and the viewer cannot ask for others.
+    With a ``layout.json``: it, its ``.prj`` if it names one, the grids it lists (or every file
+    directly in ``gridDir`` when it has no ``surfaces``), and the files of its images, hole sets and
+    data. Without one: the files at the top level. Only files inside the folder are ever read, and
+    the viewer cannot ask for others.
     """
     root = Path(directory).resolve()
     if not root.is_dir():
@@ -50,11 +52,18 @@ def dataset_files(directory: str | Path) -> list[tuple[str, bytes]]:
         names = _visible_files(root, ".")
     else:
         layout = json.loads((root / LAYOUT_FILE).read_text())
-        if not isinstance(layout, dict) or not isinstance(layout.get("gridDir"), str) or not isinstance(layout.get("prjPath"), str):
-            raise ValueError(f"{root / LAYOUT_FILE}: needs gridDir and prjPath")
-        grid_dir = _relative(root, layout["gridDir"])
-        surfaces = layout.get("surfaces")
-        if isinstance(surfaces, list):
+        if not isinstance(layout, dict):
+            raise ValueError(f"{root / LAYOUT_FILE}: not a layout")
+        surfaces, grid_dir, prj = layout.get("surfaces"), layout.get("gridDir"), layout.get("prjPath")
+        if not isinstance(prj, str) and not (prj is None and isinstance(layout.get("crs"), str)):
+            raise ValueError(f"{root / LAYOUT_FILE}: needs prjPath or crs")
+        if not isinstance(grid_dir, str) and not (grid_dir is None and surfaces == []):
+            raise ValueError(f"{root / LAYOUT_FILE}: needs gridDir")
+        if grid_dir is not None:
+            grid_dir = _relative(root, grid_dir)
+        if surfaces == []:
+            grids = []
+        elif isinstance(surfaces, list):
             grids = [
                 _relative(root, posixpath.join(grid_dir, s["file"]))
                 for s in surfaces
@@ -62,6 +71,7 @@ def dataset_files(directory: str | Path) -> list[tuple[str, bytes]]:
             ]
         else:
             grids = _visible_files(root, grid_dir)
-        names = [LAYOUT_FILE, _relative(root, layout["prjPath"]), *grids, *_listed_files(root, layout)]
+        prjs = [] if prj is None else [_relative(root, prj)]
+        names = [LAYOUT_FILE, *prjs, *grids, *_listed_files(root, layout)]
     unique = list(dict.fromkeys(names))
     return [(name, (root / name).read_bytes()) for name in unique]

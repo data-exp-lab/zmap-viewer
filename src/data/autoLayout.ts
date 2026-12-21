@@ -4,6 +4,9 @@ import { sniffGridFormat } from '@data-exp-lab/formats';
 import { readHeightField, surfaceUnit } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
 
+/** A layout to complete by scanning its `gridDir`. */
+export type ScanLayout = SourceLayout & { gridDir: string };
+
 export interface SkippedFile {
   name: string;
   error: string;
@@ -57,7 +60,7 @@ const bytesOf = (f: CandidateFile): ArrayBuffer => f.bytes ?? (new TextEncoder()
  * skipped.
  */
 export async function resolveLayout(
-  source: SourceLayout,
+  source: ScanLayout,
   files: CandidateFile[],
   crsOf: (name: string) => string | undefined = () => undefined,
 ): Promise<{ layout: DatasetLayout; skipped: SkippedFile[] }> {

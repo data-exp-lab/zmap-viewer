@@ -1,5 +1,5 @@
-import { isCandidateFile, resolveLayout, type CandidateFile, type SkippedFile } from './autoLayout.ts';
-import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout, type SourceLayout } from './layout.ts';
+import { isCandidateFile, resolveLayout, type CandidateFile, type ScanLayout, type SkippedFile } from './autoLayout.ts';
+import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout } from './layout.ts';
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
 import { auxXmlCrs } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
@@ -31,7 +31,7 @@ const joinPath = (dir: string, name: string): string => (dir === '.' || dir === 
  */
 export function discoverHoleSets(
   candidates: readonly { name: string; text: string }[],
-  source: SourceLayout,
+  source: ScanLayout,
   schemas: readonly HoleSchema[],
 ): { holes: HoleSetLayout[]; used: Set<string> } {
   const listed = new Set((source.holes ?? []).flatMap((h) => h.files));
@@ -64,7 +64,7 @@ export function sidecarPrjs(names: readonly string[]): Set<string> {
   return new Set(names.filter((n) => /\.prj$/i.test(n) && others.has(stemOf(n))));
 }
 
-async function scan(files: DatasetFiles, source: SourceLayout, schemas: readonly HoleSchema[]): Promise<ResolvedDataset> {
+async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly HoleSchema[]): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
   if (source.gridDir !== '.' && !(await files.exists(source.gridDir))) {
     throw new Error(`${label(source.gridDir)}: grid directory not found`);
@@ -110,7 +110,7 @@ export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: rea
     const path = label(LAYOUT_FILE);
     const source = parseSourceLayout(await files.readText(LAYOUT_FILE), path);
     if (source.surfaces) return { layout: validateLayout(source, path), skipped: [] };
-    return scan(files, source, holeSchemas);
+    return scan(files, source as ScanLayout, holeSchemas);
   }
   const top = (await files.list('.')).filter((n) => !n.startsWith('.'));
   const sidecars = sidecarPrjs(top);
