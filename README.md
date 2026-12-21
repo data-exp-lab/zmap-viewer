@@ -49,6 +49,15 @@ Data that a plugin's data type reads goes under `data`, one layer per entry. The
 
 Only the `.shp` is required. A `.prj` in another CRS than the scene's is refused. Options: `unit` (of z, `"ft"` by default, or `"m"`), `z` (a column to use for elevation), `missing` (numbers that mean "no value", by column) and `require` (columns that must have a value for a point to be drawn). See [`docs/data-plugins.md`](docs/data-plugins.md).
 
+The built-in `shapefile-mesh` type reads an ESRI multipatch shapefile (surfaces and bodies) as published, as a mesh layer. Entries that list the same file split it into layers, and the file is read once:
+
+```json
+{ "id": "upper", "label": "Upper formation", "type": "shapefile-mesh", "files": ["surfaces/formations.shp", "surfaces/formations.dbf"], "options": { "where": { "NAME": "Upper" }, "color": "#c2a878" } },
+{ "id": "lower", "label": "Lower formation", "type": "shapefile-mesh", "files": ["surfaces/formations.shp", "surfaces/formations.dbf"], "options": { "where": { "NAME": "Lower" } } }
+```
+
+Options: `unit` (of z, `"ft"` by default, or `"m"`), `where` (column values a feature must have), `color` and `colorBy` (how the layer starts). A `.shp` over 200 MB is refused.
+
 Drilled holes go under `holes`: a collar table and data tables (or data tables alone) as CSV, joined by hole id. The columns are found by name (hole id, lat/lon or x/y, elevation, depths or from/to). Tables with their own conventions are read through a **hole schema**, which names their columns, the depth unit, the CRS of x/y, and the columns to ignore. A hole set names one (`"schema": "isgs-geostorm"`, and optionally `"crs"`), or the viewer finds one from the column names. The built-in preset `isgs-geostorm` reads the ISGS GEOSTORM borehole tables: a header table (`API, UTM_X, UTM_Y, BORE_ID, TD, ELEV_FT`) and a lithology table (`api, fmtop, fmbase, …, INTERPRETED`), or the two combined. Depths are in feet and positions in NAD83 / UTM zone 16N, and `INTERPRETED` is shown first. Holes placed from x/y can be given another coordinate system after they are read in, one hole or many at a time: select them and set *Coordinates in* in their properties (for example `EPSG:26915` for holes in UTM zone 15). Blank goes back to the set's. Holes with x/y and no coordinate system are kept, unplaced, until they are given one. Plugins add schemas with `holeSchemas`. In a scanned folder (cases 2 and 3), CSV tables a schema recognises become a hole set without being listed.
 
 **Datasets with no grid surfaces.** `"surfaces": []` is valid when `data` or `holes` lists something; `gridDir` is then optional. (Leaving `surfaces` out still scans `gridDir`.) The CRS is still needed, as `prjPath` or `crs`. The camera, default view, flat drape plane and elevation legend are then built on the extent of the `data` entries and of the holes from collar to total depth, fixed when the dataset loads. A `data` entry with `"frame": false` is left out of that extent, for data that should not affect the default view, such as faults far deeper than everything else.

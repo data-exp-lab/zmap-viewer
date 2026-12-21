@@ -238,6 +238,8 @@ interface LayerEntry {
   meshStatus?: MeshStatus;
   /** For a layout's `data` entry: its data type, and what it read once loaded. */
   dataType?: DataType;
+  /** The settings its data type starts it with. */
+  dataDefaults?: Partial<LayerSettings>;
   /** One per entry, so that the data type sees the same one for `extent` and `open`. */
   dataContext?: DataReadContext;
   opened?: OpenedData;
@@ -265,6 +267,7 @@ export class SceneEngine {
   private readonly initialView?: ViewerDocument;
   private readonly sources: RemoteSource<object>[];
   private readonly dataTypes: readonly DataType[];
+  private readonly readScope = {};
   private readonly holeSchemas: readonly HoleSchema[];
 
   private grw: vtkGenericRenderWindow;
@@ -1450,8 +1453,8 @@ export class SceneEngine {
     for (const s of this.sources) if (!known.has(s.id)) layers.push({ id: s.id, kind: s.kind });
     for (const l of layers) if (l.id in DEFAULT_LINES) l.defaults = DEFAULT_LINES[l.id as keyof typeof DEFAULT_LINES];
     for (const l of layers) {
-      const type = this.entries.get(l.id)?.dataType;
-      if (type?.defaults) l.defaults = { ...type.defaults };
+      const defaults = this.entries.get(l.id)?.dataDefaults;
+      if (defaults) l.defaults = { ...defaults };
     }
     // A dataset's images can be large: they start hidden and load when first shown.
     for (const l of layers) if (l.kind === 'image' && this.entries.get(l.id)?.info.origin === 'dataset') l.defaults = { visible: false };
@@ -2118,9 +2121,13 @@ export class SceneEngine {
       return;
     }
     entry.dataType = type;
+    const options = d.options ?? {};
+    const index = (layout.data ?? []).filter((o) => o.type === d.type).indexOf(d);
+    entry.dataDefaults = typeof type.defaults === 'function' ? type.defaults(options, index) : type.defaults;
     const transform = (): SceneTransform | null => this.transform;
     let sceneCrs: Promise<string> | undefined;
     const context: DataReadContext = {
+      scope: this.readScope,
       read: (path, init) => this.fetchFn(`${this.baseUrl}${encodePath(path)}`, init),
       sceneCrs: () => (sceneCrs ??= loadSceneCrs(layout, this.baseUrl, this.fetchFn)),
       get transform() {
@@ -2128,6 +2135,7 @@ export class SceneEngine {
       },
     };
     entry.dataContext = context;
+    type.prepare?.(d.files, options, context);
     entry.load = async () => {
       const opened = await type.open(d.files, d.options ?? {}, context);
       for (const w of opened.warnings) console.warn(`${d.id}: ${w}`);
