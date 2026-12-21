@@ -4,6 +4,7 @@ export {
   crsName,
   datumFamily,
   fetchSceneTransform,
+  isProj4,
   normalizeWkt,
   type DatumFamily,
   type DatumStatus,
@@ -22,7 +23,7 @@ export {
   type RasterCrs,
   type ToRasterCrs,
 } from './raster.ts';
-export { MAX_RASTER_PIXELS, openGeoTiff, readGeoTiff, valueRange, type OpenedImage } from './geotiff.ts';
+export { geoKeysCrs, MAX_RASTER_PIXELS, openGeoTiff, readGeoTiff, valueRange, type OpenedImage } from './geotiff.ts';
 export type { TileArray, TileData, TileLevel, TileSource } from './tiles.ts';
 export { DEFAULT_TILE_CACHE_BYTES, TileLoader, type TileKey, type TileLoaderOptions } from './tileLoader.ts';
 export { MOSAIC_MAX_SIZE, planTiles, type TilePlan, type TilePlanInput } from './tilePlan.ts';
@@ -51,3 +52,4 @@ export {
   type LonLat,
 } from './geojson.ts';
 export { crsDefinition, lonLatProjector } from './projector.ts';
+export { auxXmlCrs, epsgOf, inFeet, readGeoTiffHeightField, readHeightField, sameCoordinates, SURFACE_FORMATS, surfaceUnit, type HeightFieldFile, type VerticalUnit } from './heightFields.ts';

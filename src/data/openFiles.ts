@@ -1,9 +1,12 @@
 /**
  * Files opened one by one (or dropped), not as a dataset folder (#101): CSV tables that a hole
  * schema recognises become a hole set (one per schema), other delimited text becomes tables, and
- * ZMAP grids become surfaces. Everything else is reported and left alone.
+ * grids (ZMAP, ESRI ASCII, Surfer, GeoTIFF) become surfaces, with a `.prj` opened beside one as its
+ * CRS. Everything else is reported and left alone.
  */
-import { csvHeader, parseZmap, schemaMatches, type HoleSchema, type RegularGrid } from '@data-exp-lab/formats';
+import { csvHeader, schemaMatches, sniffGridFormat, type HoleSchema, type RegularGrid } from '@data-exp-lab/formats';
+import { auxXmlCrs, inFeet, readHeightField, surfaceUnit } from '@data-exp-lab/geo';
+import { checkSameCrs } from './dataset';
 import { readDelimited, type ColumnTable } from '@data-exp-lab/tables';
 import { PALETTE } from './palette';
 import { MAX_TABLE_FILE_BYTES, TABLE_FILE, tableFileId } from './tableFiles';
@@ -15,7 +18,11 @@ export interface FileTarget {
   putTable(id: string, label: string, table: ColumnTable): void;
   putHoles(id: string, label: string, files: { name: string; text: string }[], schema: string): { summary: string; warnings: string[] };
   putSurface(id: string, label: string, color: string, grid: RegularGrid): void;
+  /** The scene's CRS definition, to check a grid that names its own; null before it has loaded. */
+  sceneCrs: string | null;
 }
+
+const stemOf = (name: string): string => name.replace(/\.[^.]*$/, '');
 
 /** What happened to each file (or group of files), a line each. */
 export async function openFiles(files: readonly File[], target: FileTarget): Promise<string[]> {
@@ -28,28 +35,64 @@ export async function openFiles(files: readonly File[], target: FileTarget): Pro
   };
   const tables: { name: string; text: string }[] = [];
   let surfaces = 0;
+  // A .prj or .aux.xml opened with a grid gives its CRS: `a.prj` or `a.asc.prj` for `a.asc`.
+  const sidecars = new Map<string, File>();
+  for (const file of files) if (/\.(prj|aux\.xml)$/i.test(file.name)) sidecars.set(file.name.toLowerCase(), file);
+  const used = new Set<string>();
+  const crsFor = async (name: string): Promise<string | undefined> => {
+    for (const key of [`${name}.prj`, `${stemOf(name)}.prj`]) {
+      const f = sidecars.get(key.toLowerCase());
+      if (f) {
+        used.add(f.name);
+        return (await f.text()).trim();
+      }
+    }
+    const aux = sidecars.get(`${name}.aux.xml`.toLowerCase());
+    if (aux) {
+      used.add(aux.name);
+      return auxXmlCrs(await aux.text()) ?? undefined;
+    }
+    return undefined;
+  };
   for (const file of files) {
     if (file.size > MAX_TABLE_FILE_BYTES) {
       said.push(`${file.name}: larger than ${MAX_TABLE_FILE_BYTES / 1024 / 1024} MB, not opened.`);
       continue;
     }
-    if (/\.(prj|json)$/i.test(file.name) || file.name.startsWith('.')) {
-      said.push(`${file.name}: not opened (a .prj or a view goes with a dataset folder, or Open view).`);
+    if (sidecars.has(file.name.toLowerCase()) || /\.(tfw|ovr|xml)$/i.test(file.name)) continue;
+    if (/\.json$/i.test(file.name) || file.name.startsWith('.')) {
+      said.push(`${file.name}: not opened (a view goes with Open view, a layout with a dataset folder).`);
       continue;
     }
-    const text = await file.text();
-    if (TABLE_FILE.test(file.name) && !looksLikeZmap(text)) {
-      tables.push({ name: file.name, text });
+    const bytes = await file.arrayBuffer();
+    const format = sniffGridFormat(new Uint8Array(bytes, 0, Math.min(bytes.byteLength, 4096)));
+    if (TABLE_FILE.test(file.name) && format !== 'zmap' && format !== 'esri-ascii') {
+      tables.push({ name: file.name, text: new TextDecoder().decode(bytes) });
+      continue;
+    }
+    if (!format) {
+      said.push(`${file.name}: not a table or a grid the viewer reads (ZMAP, ESRI ASCII, Surfer or GeoTIFF).`);
       continue;
     }
     try {
-      const grid = parseZmap(text);
+      const read = await readHeightField(bytes, format, file.name);
+      if ((read.bands ?? 1) > 2) throw new Error(`a colour image of ${read.bands} bands; images open with a dataset folder`);
+      const crs = (await crsFor(file.name)) ?? read.crs;
+      if (crs !== undefined) {
+        if (target.sceneCrs === null) throw new Error('it names its coordinate system, and the scene has none yet to check it against');
+        checkSameCrs(crs, target.sceneCrs, read.grid);
+      }
+      const unit = surfaceUnit(format, read.unit, undefined);
       const id = idFor(file.name);
-      target.putSurface(id, file.name.replace(/\.[^.]*$/, ''), PALETTE[surfaces++ % PALETTE.length], grid);
-      said.push(`${file.name}: a surface, ${id}.`);
+      target.putSurface(id, stemOf(file.name), PALETTE[surfaces++ % PALETTE.length], inFeet(read.grid, unit));
+      const unitNote = format === 'zmap' || read.unit ? '' : ' Elevations taken as metres.';
+      said.push(`${file.name}: a surface, ${id}.${unitNote}`);
     } catch (err) {
-      said.push(`${file.name}: not a table or a ZMAP grid (${err instanceof Error ? err.message : String(err)}).`);
+      said.push(`${file.name}: not opened (${err instanceof Error ? err.message : String(err)}).`);
     }
+  }
+  for (const f of sidecars.values()) {
+    if (!used.has(f.name)) said.push(`${f.name}: not opened (a .prj goes with a dataset folder, or beside a grid of the same name).`);
   }
 
   // Tables a hole schema recognises, by schema: a collar and its interval tables make one set.
@@ -82,14 +125,4 @@ export async function openFiles(files: readonly File[], target: FileTarget): Pro
     }
   }
   return said;
-}
-
-/** ZMAP files start with comments (!) and a header line starting with @. */
-function looksLikeZmap(text: string): boolean {
-  for (const line of text.slice(0, 4000).split(/\r?\n/)) {
-    const l = line.trim();
-    if (l === '' || l.startsWith('!')) continue;
-    return l.startsWith('@');
-  }
-  return false;
 }

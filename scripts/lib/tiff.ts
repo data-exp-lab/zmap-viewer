@@ -22,7 +22,11 @@ export interface RgbGeoTiff {
   north: number;
 }
 
-/** One band: int16 or float32 samples, top row first, `nodata` where empty. */
+/**
+ * One band: int16 or float32 samples, top row first, `nodata` where empty. In WGS84 lon/lat, or
+ * with `epsg` in that projected CRS (then `resolution`, `west` and `north` are in its units), and
+ * optionally a vertical unit code (9001 metre, 9002 foot).
+ */
 export interface BandGeoTiff {
   width: number;
   height: number;
@@ -31,6 +35,8 @@ export interface BandGeoTiff {
   resolution: number;
   west: number;
   north: number;
+  epsg?: number;
+  verticalUnit?: number;
 }
 
 type Entry = { tag: number; type: number; values: number[] };
@@ -42,9 +48,13 @@ interface Ifd {
   offsetsTag: number;
 }
 
-function geoEntries(t: Pick<RgbGeoTiff, 'resolution' | 'west' | 'north'>): Entry[] {
-  // GeoKeyDirectory: version 1.1.0, 3 keys: model type geographic, raster pixel-is-area, EPSG:4326.
-  const geoKeys = [1, 1, 0, 3, 1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4326];
+function geoEntries(t: Pick<BandGeoTiff, 'resolution' | 'west' | 'north' | 'epsg' | 'verticalUnit'>): Entry[] {
+  // GeoKeyDirectory: version 1.1.0, then keys in order: model type (1 projected, 2 geographic),
+  // raster pixel-is-area, the CRS (ProjectedCSType or GeographicType) and the vertical unit.
+  const keys =
+    t.epsg !== undefined ? [1024, 0, 1, 1, 1025, 0, 1, 1, 3072, 0, 1, t.epsg] : [1024, 0, 1, 2, 1025, 0, 1, 1, 2048, 0, 1, 4326];
+  if (t.verticalUnit !== undefined) keys.push(4099, 0, 1, t.verticalUnit);
+  const geoKeys = [1, 1, 0, keys.length / 4, ...keys];
   return [
     { tag: 33550, type: DOUBLE, values: [t.resolution, t.resolution, 0] },
     { tag: 33922, type: DOUBLE, values: [0, 0, 0, t.west, t.north, 0] },

@@ -57,7 +57,7 @@ export const corePlugin: ViewerPlugin = {
       title: 'Open files',
       icon: 'files',
       group: 'file',
-      description: 'Open files one by one: CSV tables (hole tables become a hole set), ZMAP grids',
+      description: 'Open files one by one: CSV tables (hole tables become a hole set), grids (ZMAP, ESRI ASCII, Surfer, GeoTIFF)',
       order: 5,
       enabled: ready,
       keys: ['$mod+Alt+KeyO'],

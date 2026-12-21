@@ -2,7 +2,7 @@
   "name": "@data-exp-lab/geo",
   "version": "0.1.0",
   "private": true,
-  "description": "Coordinate systems and datums (proj4, the NAD27 grid shift), geo-registered rasters, GeoTIFF and COG tiles, view footprints and tile planning, selections and GeoJSON.",
+  "description": "Coordinate systems and datums (proj4, the NAD27 grid shift), geo-registered rasters, GeoTIFF height fields and COG tiles, view footprints and tile planning, selections and GeoJSON.",
   "license": "BSD-3-Clause",
   "type": "module",
   "sideEffects": false,

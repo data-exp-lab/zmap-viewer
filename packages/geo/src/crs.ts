@@ -53,6 +53,7 @@ export function normalizeWkt(prjText: string): string {
 
 /** The name of a WKT definition's coordinate system (its PROJCS or GEOGCS), or '' when it has none. */
 export function crsName(prjText: string): string {
+  if (isProj4(prjText)) return /\+title=(\S+)/.exec(prjText)?.[1] ?? 'proj4 definition';
   return /^\s*(?:PROJCS|PROJCRS|GEOGCS|GEOGCRS|GEODCRS)\s*[[(]\s*["']([^"']*)["']/i.exec(prjText)?.[1] ?? '';
 }
 
@@ -60,8 +61,23 @@ function datumName(prjText: string): string {
   return /\b(?:DATUM|ENSEMBLE|TRF)\s*[[(]\s*"([^"]*)"/i.exec(prjText)?.[1] ?? '';
 }
 
-/** Classifies the datum of a WKT definition, in either ESRI or OGC naming. */
+/** Whether a CRS definition is a proj4 string (`+proj=...`), not WKT. */
+export function isProj4(text: string): boolean {
+  return /^\s*\+/.test(text);
+}
+
+function proj4Datum(text: string): DatumFamily {
+  if (/\+towgs84=/i.test(text)) return 'towgs84';
+  const datum = /\+datum=(\S+)/i.exec(text)?.[1].toLowerCase();
+  if (datum === 'wgs84') return 'wgs84';
+  if (datum === 'nad83') return 'nad83';
+  if (datum === 'nad27') return 'nad27';
+  return 'unknown';
+}
+
+/** Classifies the datum of a WKT definition, in either ESRI or OGC naming, or of a proj4 string. */
 export function datumFamily(prjText: string): DatumFamily {
+  if (isProj4(prjText)) return proj4Datum(prjText);
   prjText = normalizeWkt(prjText);
   if (/\bTOWGS84\s*[[(]/i.test(prjText)) return 'towgs84';
   const name = datumName(prjText)
@@ -125,7 +141,7 @@ function guarded(fn: (p: Point) => Point): (a: number, b: number) => Point {
   return (a, b) => (Number.isFinite(a) && Number.isFinite(b) ? fn([a, b]) : [NaN, NaN]);
 }
 
-/** Builds the transform for the projected CRS defined by the WKT text of a `.prj`. */
+/** Builds the transform for the projected CRS defined by the WKT text of a `.prj` (or a proj4 string). */
 export async function createSceneTransform(prjText: string, options: SceneTransformOptions = {}): Promise<SceneTransform> {
   const wkt = normalizeWkt(prjText);
   const scene = new proj4.Proj(wkt) as InstanceType<typeof proj4.Proj> & { projName?: string; to_meter?: number };

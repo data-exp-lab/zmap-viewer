@@ -40,7 +40,7 @@ export interface PanelActions {
   saveView(saveAs?: boolean): void;
   /** Asks for a saved view to open: the desktop app's dialog, or the file picker. */
   pickView(): void;
-  /** Asks for files to open one by one: tables, hole tables, ZMAP grids. */
+  /** Asks for files to open one by one: tables, hole tables, grids (ZMAP, ESRI ASCII, Surfer, GeoTIFF). */
   pickFiles(): void;
   /** Opens files one by one, not as a dataset folder (#101). */
   openFiles(files: readonly File[]): Promise<void>;

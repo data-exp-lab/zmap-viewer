@@ -28,6 +28,7 @@ function target(taken: string[] = []) {
       return { summary: '2 holes from 2 files.', warnings: [] };
     },
     putSurface: (id, _label, _color, grid) => done.surfaces.push([id, grid]),
+    sceneCrs: null,
   };
   return { t, done };
 }
@@ -50,6 +51,6 @@ describe('openFiles', () => {
     expect(done.tables.map(([id, table]) => [id, table.rows])).toEqual([['other_2', 1]]);
     expect(done.surfaces.map(([id, g]) => [id, g.nx, g.ny])).toEqual([['top', 3, 2]]);
     expect(said.some((s) => s.startsWith('grid.prj: not opened'))).toBe(true);
-    expect(said.some((s) => s.startsWith('notes.dat: not a table or a ZMAP grid'))).toBe(true);
+    expect(said.some((s) => s.startsWith('notes.dat: not a table or a grid'))).toBe(true);
   });
 });

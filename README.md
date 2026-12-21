@@ -6,7 +6,7 @@ CI runs typecheck, tests and a build (on synthetic data) for every push to `main
 
 Every push to `main` also publishes the viewer to GitHub Pages (`.github/workflows/pages.yml`) at https://data-exp-lab.github.io/zmap-viewer/, with the synthetic dataset. The site is public. Anyone can load their own dataset into it by dropping a folder ([Loading a folder](#loading-a-folder)); the files stay in their browser.
 
-A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as ZMAP grids, shown in a single 3D scene in the dataset's native projected coordinates.
+A vtk.js + Vue 3 + TypeScript viewer for structure surfaces stored as grids (ZMAP, ESRI ASCII, Surfer, GeoTIFF), shown in a single 3D scene in the dataset's native projected coordinates.
 
 ## Setup
 
@@ -22,11 +22,11 @@ By default every command works on a **synthetic** dataset in `.synthetic/` (giti
 
 ### Dataset layout files
 
-A dataset directory is described in one of three ways. All need a projection (`.prj`) file and ZMAP grids, which the viewer reads directly, so names in the viewer always come from the dataset.
+A dataset directory is described in one of three ways. Grids can be ZMAP, ESRI ASCII (`.asc`), Surfer (`.grd`: text, Surfer 6 or Surfer 7 binary) or single-band GeoTIFF height fields, mixed in one folder; files are recognised by their content, not their names. The viewer reads them as they are, with no conversion step and nothing resampled, so names and values in the viewer always come from the dataset (see [Grid formats and coordinate systems](#grid-formats-and-coordinate-systems)).
 
 1. **`layout.json` listing `surfaces`**: loads only the listed surfaces, each with its id, display name, file and color. This is how to load a subset of a directory's grids.
-2. **`layout.json` without `surfaces`**: loads every ZMAP file in `gridDir` that parses (scan rules below).
-3. **No `layout.json`**: for a flat directory with exactly one `.prj` at the top level. The `.prj` is the projection and the grids are the files next to it.
+2. **`layout.json` without `surfaces`**: loads every grid file in `gridDir` that parses (scan rules below).
+3. **No `layout.json`**: for a flat directory of grids. The scene's CRS is the one `.prj` at the top level (one not named for a grid, see below); without one, it is the CRS the grids name themselves (a GeoTIFF's GeoKeys, or a `.prj` beside a grid).
 
 ```json
 {
@@ -49,10 +49,19 @@ The viewer lists surfaces in the order given. A surface can have an optional num
 
 Scan rules (cases 2 and 3):
 
-- Files directly in `gridDir` are considered; subdirectories are not searched. Hidden files, `.prj` files and `layout.json` are ignored.
-- A file that does not parse as ZMAP is skipped and reported as a warning with its parse error. If none parse, loading fails.
+- Files directly in `gridDir` are considered; subdirectories are not searched. Hidden files, `layout.json` and sidecars (`.prj`, `.tfw`, `.aux.xml`, `.ovr`, `.xml`, shapefile parts) are ignored as grids.
+- A file that is not a grid the viewer reads, or does not parse, is skipped and reported as a warning with its error. If none parse, loading fails. A colour GeoTIFF (three or more bands) becomes an image to drape.
+- A `.prj` named for a grid (`top.prj` or `top.asc.prj` beside `top.asc`), or the `<SRS>` in a GDAL `top.tif.aux.xml`, gives that grid's CRS.
 - The id is the file name without its extension, lowercased, with runs of characters other than `a-z`, `0-9` and `_` replaced by `_`; duplicates get `_2`, `_3`, and so on. The label is the file name without its extension. Colors come from the palette in order.
-- The order is shallowest first, by mean elevation of the grid (highest mean first).
+- The order is shallowest first, by mean elevation of the grid (highest mean first, in feet).
+
+### Grid formats and coordinate systems
+
+Grids are kept as their files have them:
+- **Values** are the file's, with its nodata as empty nodes. A signed-integer GeoTIFF with no nodata, or one its type cannot hold (ArcGIS writes 3.4e38 into int16 files), has the type's minimum (-32768) as empty.
+- **Elevations** are shown in feet. A grid in metres is scaled once when it loads: a GeoTIFF's vertical unit key says which; otherwise ZMAP is taken as feet and the other formats as metres. A surface's `"unit": "ft"` or `"m"` in `layout.json` overrides this.
+- **Coordinates** are not reprojected. A grid's CRS (from its GeoTIFF keys, including the WKT ArcGIS writes for user-defined projections, a `.prj` beside it, or `"crs"` on the surface) is compared with the scene's, and a grid in another CRS is refused with a message naming both. A grid that names no CRS is taken to be in the scene's. Grids that name one CRS need no `.prj`: the scene takes theirs (`"crs"` at the top of `layout.json`, an EPSG code, proj4 string or WKT, instead of `prjPath`). EPSG codes known without a definition: UTM zones on NAD83, WGS84, ETRS89, GDA94 and GDA2020, NAD83 / Conus Albers (5070, 6350), British National Grid (27700) and RD New (28992); others need a `.prj` or a proj4 string.
+- Only north-up GeoTIFFs are read as height fields, whole (up to 4096 × 4096 pixels).
 
 ### How the viewer gets the data
 
@@ -79,15 +88,15 @@ The Pages workflow is the only way the site is published. It builds with `--base
 
 ### Loading a folder
 
-Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json` and one `.prj`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that do not parse as ZMAP are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
+Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to replace the scene with it. The folder follows the same layout rules as a served dataset (`layout.json` with or without `surfaces`, or no `layout.json`). Files are read in the browser only: nothing is uploaded. If the folder cannot be resolved, an error is shown and the current scene stays; files that are not grids the viewer reads are listed in the Layers panel. The scene's settings reset on each load, to the defaults in Settings → New datasets.
 
 ### Opening files
 
 **Open files** (Ctrl+Alt+O), or dropping files rather than a folder on the viewer, adds them to the current scene instead of replacing it:
 - **Hole tables:** CSV tables a hole schema recognises (GEOSTORM's collar and lithology tables, say) become one hole set per schema.
 - **Other tables:** delimited text (CSV, TSV, TXT) becomes a table, for SQL, Python and modifiers (such as CSV → boreholes).
-- **Grids:** ZMAP grids become surfaces.
-- **Anything else** (a `.prj`, a view) is reported and left alone.
+- **Grids:** ZMAP, ESRI ASCII, Surfer and single-band GeoTIFF grids become surfaces. A `.prj` opened with a grid of the same name gives its CRS, which must be the scene's.
+- **Anything else** (another `.prj`, a view, a colour image) is reported and left alone.
 
 Like layers put in from Python, they last for the session.
 

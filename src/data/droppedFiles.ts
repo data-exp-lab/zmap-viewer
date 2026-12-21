@@ -8,7 +8,7 @@ import type { DatasetFiles } from './resolveDataset.ts';
 export interface DataSource {
   baseUrl: string;
   fetch?: Fetch;
-  /** Files in a scanned folder that did not parse as ZMAP. */
+  /** Files in a scanned folder that are not grids the viewer reads. */
   skipped?: SkippedFile[];
 }
 
@@ -108,6 +108,11 @@ export function datasetFilesFromMap(files: Map<string, File>, rootName = 'droppe
       const file = files.get(normalize(path));
       if (!file) throw new Error(`${path}: not found in ${rootName}`);
       return file.text();
+    },
+    async readBytes(path) {
+      const file = files.get(normalize(path));
+      if (!file) throw new Error(`${path}: not found in ${rootName}`);
+      return file.arrayBuffer();
     },
     async exists(path) {
       const p = normalize(path);
