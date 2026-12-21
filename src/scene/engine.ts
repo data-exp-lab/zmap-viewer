@@ -7,14 +7,16 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { csvHeader, findHoleSchema, gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSchema, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
-import { lonLatProjector } from '@data-exp-lab/geo';
+import { csvHeader, detectColumns, findHoleSchema, gridExtent, gridStats, holePolyline, holeTableHeader, propertySummary, readHoleTables, type Hole, type HoleSchema, type HoleSet, type HoleStation, type HoleStatus } from '@data-exp-lab/formats';
+import { lonLatProjector, normalizeWkt } from '@data-exp-lab/geo';
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataReadContext, type DataType, type OpenedData } from '../data/dataTypes';
+import { readHoleFiles } from '../data/holeFiles';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
+import { holeScenePath } from './holePlace';
 import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
 import type { StackStatus } from '../modifiers/stackRunner';
@@ -30,7 +32,7 @@ import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
 import { loadSceneCrs, loadSceneTransform } from '../geo/sceneCrs.ts';
-import type { Box } from '@data-exp-lab/core';
+import type { Box, Point2 } from '@data-exp-lab/core';
 import {
   attachNavigation,
   CameraMotion,
@@ -311,6 +313,9 @@ export class SceneEngine {
   private readonly keptData = new Map<string, LayerData>();
   /** The coordinate system each hole set's x and y were read in; null when none was given. */
   private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
+  private crsLoad: Promise<void> | null = null;
+  /** The coordinate system each hole was last placed in. */
+  private readonly placedCrs = new WeakMap<Hole, string | null>();
   /** `base` is the table's own data while a modifier stack's result is shown as `table`. */
   private readonly standalone = new Map<string, StandaloneTable & { origin: 'put' | 'derived'; base?: ColumnTable }>();
   /** Set while a stack's result is being drawn, so the layer's own data is kept. */
@@ -701,6 +706,13 @@ export class SceneEngine {
       dataTable: (id) => this.dataTable(id),
       layerData: (id) => this.layerData(id),
       transform: this.transform,
+      holePath: (hole, set) => {
+        try {
+          return this.holeStations(hole, this.placedCrs.get(hole) ?? this.holeSetCrs.get(set) ?? null);
+        } catch {
+          return null;
+        }
+      },
       tables: [...this.standalone.values()],
     };
   }
@@ -1039,9 +1051,11 @@ export class SceneEngine {
       const view = entry.view;
       if (!view) continue;
       let box: Box | null = null;
+      let line: Point2[] | undefined;
       if (view instanceof HoleLayer) {
-        const [x, y] = view.ends[0];
-        box = [x, x, y, y];
+        const points = view.ends.map(([x, y]): Point2 => [x, y]);
+        box = unionBox(points.map(([x, y]): Box => [x, x, y, y]));
+        if (box && (box[0] !== box[1] || box[2] !== box[3])) line = points;
       } else if (view instanceof MeshLayer) {
         const b = view.dataBounds;
         box = b[0] <= b[1] ? [b[0], b[1], b[2], b[3]] : null;
@@ -1067,6 +1081,7 @@ export class SceneEngine {
         reference: entry.info.origin === 'bundled',
         box: entry.surface ? gridExtent(entry.surface.grid) : box,
         ...(coverage ? { coverage } : {}),
+        ...(line ? { line } : {}),
       });
     }
     return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
@@ -1196,16 +1211,16 @@ export class SceneEngine {
     const segments: ScreenSegment[] = [];
     for (const e of this.entries.values()) {
       if (!(e.view instanceof HoleLayer) || !e.view.visible) continue;
-      const [top, bottom] = e.view.ends;
-      const a = view.worldToDisplay(top[0], top[1], top[2] * ve, renderer);
-      const b = view.worldToDisplay(bottom[0], bottom[1], bottom[2] * ve, renderer);
-      // Display coordinates run up from the bottom-left, in device pixels.
-      segments.push({
-        id: e.info.id,
-        a: [a[0] / scale, rect.height - a[1] / scale],
-        b: [b[0] / scale, rect.height - b[1] / scale],
-        depth: Math.hypot(top[0] - eye[0], top[1] - eye[1], top[2] * ve - eye[2]),
+      const ends = e.view.ends;
+      const shown = ends.map(([x, y, z]): Point2 => {
+        // Display coordinates run up from the bottom-left, in device pixels.
+        const d = view.worldToDisplay(x, y, z * ve, renderer);
+        return [d[0] / scale, rect.height - d[1] / scale];
       });
+      for (let k = 1; k < ends.length; k++) {
+        const top = ends[k - 1];
+        segments.push({ id: e.info.id, a: shown[k - 1], b: shown[k], depth: Math.hypot(top[0] - eye[0], top[1] - eye[1], top[2] * ve - eye[2]) });
+      }
     }
     return nearestSegment(px, py, segments, tolerance);
   }
@@ -1386,8 +1401,7 @@ export class SceneEngine {
         if (!this.transform) throw new Error('holes need the coordinate system');
         const { hole, set } = data;
         entry.hole = { hole, set };
-        const xy = this.placeHole(entry);
-        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, xy, hole.depth));
+        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, this.placeHole(entry), hole.depth));
         break;
       }
       case 'mesh': {
@@ -1481,7 +1495,7 @@ export class SceneEngine {
     }
     /** Why some data gave no extent. */
     const problems: string[] = [];
-    const holeSets = await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(hs, problems)));
+    const holeSets = await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(dataset, hs, problems)));
     if (this.disposed) return;
     for (const d of dataset.layout.data ?? []) this.registerData(dataset.layout, d);
     const surfaces = dataset.surfaces;
@@ -1543,8 +1557,9 @@ export class SceneEngine {
       if (!set) continue;
       for (const hole of set.holes) {
         try {
-          const [x, y] = this.holePosition(hole, this.holeSetCrs.get(set) ?? null);
-          holes.push({ x, y, collar: hole.elevation ?? 0, depth: hole.depth });
+          const path = this.holeStations(hole, this.holeSetCrs.get(set) ?? null);
+          const collar = hole.elevation ?? 0;
+          holes.push(holePolyline({ path }, 0, hole.depth).map(([x, y, down]): Vec3 => [x, y, collar - down]));
         } catch (err) {
           problems.push(err instanceof Error ? err.message : String(err));
         }
@@ -1558,26 +1573,27 @@ export class SceneEngine {
   }
 
   /**
-   * Reads a dataset's hole set (its CSVs are small) and registers each hole as a layer, so the
+   * Reads a dataset's hole set (its tables are small) and registers each hole as a layer, so the
    * document has them from the start. Each is drawn once the CRS is known and it is shown.
    */
-  private async loadHoleSet(layout: HoleSetLayout, problems: string[]): Promise<HoleSet | null> {
+  private async loadHoleSet(dataset: Dataset, layout: HoleSetLayout, problems: string[]): Promise<HoleSet | null> {
     let set: HoleSet;
     try {
-      const tables = await Promise.all(
-        layout.files.map(async (file) => {
-          const response = await this.fetchFn(`${this.baseUrl}${encodePath(file)}`);
-          if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-          return { name: file, text: await response.text() };
-        }),
-      );
+      const { tables, prjs } = await readHoleFiles(layout.files, (file) => this.fetchFn(`${this.baseUrl}${encodePath(file)}`));
       const schema = layout.schema
         ? (this.holeSchemas.find((s) => s.id === layout.schema) ?? null)
-        : findHoleSchema(this.holeSchemas, tables.map((t) => csvHeader(t.text)));
+        : findHoleSchema(this.holeSchemas, tables.map(holeTableHeader));
       if (layout.schema && !schema) throw new Error(`no hole schema ${layout.schema}; is its plugin turned on?`);
-      const crs = layout.crs ?? schema?.crs;
+      if (layout.crs === undefined && prjs.length > 1) throw new Error('its .prj files differ: give the set a crs');
+      const own = layout.crs ?? prjs[0] ?? schema?.crs;
+      const hasXy = tables.some((t) => {
+        const roles = detectColumns(holeTableHeader(t), schema ?? undefined);
+        return roles.x !== undefined && roles.y !== undefined;
+      });
+      const scene = own === undefined && hasXy ? await this.sceneHoleCrs(dataset) : null;
+      const crs = own ?? scene;
       set = readHoleTables(tables, { unit: layout.unit, schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
-      this.holeSetCrs.set(set, crs ?? null);
+      this.holeSetCrs.set(set, own ?? (set.holes.some((h) => h.xy !== undefined) ? scene : null));
     } catch (err) {
       console.error(`hole set ${layout.id}:`, err);
       problems.push(`hole set ${layout.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -1592,8 +1608,25 @@ export class SceneEngine {
     return set;
   }
 
+  /**
+   * The scene's CRS, for holes whose x and y are in it; null when it cannot be read. Its projector
+   * is the scene transform's inverse, so such holes are placed exactly, datum grid included.
+   */
+  private async sceneHoleCrs(dataset: Dataset): Promise<string | null> {
+    await this.loadCrs(dataset);
+    if (!this.transform) return null;
+    const crs = normalizeWkt(this.transform.definition.prjText);
+    this.projectors.set(crs, this.transform.sceneToLonLatBatch);
+    return crs;
+  }
+
+  private loadCrs(dataset: Dataset): Promise<void> {
+    this.crsLoad ??= this.readCrs(dataset);
+    return this.crsLoad;
+  }
+
   /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
-  private async loadCrs(dataset: Dataset): Promise<void> {
+  private async readCrs(dataset: Dataset): Promise<void> {
     try {
       this.transform = await loadSceneTransform(dataset.layout, this.baseUrl, this.fetchFn);
       this.update({ datumWarning: this.transform.datumWarning ?? '' });
@@ -1746,7 +1779,7 @@ export class SceneEngine {
         if (has('property') || has('colormap') || has('range')) view.setColoring(this.holeColoring(entry.hole, s));
         if (has('crs')) {
           try {
-            view.setXY(this.placeHole(entry));
+            view.setPath(this.placeHole(entry));
             entry.error = '';
           } catch (err) {
             entry.error = err instanceof Error ? err.message : String(err);
@@ -1820,18 +1853,18 @@ export class SceneEngine {
   }
 
   /**
-   * Where a hole's collar is in the scene. A hole read from projected x and y is placed in its own
+   * Where a hole is in the scene. A hole read from projected x and y is placed in its own
    * coordinate system when it has one, otherwise its set's; its lon and lat follow, so the logs and
    * the DEM see the same place. Throws when the hole cannot be placed.
    */
-  private placeHole(entry: LayerEntry): [number, number] {
+  private placeHole(entry: LayerEntry): HoleStation[] {
     const { hole, set } = entry.hole!;
     const s = this.store.doc.layers[entry.info.id];
-    return this.holePosition(hole, (s?.kind === 'hole' ? s.crs : null) ?? this.holeSetCrs.get(set) ?? null);
+    return this.holeStations(hole, (s?.kind === 'hole' ? s.crs : null) ?? this.holeSetCrs.get(set) ?? null);
   }
 
-  /** A hole's scene x/y, its x and y read in `crs` when it has them. */
-  private holePosition(hole: Hole, crs: string | null): [number, number] {
+  /** A hole's path in the scene ({@link holeScenePath}), its x and y read in `crs` when it has them. */
+  private holeStations(hole: Hole, crs: string | null): HoleStation[] {
     if (!this.transform) throw new Error('holes need the coordinate system');
     if (hole.xy) {
       if (!crs) throw new Error(`hole ${hole.id} has x and y but no coordinate system: give it one`);
@@ -1843,7 +1876,9 @@ export class SceneEngine {
     }
     const [x, y] = this.transform.lonLatToScene(hole.lon, hole.lat);
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`hole ${hole.id} is outside the coordinate system`);
-    return [x, y];
+    const path = holeScenePath(hole, [x, y], crs, this.transform, (c) => this.projector(c));
+    this.placedCrs.set(hole, crs);
+    return path;
   }
 
   /** The collar from the hole's tables, or the DEM's ground there; 0 ft when neither has it. */

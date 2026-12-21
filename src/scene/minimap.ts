@@ -14,8 +14,10 @@ export interface LayerExtent {
   visible: boolean;
   /** Bundled reference lines span far more than the data; the map is not fitted to them. */
   reference: boolean;
-  /** [xmin, xmax, ymin, ymax], or a point for a layer that is one (a hole's collar). */
+  /** [xmin, xmax, ymin, ymax], or a point for a layer that is one (a vertical hole). */
   box: Box;
+  /** An angled hole seen from above, from its collar. */
+  line?: Point2[];
   /** Where a surface has data, on a coarse grid over `box`. */
   coverage?: Coverage;
 }
