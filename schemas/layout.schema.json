@@ -117,7 +117,7 @@
     },
     "holes": {
       "type": "array",
-      "description": "Sets of drilled holes from CSV tables. Ids must be unique and differ from the surface and image ids; only validateLayout checks that.",
+      "description": "Sets of drilled holes from CSV or dBASE tables. Ids must be unique and differ from the surface and image ids; only validateLayout checks that.",
       "items": {
         "type": "object",
         "required": ["id", "label", "files"],
@@ -137,7 +137,7 @@
             "type": "array",
             "minItems": 1,
             "items": { "type": "string", "minLength": 1 },
-            "description": "CSV paths, relative to the dataset directory; they may not leave it. A collar table (hole id, latitude, longitude, elevation) and data tables (depths, or from and to, or thickness), or data tables alone."
+            "description": "Paths of CSV or dBASE (.dbf) tables, with an optional .cpg and .prj of a .dbf's base name, relative to the dataset directory; they may not leave it. A collar table (hole id, latitude, longitude, elevation) and data tables (depths, or from and to, or thickness), or data tables alone."
           },
           "unit": {
             "enum": ["ft", "m"],
@@ -152,7 +152,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 20000,
-            "description": "Coordinate system of x and y (easting, northing) columns: an EPSG code, a proj4 definition or WKT. The schema's when absent."
+            "description": "Coordinate system of x and y (easting, northing) columns: an EPSG code, a proj4 definition or WKT. When absent: a listed .prj's, else the schema's, else the scene's."
           }
         }
       }

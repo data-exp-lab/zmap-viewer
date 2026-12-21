@@ -21,6 +21,7 @@ export {
   csvHeader,
   detectColumns,
   findHoleSchema,
+  holeTableHeader,
   schemaMatches,
   MAX_HOLE_ROWS,
   MAX_HOLES,
@@ -43,4 +44,4 @@ export {
   type ValueType,
 } from './holes.ts';
 export { holeOffsetAt, holePolyline, pathFromDirections, type HoleDirection, type HoleOffset } from './holePath.ts';
-export { HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';
+export { ARCGIS_CORE_INTERVALS, HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';
