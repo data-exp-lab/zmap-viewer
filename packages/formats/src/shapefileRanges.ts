@@ -26,13 +26,14 @@ export interface ReadRange {
 /**
  * Byte ranges that hold every record once. Records next to each other in the file share a range of
  * at most `maxBytes`; a larger record has its own. Ranges with the smallest records on average
- * come first, which brings the most features soonest.
+ * come first, which brings the most features soonest. With `include`, only the records it accepts
+ * (by 0-based index) are read.
  */
-export function planRecordReads(records: ShxIndex, { maxBytes }: { maxBytes: number }): ReadRange[] {
+export function planRecordReads(records: ShxIndex, { maxBytes, include }: { maxBytes: number; include?: (index: number) => boolean }): ReadRange[] {
   if (!(maxBytes > 0)) throw new Error(`maxBytes must be positive, not ${maxBytes}`);
-  const inFileOrder = Array.from(records.offsets, (offset, index) => ({ index, offset, length: records.lengths[index] })).sort(
-    (a, b) => a.offset - b.offset || a.index - b.index,
-  );
+  const inFileOrder = Array.from(records.offsets, (offset, index) => ({ index, offset, length: records.lengths[index] }))
+    .filter((r) => !include || include(r.index))
+    .sort((a, b) => a.offset - b.offset || a.index - b.index);
   const ranges: ReadRange[] = [];
   let open: ReadRange | undefined;
   for (const record of inFileOrder) {

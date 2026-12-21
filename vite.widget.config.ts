@@ -1,4 +1,5 @@
 import { copyFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
@@ -18,6 +19,9 @@ export default defineConfig({
     },
   ],
   publicDir: false,
+  resolve: {
+    alias: [{ find: /^\.\/createMeshWorker\.ts$/, replacement: fileURLToPath(new URL('./src/widget/createMeshWorker.ts', import.meta.url)) }],
+  },
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
     outDir: OUT_DIR,

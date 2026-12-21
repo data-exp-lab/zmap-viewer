@@ -13,7 +13,7 @@ import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
-import { itemRecord, type DataReadContext, type DataType, type OpenedData } from '../data/dataTypes';
+import { itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
 import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
@@ -23,7 +23,7 @@ import { pointsFromTable } from '../data/pointTable';
 import { tableToCsv, withLonLat } from '../modifiers/output';
 import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
-import { categoryColors, colorRanges, type DrapeTarget, meshColoring, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
+import { categoryColors, colorRanges, type DrapeTarget, meshColoring, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
@@ -99,6 +99,10 @@ export interface LayerStatus extends LayerInfo {
   points?: PointsStatus;
   /** A mesh layer's size, its table's columns, and what its colors mean; once its data is in. */
   mesh?: MeshStatus;
+  /** A layer whose features arrive one by one: how many are in; `active` while they are being read. */
+  progress?: { done: number; total: number; active: boolean };
+  /** What such a layer could not read, or left out. */
+  warnings?: string[];
 }
 
 export interface MeshStatus {
@@ -202,6 +206,8 @@ export interface EngineOptions {
 export type { NavigationMode };
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
+/** While features arrive, how often the scene is redrawn and the layer's status published. */
+const STREAM_REFRESH_MS = 250;
 const KIND_ORDER = { surface: 0, mesh: 1, image: 2, lines: 3, points: 4, hole: 5 } as const;
 
 /** The bundled lines: one JSON file holds both. */
@@ -243,6 +249,15 @@ interface LayerEntry {
   /** One per entry, so that the data type sees the same one for `extent` and `open`. */
   dataContext?: DataReadContext;
   opened?: OpenedData;
+  /** The reading of `opened.stream`. */
+  stream?: {
+    job: AbortController | null;
+    complete: boolean;
+    done: number;
+    total: number;
+    warnings: string[];
+    refresh?: ReturnType<typeof setTimeout>;
+  };
   /** A point layer's channels and legend, as last published. */
   pointsStatus?: PointsStatus;
   /** Summaries of `points.channels`, kept while those channels are. */
@@ -1046,7 +1061,7 @@ export class SceneEngine {
         const [x, y] = view.ends[0];
         box = [x, x, y, y];
       } else if (view instanceof MeshLayer) {
-        const b = view.dataBounds;
+        const b = this.meshExtent(entry, view);
         box = b[0] <= b[1] ? [b[0], b[1], b[2], b[3]] : null;
       } else {
         box = unionBox(
@@ -1229,10 +1244,11 @@ export class SceneEngine {
       b[5] = Math.max(b[5], z);
     };
     for (const id of ids) {
-      const view = this.entries.get(id)?.view;
+      const entry = this.entries.get(id);
+      const view = entry?.view;
       if (view instanceof HoleLayer) for (const [x, y, z] of view.ends) grow(x, y, z * ve);
-      else if (view instanceof MeshLayer) {
-        const mb = view.dataBounds;
+      else if (entry && view instanceof MeshLayer) {
+        const mb = this.meshExtent(entry, view);
         if (!(mb[0] <= mb[1])) continue;
         grow(mb[0], mb[2], mb[4] * ve);
         grow(mb[1], mb[3], mb[5] * ve);
@@ -1279,6 +1295,7 @@ export class SceneEngine {
     for (const entry of this.entries.values()) {
       entry.remote?.controller.dispose();
       entry.remote?.outline.dispose();
+      this.stopStream(entry);
       entry.view?.dispose();
     }
     this.entries.clear();
@@ -1311,6 +1328,7 @@ export class SceneEngine {
   }
 
   private removeView(entry: LayerEntry): void {
+    this.stopStream(entry);
     if (!entry.view) return;
     const renderer = this.grw.getRenderer();
     for (const actor of entry.view.actors) renderer.removeActor(actor);
@@ -1666,6 +1684,7 @@ export class SceneEngine {
       const data = await entry.load();
       if (this.disposed || this.entries.get(entry.info.id) !== entry) return;
       this.setLayerData(entry, data);
+      this.syncStream(entry);
     } catch (err) {
       console.error(err);
       entry.data = 'error';
@@ -1766,6 +1785,7 @@ export class SceneEngine {
         if (!(view instanceof MeshLayer)) return;
         if (has('visible')) {
           view.setVisible(s.visible);
+          this.syncStream(entry);
           this.grw.getRenderer().resetCameraClippingRange();
         }
         if (has('opacity')) view.setOpacity(s.opacity);
@@ -2075,7 +2095,8 @@ export class SceneEngine {
     const s = this.store.doc.layers[entry.info.id];
     if (!(entry.view instanceof MeshLayer) || !entry.mesh || s?.kind !== 'mesh') return;
     const view = entry.view;
-    const zRange = view.zRange;
+    const b = this.meshExtent(entry, view);
+    const zRange: [number, number] | null = b[4] <= b[5] ? [b[4], b[5]] : null;
     const coloring = meshColoring(s, entry.mesh.table, zRange);
     view.setColoring(coloring);
     const range = view.colorRange;
@@ -2088,6 +2109,85 @@ export class SceneEngine {
       categories: coloring.kind === 'category' ? [...coloring.colors].map(([name, color]) => ({ name, color })) : null,
     };
     this.publishLayers();
+  }
+
+  /** A mesh layer's bounds, taking in what is still to arrive. */
+  private meshExtent(entry: LayerEntry, view: MeshLayer): Bounds {
+    const expected = entry.stream?.complete ? null : entry.opened?.bounds;
+    return expected ? unionBounds([view.dataBounds, expected]) : view.dataBounds;
+  }
+
+  /** Reads a shown layer's remaining features, and stops reading those of a hidden one. */
+  private syncStream(entry: LayerEntry): void {
+    const opened = entry.opened;
+    if (!opened?.stream || entry.data !== 'ready' || !(entry.view instanceof MeshLayer)) return;
+    const s = this.store.doc.layers[entry.info.id];
+    if (!s?.visible) {
+      if (!entry.stream?.job) return;
+      this.stopStream(entry);
+      this.refreshStream(entry);
+      return;
+    }
+    const stream = (entry.stream ??= { job: null, complete: false, done: 0, total: opened.table.rows, warnings: [] });
+    if (stream.job || stream.complete) return;
+    const view = entry.view;
+    const job = new AbortController();
+    stream.job = job;
+    entry.error = '';
+    const live = (): boolean => !job.signal.aborted && !this.disposed;
+    const later = (): void => {
+      stream.refresh ??= setTimeout(() => this.refreshStream(entry), STREAM_REFRESH_MS);
+    };
+    const sink: StreamSink = {
+      feature: (feature) => {
+        if (!live()) return;
+        view.setFeature(feature);
+        later();
+      },
+      progress: (done, total) => {
+        if (!live()) return;
+        Object.assign(stream, { done, total });
+        later();
+      },
+      warn: (message) => {
+        if (!live()) return;
+        console.warn(`${entry.info.id}: ${message}`);
+        stream.warnings = [...stream.warnings, message];
+        later();
+      },
+    };
+    const end = (error?: unknown): void => {
+      if (stream.job !== job || !live()) return;
+      stream.job = null;
+      if (error === undefined) stream.complete = true;
+      else {
+        console.error(error);
+        entry.error = error instanceof Error ? error.message : String(error);
+      }
+      this.refreshStream(entry);
+    };
+    this.publishLayers();
+    opened.stream(sink, job.signal).then(() => end(), end);
+  }
+
+  private stopStream(entry: LayerEntry): void {
+    const stream = entry.stream;
+    if (!stream) return;
+    stream.job?.abort();
+    stream.job = null;
+    clearTimeout(stream.refresh);
+    stream.refresh = undefined;
+  }
+
+  /** Draws and publishes what has arrived. */
+  private refreshStream(entry: LayerEntry): void {
+    if (entry.stream) {
+      clearTimeout(entry.stream.refresh);
+      entry.stream.refresh = undefined;
+    }
+    this.applyMeshColoring(entry);
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
   }
 
   private updatePointsLegend(entry: LayerEntry): void {
@@ -2355,6 +2455,9 @@ export class SceneEngine {
           ...(e.hole ? { hole: this.holeStatus(e) } : {}),
           ...(e.pointsStatus ? { points: e.pointsStatus } : {}),
           ...(e.meshStatus ? { mesh: e.meshStatus } : {}),
+          ...(e.stream
+            ? { progress: { done: e.stream.done, total: e.stream.total, active: e.stream.job !== null }, warnings: e.stream.warnings }
+            : {}),
         }),
       );
     this.update({ layers });

@@ -48,6 +48,12 @@ describe('planRecordReads', () => {
     expect(indices(planRecordReads(shx, { maxBytes: 1000 }))).toEqual([[1, 2], [0]]);
   });
 
+  it('leaves out the records that `include` refuses', () => {
+    const { shx } = file([12, 12, 12, 12, 12]);
+    const ranges = planRecordReads(shx, { maxBytes: 1000, include: (i) => i !== 2 });
+    expect(indices(ranges)).toEqual([[0, 1], [3, 4]]);
+  });
+
   it('holds every record exactly once', () => {
     const lengths = Array.from({ length: 300 }, (_, i) => 4 + 2 * ((i * 7919) % 501));
     const ranges = planRecordReads(file(lengths).shx, { maxBytes: 2048 });

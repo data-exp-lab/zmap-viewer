@@ -85,3 +85,19 @@ export function dbfBytes(fields: Field[], rows: string[][], deleted: number[] = 
   });
   return out;
 }
+
+/** The `.shx` of a `.shp`. */
+export function shxBytes(shp: Uint8Array): Uint8Array {
+  const view = new DataView(shp.buffer, shp.byteOffset);
+  const entries: [number, number][] = [];
+  for (let at = 100; at < shp.length; at += 8 + view.getInt32(at + 4) * 2) entries.push([at / 2, view.getInt32(at + 4)]);
+  const out = new Uint8Array(100 + 8 * entries.length);
+  out.set(shp.subarray(0, 100));
+  const to = new DataView(out.buffer);
+  to.setInt32(24, out.length / 2);
+  entries.forEach(([offset, length], i) => {
+    to.setInt32(100 + 8 * i, offset);
+    to.setInt32(104 + 8 * i, length);
+  });
+  return out;
+}
