@@ -1,5 +1,19 @@
 export { cellZ, gridExtent, gridStats, sampleGrid, type GridSample, type GridStats, type RegularGrid } from './grid.ts';
 export { parseZmap, type ZmapGrid } from './zmap.ts';
+export { parseDbf, type DbfField, type DbfOptions, type DbfTable, type DbfValue } from './dbf.ts';
+export {
+  parseMultiPatchRecord,
+  readMultiPatch,
+  readPoints,
+  readShpHeader,
+  readShx,
+  type MultiPatchFile,
+  type MultiPatchRecord,
+  type ShpHeader,
+  type ShpPoints,
+  type ShxIndex,
+  type TriangleMesh,
+} from './shapefile.ts';
 export { DEFAULT_FORMAT, GRID_READERS, gridReader, looksLikeZmap, sniffGridFormat, type GridReader } from './readers.ts';
 export { parseEsriAscii, parseSurfer } from './asciiGrids.ts';
 export { checkedGrid, checkGeometry, MAX_SURFACE_NODES, type GridGeometry } from './gridSurface.ts';

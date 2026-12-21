@@ -7,6 +7,8 @@ Geological data formats, independent of any renderer.
 - **Readers by format name** (`gridReader('zmap')`): bytes to a `RegularGrid`; new formats register here.
 - **Checked grids** (`checkedGrid`, `checkGeometry`): grids from untrusted values, such as arrays sent from Python, with limits on size.
 - **Drilled holes** (`readHoleTables`): CSV tables whose layout is not fixed. Columns are found by name (`detectColumns`); a table without depths is a collar table joined by hole id, and the rest become samples or intervals of a `HoleSet`. Holes are vertical, and lengths are kept in feet. `propertySummary` gives each property's range or categories.
+- **Shapefiles** (`readShpHeader`, `readShx`, `readPoints`, `readMultiPatch`, `parseMultiPatchRecord`): points (types 1, 11 and 21) and multipatch surfaces (type 31) as triangle meshes with a float64 origin. Ring parts are counted but not triangulated; lines and polygons are not read.
+- **dBASE tables** (`parseDbf`): attribute tables as typed values and as strings, with each row's record number.
 
 ```ts
 import { gridReader, readHoleTables, sampleGrid } from '@data-exp-lab/formats';
