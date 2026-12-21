@@ -2,7 +2,7 @@
  * Lays out drilled holes for the log view: which holes, in what order, and where each one's
  * depths go on the shared vertical axis. Charting is left to the view; this is plain data.
  */
-import type { Hole, HoleSet } from '@data-exp-lab/formats';
+import { holeOffsetAt, type Hole, type HoleSet } from '@data-exp-lab/formats';
 import type { LogSettings } from '../model/document';
 
 export interface LogHole {
@@ -12,7 +12,10 @@ export interface LogHole {
 }
 
 export interface LogColumn extends LogHole {
-  /** Vertical position of depth d is `offset - d` (elevation datum) or `d - offset` (depth, flatten). */
+  /**
+   * Vertical position of measured depth d is `offset - down(d)` (elevation datum), where down is how
+   * far below the collar the hole is there, or `d - offset` (depth, flatten).
+   */
   offset: number;
 }
 
@@ -108,7 +111,7 @@ export interface SampleRow {
 
 /** Rows for charting: `fill` as intervals, `curve` as samples, both on the layout's vertical axis. */
 export function logRows(layout: LogLayout, fill: string | null, curve: string | null): { intervals: IntervalRow[]; samples: SampleRow[] } {
-  const place = (c: LogColumn, d: number): number => (layout.axis === 'elevation' ? c.offset - d : d - c.offset);
+  const place = (c: LogColumn, d: number): number => (layout.axis === 'elevation' ? c.offset - holeOffsetAt(c.hole, d)[2] : d - c.offset);
   const intervals: IntervalRow[] = [];
   const samples: SampleRow[] = [];
   for (const c of layout.columns) {

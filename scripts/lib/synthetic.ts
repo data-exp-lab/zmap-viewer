@@ -22,7 +22,7 @@ export const SYNTHETIC_LAYOUT: DatasetLayout & { gridDir: string; prjPath: strin
     { id: 'synthetic_anomaly', label: 'Synthetic anomaly', file: 'images/synthetic_anomaly.tif' },
     { id: 'synthetic_anomaly_tiled', label: 'Synthetic anomaly (tiled)', file: 'images/synthetic_anomaly_tiled.tif' },
   ],
-  holes: [{ id: 'synthetic_holes', label: 'Synthetic holes', files: [HOLE_FILES.collars, HOLE_FILES.lithology, HOLE_FILES.gamma] }],
+  holes: [{ id: 'synthetic_holes', label: 'Synthetic holes', files: [HOLE_FILES.collars, HOLE_FILES.lithology, HOLE_FILES.gamma, HOLE_FILES.survey] }],
   data: [{ id: 'synthetic_samples', label: 'Synthetic samples', type: 'point-table', files: [SAMPLES_FILE] }],
 };
 

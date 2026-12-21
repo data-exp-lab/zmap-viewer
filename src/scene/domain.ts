@@ -2,16 +2,10 @@
  * The domain of a dataset with no grid surfaces: what its camera frame, default view and flat plane
  * are built on. Scene x/y, elevations in feet.
  */
-import type { Bounds } from '@data-exp-lab/core';
+import type { Bounds, Vec3 } from '@data-exp-lab/core';
 
-/** A drilled hole from its collar down to its total depth. */
-export interface HoleReach {
-  x: number;
-  y: number;
-  /** Elevation of the collar, feet. */
-  collar: number;
-  depth: number;
-}
+/** A drilled hole from its collar to its total depth: the points it is straight between, elevations in feet. */
+export type HoleReach = readonly Vec3[];
 
 export interface DataExtent {
   /** False leaves the entry out. */
@@ -35,7 +29,7 @@ export function dataDomain(data: readonly DataExtent[], holes: readonly HoleReac
     }
   };
   for (const { frame, bounds } of data) if (frame !== false && bounds) grow(bounds);
-  for (const { x, y, collar, depth } of holes) grow([x, x, y, y, collar - depth, collar]);
+  for (const hole of holes) for (const [x, y, z] of hole) grow([x, x, y, y, z, z]);
   if (!isBounds(d)) return null;
   const widen = (k: number, span: number): void => {
     if (d[k + 1] > d[k]) return;

@@ -4,6 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { gridExtent } from '@data-exp-lab/formats';
+import { createSceneTransform, crsDefinition } from '@data-exp-lab/geo';
+import { rowRecord } from '@data-exp-lab/tables';
+import { layerTables } from '../data/layerTables';
 import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
 import { loadDataset, type Fetch } from '../data/dataset';
@@ -25,7 +28,8 @@ vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
           delete: () => {},
           getRenderer: () => renderer,
           getRenderWindow: () => ({ render: () => {} }),
-          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600] }),
+          // Seen from the south, a pixel to 10 units, so that picking has a screen to work on.
+          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600], worldToDisplay: (x: number, _y: number, z: number) => [(x - 400000) / 10, z / 10 + 400, 0] }),
           getInteractor: () => ({ getInteractorStyle: () => ({ onStartInteractionEvent: subscribe, onEndInteractionEvent: subscribe }) }),
         };
       },
@@ -45,7 +49,7 @@ const textFetch =
   };
 
 async function open(fetch: Fetch): Promise<SceneEngine> {
-  const engine = new SceneEngine({} as HTMLElement, {
+  const engine = new SceneEngine({ getBoundingClientRect: () => ({ width: 800, height: 600 }) } as HTMLElement, {
     store: new DocumentStore(emptyDocument()),
     baseUrl: BASE,
     fetch,
@@ -142,6 +146,64 @@ describe('a dataset with no grid surfaces', () => {
     expect(engine.status.phase).toBe('error');
     expect(engine.status.error).toMatch(/nothing to frame the scene on/);
     error.mockRestore();
+    engine.dispose();
+  });
+});
+
+describe('angled holes', () => {
+  const crs = 'EPSG:26916';
+
+  async function openAngled(): Promise<{ engine: SceneEngine; collar: [number, number] }> {
+    const transform = await createSceneTransform(crsDefinition(crs));
+    const [lon, lat] = transform.sceneToLonLat(401000, 4402000);
+    const files: Record<string, string> = {
+      'layout.json': JSON.stringify({ crs, surfaces: [], holes: [{ id: 'h', label: 'Holes', files: ['c.csv', 's.csv', 'u.csv'] }] }),
+      'c.csv': `hole,lat,lon,elevation\nA,${lat},${lon},0\n`,
+      // East at 45 degrees throughout.
+      's.csv': 'hole,depth,azimuth,inclination\nA,0,90,-45\n',
+      'u.csv': 'hole,from,to,unit\nA,0,3000,clay\nA,0,10,till\n',
+    };
+    const engine = await open(textFetch((p) => files[p]));
+    expect(engine.status.error).toBe('');
+    await vi.waitFor(() => expect(engine.status.layers.find((l) => l.id === 'h:A')!.data).toBe('ready'));
+    return { engine, collar: [401000, 4402000] };
+  }
+
+  const drop = 3000 * Math.SQRT1_2;
+  const reach = drop * 0.3048;
+
+  it('are framed, mapped, picked and tabled along their paths', async () => {
+    const { engine, collar } = await openAngled();
+    const [x, y] = collar;
+
+    const bounds = engine.sceneInfo()!.bounds;
+    expect(bounds[0]).toBeCloseTo(x, 1);
+    expect(bounds[1]).toBeCloseTo(x + reach, 1);
+    expect(bounds[4]).toBeCloseTo(-drop);
+
+    const [extent] = engine.layerExtents();
+    expect(extent.box[1] - extent.box[0]).toBeCloseTo(reach, 1);
+    expect(extent.line).toHaveLength(2);
+
+    // Near the bottom, far from the collar on screen.
+    const ve = engine['store'].doc.scene.verticalExaggeration;
+    const screen = (dx: number, z: number): [number, number] => [(x + dx - 400000) / 10, 600 - ((z * ve) / 10 + 400)];
+    expect(engine.pickHole(...screen(0.9 * reach, -0.9 * drop))).toBe('h:A');
+    expect(engine.pickHole(...screen(0, -0.9 * drop))).toBeNull();
+
+    const jump = vi.spyOn(engine['motion'], 'jumpTo').mockImplementation(() => {});
+    engine.frameLayers(['h:A']);
+    const [{ focalPoint }] = jump.mock.calls[0];
+    expect(focalPoint[0]).toBeCloseTo(x + reach / 2, 0);
+    expect(focalPoint[1]).toBeCloseTo(y, 0);
+    expect(focalPoint[2]).toBeCloseTo((-drop * ve) / 2, 0);
+
+    const table = layerTables(engine.tableSource()).find((t) => t.name === 'h_lithology')!.table();
+    const row = rowRecord(table, 1);
+    expect(row.x).toBeCloseTo(x, 1);
+    expect(row.y).toBeCloseTo(y, 1);
+    expect(row.z_from).toBeCloseTo(0);
+    expect(row.z_to).toBeCloseTo(-drop);
     engine.dispose();
   });
 });
