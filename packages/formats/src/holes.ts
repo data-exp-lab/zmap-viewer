@@ -2,10 +2,12 @@
  * Drilled holes from CSV tables: where each hole is, what is known about it, and what was measured
  * down it. The tables' layout is not fixed: columns are recognized by name (`detectColumns`), a
  * table without depths is a collar table joined to the others by hole id, and each remaining column
- * is a property (measured along the hole) or metadata (one value per hole). Depths are below the
- * collar, holes are vertical, and lengths are kept in feet, as the scene's elevations are.
+ * is a property (measured along the hole) or metadata (one value per hole). Depths are measured
+ * along the hole from the collar, holes are vertical unless azimuth and inclination columns say
+ * otherwise, and lengths are kept in feet, as the scene's elevations are.
  */
 import { csvParseRows } from 'd3-dsv';
+import { pathFromDirections, type HoleDirection } from './holePath.ts';
 
 /** Most rows read from all tables of a set, and most holes: well past hundreds of holes. */
 export const MAX_HOLE_ROWS = 5_000_000;
@@ -15,7 +17,7 @@ export type LengthUnit = 'ft' | 'm';
 const FEET: Record<LengthUnit, number> = { ft: 1, m: 1 / 0.3048 };
 
 /** `x` and `y` are projected coordinates (eastings and northings), turned into lon/lat with `toLonLat`. */
-export type ColumnRole = 'hole' | 'lat' | 'lon' | 'x' | 'y' | 'elevation' | 'depth' | 'from' | 'to' | 'thickness' | 'totalDepth';
+export type ColumnRole = 'hole' | 'lat' | 'lon' | 'x' | 'y' | 'elevation' | 'depth' | 'from' | 'to' | 'thickness' | 'totalDepth' | 'azimuth' | 'inclination';
 
 /** How a property's values lie along a hole: at depths (a sensor log) or over intervals (layers). */
 export type PropertyShape = 'samples' | 'intervals';
@@ -37,6 +39,14 @@ export interface HoleValues {
   categories?: string[];
 }
 
+/** A point of a hole's path: a measured depth and where it is from the collar, all in feet. */
+export interface HoleStation {
+  depth: number;
+  east: number;
+  north: number;
+  down: number;
+}
+
 export interface Hole {
   id: string;
   lon: number;
@@ -45,8 +55,10 @@ export interface Hole {
   xy?: [number, number];
   /** Ground level at the collar, feet; null when the tables do not say. */
   elevation: number | null;
-  /** Deepest depth known: a total depth column, or the deepest value. Feet below the collar. */
+  /** Deepest depth known: a total depth column, or the deepest value. Feet along the hole. */
   depth: number;
+  /** Straight lines between these, sorted by depth, the first at the collar. Absent for a vertical hole. */
+  path?: HoleStation[];
   /** One value per hole, from columns that do not vary down a hole. */
   meta: Record<string, string | number>;
   values: Record<string, HoleValues>;
@@ -79,8 +91,11 @@ const ROLE_NAMES: Record<ColumnRole, string[]> = {
   to: ['to', 'base', 'bottom', 'depthto', 'todepth', 'basedepth', 'end', 'depthbottom', 'depthbase'],
   thickness: ['thickness', 'thick', 'length', 'intervallength'],
   totalDepth: ['td', 'totaldepth', 'maxdepth', 'holedepth', 'welldepth'],
+  azimuth: ['azimuth', 'azi'],
+  inclination: ['inclination', 'incl'],
 };
 const UNIT_SUFFIX = /(ft|feet|m|meters|metres)$/;
+const ANGLE_SUFFIX = /(deg|degrees)$/;
 
 /** Lowercase letters and digits only, so "Depth (ft)", "depth_ft" and "DEPTH" compare alike. */
 const normalize = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -108,6 +123,7 @@ export function detectColumns(header: readonly string[], schema?: HoleSchema): P
     const bare = n.replace(UNIT_SUFFIX, '');
     for (const role of Object.keys(ROLE_NAMES) as ColumnRole[]) {
       if (ROLE_NAMES[role].includes(n) || (bare !== n && bare !== '' && ROLE_NAMES[role].includes(bare))) return role;
+      if ((role === 'azimuth' || role === 'inclination') && ROLE_NAMES[role].includes(n.replace(ANGLE_SUFFIX, ''))) return role;
     }
     return undefined;
   };
@@ -116,6 +132,11 @@ export function detectColumns(header: readonly string[], schema?: HoleSchema): P
     const role = roleOf(name);
     if (role && roles[role] === undefined) roles[role] = k;
   });
+  // One angle alone gives no direction, so such a column is an ordinary property.
+  if (roles.azimuth === undefined || roles.inclination === undefined) {
+    delete roles.azimuth;
+    delete roles.inclination;
+  }
   return roles;
 }
 
@@ -135,6 +156,8 @@ export interface HoleSchema {
   ignore?: readonly string[];
   /** Unit of depths and elevations. */
   unit?: LengthUnit;
+  /** An inclination that means straight down in these tables, besides -90 (some use 0). */
+  verticalInclination?: number;
   /** The CRS of `x` and `y`: an EPSG code or a proj4 or WKT definition. */
   crs?: string;
   /** Interval properties listed first, so the first one shown is the most useful. */
@@ -242,6 +265,9 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     return hole;
   };
 
+  const directions = new Map<Hole, HoleDirections>();
+  let badInclinations = 0;
+
   const properties: PropertyInfo[] = [];
   const metaColumns = new Map<string, ValueType>();
   const usedNames = new Set<string>();
@@ -254,7 +280,8 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     }
     const shape: PropertyShape | null =
       roles.depth !== undefined ? 'samples' : roles.thickness !== undefined || (roles.from !== undefined && roles.to !== undefined) ? 'intervals' : null;
-    const roleColumns = new Set(Object.values(roles));
+    // Angles also stay properties or metadata.
+    const roleColumns = new Set(Object.entries(roles).flatMap(([role, k]) => (role === 'azimuth' || role === 'inclination' ? [] : [k])));
     const ignored = new Set((schema?.ignore ?? []).map(normalize));
     const others = header.map((_, k) => k).filter((k) => !roleColumns.has(k) && header[k] !== '' && !ignored.has(normalize(header[k])));
 
@@ -272,6 +299,24 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
       list.push(row);
     }
     if (skipped) warnings.push(`${table.name}: ${skipped} rows without a hole id or location`);
+
+    if (roles.azimuth !== undefined) {
+      const source = shape === 'samples' ? SURVEY : shape === 'intervals' ? INTERVALS : COLLAR;
+      for (const [hole, list] of byHole) {
+        const angles = list.map((r) => {
+          const azimuth = toNumber(r[roles.azimuth!]);
+          let inclination = toNumber(r[roles.inclination!]);
+          if (inclination === schema?.verticalInclination) inclination = -90;
+          if (Math.abs(inclination) > 90) badInclinations++;
+          return Number.isFinite(azimuth) && Math.abs(inclination) <= 90 ? { azimuth, inclination } : null;
+        });
+        const best = directions.get(hole);
+        // Of two tables of one kind, the first is used.
+        if (best && best.source <= source) continue;
+        const found = holeDirections(list, angles, roles, source, toFeet);
+        if (found) directions.set(hole, found);
+      }
+    }
 
     for (const k of others) {
       const name = header[k];
@@ -340,7 +385,113 @@ export function readHoleTables(tables: readonly HoleTable[], opts: ReadHoleOptio
     if (!ok) warnings.push(`hole ${h.id}: no valid latitude and longitude; left out`);
     return ok;
   });
+  let upward = 0;
+  let overlapping = 0;
+  for (const hole of located) {
+    const found = directions.get(hole);
+    if (!found) continue;
+    upward += found.upward;
+    if (found.overlap) overlapping++;
+    const path = pathFromDirections(found.directions, hole.depth);
+    if (path) hole.path = path;
+  }
+  if (badInclinations) warnings.push(`${badInclinations} rows have inclinations beyond 90 degrees; ignored`);
+  if (upward) warnings.push(`${upward} rows have upward inclinations`);
+  if (overlapping) warnings.push(`${overlapping} holes have overlapping intervals with different directions; the first is used`);
   return { holes: located, properties, meta: [...metaColumns].map(([name, type]) => ({ name, type })), warnings };
+}
+
+/** The depths each row covers, in the table's order: `NaN` where the row does not say. */
+function rowDepths(
+  rows: string[][],
+  roles: Partial<Record<ColumnRole, number>>,
+  shape: PropertyShape,
+  toFeet: number,
+): { from: number; to: number }[] {
+  let top = 0;
+  return rows.map((r) => {
+    if (shape === 'samples') {
+      const depth = toNumber(r[roles.depth!]) * toFeet;
+      return { from: depth, to: depth };
+    }
+    if (roles.from !== undefined && roles.to !== undefined) {
+      return { from: toNumber(r[roles.from]) * toFeet, to: toNumber(r[roles.to]) * toFeet };
+    }
+    const thickness = toNumber(r[roles.thickness!]) * toFeet;
+    const start = roles.from !== undefined ? toNumber(r[roles.from]) * toFeet : top;
+    const from = Number.isFinite(start) ? start : top;
+    const to = from + thickness;
+    if (Number.isFinite(to)) top = to;
+    return { from, to };
+  });
+}
+
+/** Sources of directions, preferred first. */
+const SURVEY = 0;
+const INTERVALS = 1;
+const COLLAR = 2;
+
+interface HoleDirections {
+  source: number;
+  directions: HoleDirection[];
+  /** Rows used that head upward. */
+  upward: number;
+  /** Whether intervals overlapped with different directions. */
+  overlap: boolean;
+}
+
+type Angles = Pick<HoleDirection, 'azimuth' | 'inclination'>;
+
+/**
+ * The directions down one hole from one table's rows, with the angles of each row (null where
+ * either is missing: such a row keeps the direction above it, or vertical at the top). Null when
+ * no row has both angles.
+ */
+function holeDirections(
+  rows: string[][],
+  angles: (Angles | null)[],
+  roles: Partial<Record<ColumnRole, number>>,
+  source: number,
+  toFeet: number,
+): HoleDirections | null {
+  const out: HoleDirections = { source, directions: [], upward: 0, overlap: false };
+  const use = (from: number, a: Angles) => {
+    out.directions.push({ from, ...a });
+    if (a.inclination > 0) out.upward++;
+  };
+  if (source === COLLAR) {
+    const a = angles.find((v) => v !== null);
+    if (!a) return null;
+    use(0, a);
+    return out;
+  }
+
+  const depths = rowDepths(rows, roles, source === SURVEY ? 'samples' : 'intervals', toFeet);
+  const spans = depths
+    .map((d, k) => ({ ...d, angles: angles[k] }))
+    .filter((s) => Number.isFinite(s.from) && Number.isFinite(s.to) && s.to >= s.from)
+    .sort((a, b) => a.from - b.from);
+  const first = spans.find((s) => s.angles !== null);
+  if (!first) return null;
+  if (spans[0].from < first.from) out.directions.push({ from: 0, azimuth: 0, inclination: -90 });
+
+  /** The intervals used so far, without overlaps. */
+  const used: { from: number; to: number; angles: Angles }[] = [];
+  for (const { from, to, angles: a } of spans) {
+    if (!a) continue;
+    if (source === SURVEY) {
+      use(from, a);
+      continue;
+    }
+    for (let k = used.length - 1; k >= 0 && used[k].to > from; k--) {
+      if (used[k].from < to && (used[k].angles.azimuth !== a.azimuth || used[k].angles.inclination !== a.inclination)) out.overlap = true;
+    }
+    const start = Math.max(from, used.length ? used[used.length - 1].to : 0);
+    if (to <= start) continue;
+    used.push({ from: start, to, angles: a });
+    use(start, a);
+  }
+  return out.directions.length ? out : null;
 }
 
 /** One property of one hole from its rows: samples sorted by depth, or intervals (thicknesses added up from the top). */
@@ -353,25 +504,12 @@ function holeValues(
   toFeet: number,
 ): HoleValues | null {
   const entries: { from: number; to: number; raw: string }[] = [];
-  let top = 0;
-  for (const r of rows) {
-    let from: number;
-    let to: number;
-    if (shape === 'samples') {
-      from = to = toNumber(r[roles.depth!]) * toFeet;
-    } else if (roles.from !== undefined && roles.to !== undefined) {
-      from = toNumber(r[roles.from]) * toFeet;
-      to = toNumber(r[roles.to]) * toFeet;
-    } else {
-      const thickness = toNumber(r[roles.thickness!]) * toFeet;
-      const start = roles.from !== undefined ? toNumber(r[roles.from]) * toFeet : top;
-      from = Number.isFinite(start) ? start : top;
-      to = from + thickness;
-      if (Number.isFinite(to)) top = to;
-    }
-    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) continue;
+  const depths = rowDepths(rows, roles, shape, toFeet);
+  rows.forEach((r, k) => {
+    const { from, to } = depths[k];
+    if (!Number.isFinite(from) || !Number.isFinite(to) || to < from) return;
     entries.push({ from, to, raw: r[column]?.trim() ?? '' });
-  }
+  });
   if (entries.length === 0) return null;
   entries.sort((a, b) => a.from - b.from || a.to - b.to);
   const out: HoleValues = { from: Float64Array.from(entries, (e) => e.from), to: Float64Array.from(entries, (e) => e.to) };

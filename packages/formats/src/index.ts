@@ -28,6 +28,7 @@ export {
   readHoleTables,
   type ColumnRole,
   type Hole,
+  type HoleStation,
   type HoleSet,
   type HoleStatus,
   type HoleSchema,
@@ -41,4 +42,5 @@ export {
   type PropertySummary,
   type ValueType,
 } from './holes.ts';
+export { holeOffsetAt, holePolyline, pathFromDirections, type HoleDirection, type HoleOffset } from './holePath.ts';
 export { HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';
