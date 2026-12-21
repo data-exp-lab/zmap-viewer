@@ -46,6 +46,37 @@ def test_layout_without_surfaces_sends_the_grid_folder(tmp_path):
     assert names(tmp_path) == ["layout.json", "x.prj", "grids/a"]
 
 
+def test_layout_without_grids_sends_data_files(tmp_path):
+    layout = {"crs": "EPSG:26916", "surfaces": [],
+              "data": [{"id": "s", "label": "S", "type": "point-table", "files": ["points/s.csv"]}]}
+    write(tmp_path, "layout.json", json.dumps(layout))
+    write(tmp_path, "points/s.csv")
+    write(tmp_path, "points/other.csv")
+    assert names(tmp_path) == ["layout.json", "points/s.csv"]
+    write(tmp_path, "layout.json", json.dumps({**layout, "data": [{"files": ["../secret.csv"]}]}))
+    with pytest.raises(ValueError, match="outside"):
+        dataset_files(tmp_path)
+
+
+def test_data_files_are_sent_along_with_grids(tmp_path):
+    layout = {"gridDir": "grids", "prjPath": "x.prj", "surfaces": [{"file": "a"}], "data": [{"files": ["s.csv"]}]}
+    write(tmp_path, "layout.json", json.dumps(layout))
+    for rel in ("x.prj", "grids/a", "s.csv"):
+        write(tmp_path, rel)
+    assert names(tmp_path) == ["layout.json", "x.prj", "grids/a", "s.csv"]
+
+
+@pytest.mark.parametrize("layout, needs", [
+    ({"surfaces": [], "data": []}, "prjPath or crs"),
+    ({"crs": "EPSG:26916"}, "gridDir"),
+    ({"crs": "EPSG:26916", "surfaces": [{"file": "a"}]}, "gridDir"),
+])
+def test_layout_missing_what_it_needs(tmp_path, layout, needs):
+    write(tmp_path, "layout.json", json.dumps(layout))
+    with pytest.raises(ValueError, match=needs):
+        dataset_files(tmp_path)
+
+
 def test_no_layout_sends_the_top_level(tmp_path):
     write(tmp_path, "x.prj")
     write(tmp_path, "a.grd")

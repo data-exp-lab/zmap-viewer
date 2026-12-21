@@ -4,11 +4,12 @@
  * (or metres); the columns are found from their names unless the options name them. Every other
  * column is a channel the points can be colored by.
  */
+import type { Bounds } from '@data-exp-lab/core';
 import type { SceneTransform } from '@data-exp-lab/geo';
 import type { PointCloudData } from '@data-exp-lab/layers';
 import { detectRoles, readDelimited, takeRows, type ColumnTable, type NumberColumn } from '@data-exp-lab/tables';
 import { pointsMask } from '../analysis/select.ts';
-import type { DataType, OpenedData } from './dataTypes.ts';
+import type { DataReadContext, DataType, OpenedData } from './dataTypes.ts';
 
 export const POINT_TABLE = 'point-table';
 const METERS_TO_FEET = 1 / 0.3048;
@@ -98,6 +99,37 @@ export function pointsFromTable(table: ColumnTable, options: PointTableOptions, 
   return { points: { positions, origin, elevations, channels }, rowOf, warnings };
 }
 
+function pointBounds({ positions, origin, elevations }: PointCloudData): Bounds | null {
+  if (elevations.length === 0) return null;
+  const b: Bounds = [Infinity, -Infinity, Infinity, -Infinity, Infinity, -Infinity];
+  for (let k = 0; k < elevations.length; k++) {
+    const x = positions[3 * k] + origin[0];
+    const y = positions[3 * k + 1] + origin[1];
+    b[0] = Math.min(b[0], x);
+    b[1] = Math.max(b[1], x);
+    b[2] = Math.min(b[2], y);
+    b[3] = Math.max(b[3], y);
+    b[4] = Math.min(b[4], elevations[k]);
+    b[5] = Math.max(b[5], elevations[k]);
+  }
+  return b;
+}
+
+/** Tables read for `extent` and not yet taken by `open`. */
+const extentReads = new WeakMap<DataReadContext, Map<string, Promise<ColumnTable>>>();
+
+async function readTable(file: string, delimiter: string | undefined, ctx: DataReadContext): Promise<ColumnTable> {
+  const response = await ctx.read(file);
+  if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
+  return readDelimited(await response.text(), { delimiter });
+}
+
+function checkInput(files: readonly string[], raw: Readonly<Record<string, unknown>>): { file: string; options: PointTableOptions; key: string } {
+  const options = checkPointTableOptions(raw);
+  if (files.length !== 1) throw new Error('a point table is one file');
+  return { file: files[0], options, key: JSON.stringify([files[0], options.delimiter]) };
+}
+
 export const pointTableType: DataType = {
   id: POINT_TABLE,
   title: 'Point table',
@@ -105,12 +137,19 @@ export const pointTableType: DataType = {
   kind: 'points',
   extensions: ['csv', 'tsv', 'txt'],
   defaults: { visible: true, pointSize: 4 },
+  async extent(files, raw, ctx): Promise<Bounds | null> {
+    const { file, options, key } = checkInput(files, raw);
+    const reading = readTable(file, options.delimiter, ctx);
+    let reads = extentReads.get(ctx);
+    if (!reads) extentReads.set(ctx, (reads = new Map()));
+    reads.set(key, reading);
+    return pointBounds(pointsFromTable(await reading, options, ctx.transform).points);
+  },
   async open(files, raw, ctx): Promise<OpenedData> {
-    const options = checkPointTableOptions(raw);
-    if (files.length !== 1) throw new Error('a point table is one file');
-    const response = await ctx.read(files[0]);
-    if (!response.ok) throw new Error(`${files[0]}: HTTP ${response.status}`);
-    const table = readDelimited(await response.text(), { delimiter: options.delimiter });
+    const { file, options, key } = checkInput(files, raw);
+    const held = extentReads.get(ctx)?.get(key);
+    extentReads.get(ctx)?.delete(key);
+    const table = await (held ?? readTable(file, options.delimiter, ctx));
     const { points, rowOf, warnings } = pointsFromTable(table, options, ctx.transform);
     return {
       data: { kind: 'points', points },

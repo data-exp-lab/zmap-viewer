@@ -25,7 +25,7 @@ By default every command works on a **synthetic** dataset in `.synthetic/` (giti
 A dataset directory is described in one of three ways. Grids can be ZMAP, ESRI ASCII (`.asc`), Surfer (`.grd`: text, Surfer 6 or Surfer 7 binary) or single-band GeoTIFF height fields, mixed in one folder; files are recognised by their content, not their names. The viewer reads them as they are, with no conversion step and nothing resampled, so names and values in the viewer always come from the dataset (see [Grid formats and coordinate systems](#grid-formats-and-coordinate-systems)).
 
 1. **`layout.json` listing `surfaces`**: loads only the listed surfaces, each with its id, display name, file and color. This is how to load a subset of a directory's grids.
-2. **`layout.json` without `surfaces`**: loads every grid file in `gridDir` that parses (scan rules below).
+2. **`layout.json` without `surfaces`**: loads every grid file in `gridDir` that parses (scan rules below). (An empty list is something else: a dataset with no grids, below.)
 3. **No `layout.json`**: for a flat directory of grids. The scene's CRS is the one `.prj` at the top level (one not named for a grid, see below); without one, it is the CRS the grids name themselves (a GeoTIFF's GeoKeys, or a `.prj` beside a grid).
 
 ```json
@@ -44,6 +44,18 @@ The JSON Schema is [`schemas/layout.schema.json`](schemas/layout.schema.json), w
 Data that a plugin's data type reads goes under `data`, one layer per entry. The built-in `point-table` type reads a CSV or TSV with one point per row, finding the x/y (or lon/lat) and elevation columns by name. Every other column becomes a channel to colour by. See [`docs/data-plugins.md`](docs/data-plugins.md).
 
 Drilled holes go under `holes`: a collar table and data tables (or data tables alone) as CSV, joined by hole id. The columns are found by name (hole id, lat/lon or x/y, elevation, depths or from/to). Tables with their own conventions are read through a **hole schema**, which names their columns, the depth unit, the CRS of x/y, and the columns to ignore. A hole set names one (`"schema": "isgs-geostorm"`, and optionally `"crs"`), or the viewer finds one from the column names. The built-in preset `isgs-geostorm` reads the ISGS GEOSTORM borehole tables: a header table (`API, UTM_X, UTM_Y, BORE_ID, TD, ELEV_FT`) and a lithology table (`api, fmtop, fmbase, …, INTERPRETED`), or the two combined. Depths are in feet and positions in NAD83 / UTM zone 16N, and `INTERPRETED` is shown first. Holes placed from x/y can be given another coordinate system after they are read in, one hole or many at a time: select them and set *Coordinates in* in their properties (for example `EPSG:26915` for holes in UTM zone 15). Blank goes back to the set's. Holes with x/y and no coordinate system are kept, unplaced, until they are given one. Plugins add schemas with `holeSchemas`. In a scanned folder (cases 2 and 3), CSV tables a schema recognises become a hole set without being listed.
+
+**Datasets with no grid surfaces.** `"surfaces": []` is valid when `data` or `holes` lists something; `gridDir` is then optional. (Leaving `surfaces` out still scans `gridDir`.) The CRS is still needed, as `prjPath` or `crs`. The camera, default view, flat drape plane and elevation legend are then built on the extent of the `data` entries and of the holes from collar to total depth, fixed when the dataset loads. A `data` entry with `"frame": false` is left out of that extent, for data that should not affect the default view, such as faults far deeper than everything else.
+
+```json
+{
+  "crs": "EPSG:26916",
+  "surfaces": [],
+  "data": [
+    { "id": "samples", "label": "Samples", "type": "point-table", "files": ["points/samples.csv"] }
+  ]
+}
+```
 
 The viewer lists surfaces in the order given. A surface can have an optional numeric `"z-order"` key. Surfaces with one come first in the viewer, sorted by it (ties keep list order), and surfaces without one follow in list order. Types and validation are in `src/data/layout.ts`.
 

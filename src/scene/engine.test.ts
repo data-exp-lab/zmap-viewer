@@ -1,0 +1,147 @@
+/** The engine's framing, with real vtk.js actors and camera but no window or WebGL. */
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { gridExtent } from '@data-exp-lab/formats';
+import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
+import { readLayout } from '../../scripts/surfaces.config.ts';
+import { loadDataset, type Fetch } from '../data/dataset';
+import { pointTableType } from '../data/pointTable';
+import { DocumentStore } from '../model/store';
+import { emptyDocument } from '../model/document';
+import { SceneEngine } from './engine';
+
+vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
+  const { default: vtkRenderer } = await import('@kitware/vtk.js/Rendering/Core/Renderer');
+  const subscribe = () => ({ unsubscribe: () => {} });
+  return {
+    default: {
+      newInstance: () => {
+        const renderer = vtkRenderer.newInstance();
+        return {
+          setContainer: () => {},
+          resize: () => {},
+          delete: () => {},
+          getRenderer: () => renderer,
+          getRenderWindow: () => ({ render: () => {} }),
+          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600] }),
+          getInteractor: () => ({ getInteractorStyle: () => ({ onStartInteractionEvent: subscribe, onEndInteractionEvent: subscribe }) }),
+        };
+      },
+    },
+  };
+});
+
+const BASE = 'test://data/';
+
+const textFetch =
+  (read: (path: string) => string | undefined, asked: string[] = []): Fetch =>
+  async (url) => {
+    const path = decodeURIComponent(url.slice(BASE.length));
+    asked.push(path);
+    const body = url.startsWith(BASE) ? read(path) : undefined;
+    return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
+  };
+
+async function open(fetch: Fetch): Promise<SceneEngine> {
+  const engine = new SceneEngine({} as HTMLElement, {
+    store: new DocumentStore(emptyDocument()),
+    baseUrl: BASE,
+    fetch,
+    sources: [],
+    dataTypes: [pointTableType],
+    navigation: 'trackball',
+  });
+  await engine.load();
+  return engine;
+}
+
+const lonLatCsv = (rows: number[][]): string => ['x,y,z', ...rows.map((r) => r.join(','))].join('\n');
+
+let root: string;
+
+beforeAll(() => {
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+  root = mkdtempSync(join(tmpdir(), 'zmap-viewer-engine-'));
+  makeSynthetic(root, { nx: 12, ny: 10, spacing: 45000, maxImageSize: 300 });
+});
+
+afterAll(() => {
+  vi.unstubAllGlobals();
+  rmSync(root, { recursive: true, force: true });
+});
+
+describe('a dataset with grid surfaces', () => {
+  it('is framed on the surfaces alone, as before', async () => {
+    const { layout } = await readLayout(root);
+    const fetch = textFetch((p) => (p === 'layout.json' ? JSON.stringify(layout) : readFileSync(join(root, p), 'utf8')));
+    const grids = (await loadDataset(BASE, fetch)).surfaces;
+    const extents = grids.map((s) => gridExtent(s.grid));
+
+    const engine = await open(fetch);
+    expect(engine.status.phase).toBe('ready');
+    const b = engine.sceneInfo()!.bounds;
+    expect(b[0]).toBeGreaterThanOrEqual(Math.min(...extents.map((e) => e[0])));
+    expect(b[1]).toBeLessThanOrEqual(Math.max(...extents.map((e) => e[1])));
+    expect(b[4]).toBeCloseTo(Math.min(...grids.map((s) => s.zmin)), 0);
+    expect(b[5]).toBeCloseTo(Math.max(...grids.map((s) => s.zmax)), 0);
+    expect(engine['sceneOrigin']).toEqual([Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0]);
+    expect(engine['dataDomain']).toBeNull();
+    engine.dispose();
+  });
+});
+
+describe('a dataset with no grid surfaces', () => {
+  const layout = {
+    crs: 'EPSG:26916',
+    surfaces: [],
+    data: [
+      { id: 'near', label: 'Near', type: 'point-table', files: ['near.csv'] },
+      { id: 'deep', label: 'Deep', type: 'point-table', files: ['deep.csv'], frame: false },
+    ],
+  };
+  const files: Record<string, string> = {
+    'layout.json': JSON.stringify(layout),
+    'near.csv': lonLatCsv([
+      [400000, 4400000, -100],
+      [402000, 4404000, 300],
+    ]),
+    'deep.csv': lonLatCsv([[900000, 4900000, -50000]]),
+  };
+
+  it('opens framed on its data, reading each file once', async () => {
+    const asked: string[] = [];
+    const engine = await open(textFetch((p) => files[p], asked));
+    expect(engine.status.error).toBe('');
+    expect(engine.status.phase).toBe('ready');
+    expect(engine.sceneInfo()!.bounds).toEqual([400000, 402000, 4400000, 4404000, -100, 300]);
+    expect(engine['sceneOrigin']).toEqual([401000, 4402000, 0]);
+    expect(engine.status.legend.range).toEqual([-100, 300]);
+    expect(engine.status.drapeTargets.map((t) => t.label)).toEqual(['Flat, top of data']);
+
+    await vi.waitFor(() => expect(engine.status.layers.filter((l) => l.kind === 'points').map((l) => l.data)).toEqual(['ready', 'ready']));
+    expect(asked.filter((p) => p === 'near.csv')).toHaveLength(1);
+    // Layers that load later leave the domain, and so a saved camera, where it was.
+    expect(engine.sceneInfo()!.bounds).toEqual([400000, 402000, 4400000, 4404000, -100, 300]);
+    const camera = engine.snapshot().camera!;
+    camera.focalPoint.forEach((v) => expect(v).toBeCloseTo(0));
+    expect(engine.viewFootprint()).not.toBeNull();
+    engine.dispose();
+  });
+
+  it('says so when nothing gives an extent', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const engine = await open(textFetch((p) => (p === 'layout.json' ? JSON.stringify({ ...layout, data: [layout.data[1]] }) : files[p])));
+    expect(engine.status.phase).toBe('error');
+    expect(engine.status.error).toMatch(/nothing to frame the scene on/);
+    error.mockRestore();
+    engine.dispose();
+  });
+});

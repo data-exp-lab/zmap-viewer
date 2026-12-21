@@ -12,7 +12,7 @@ import { writeBandCog, writeBandGeoTiff, writeRgbCog, writeRgbGeoTiff } from './
 const SCHEMA_PATH = fileURLToPath(new URL('../../schemas/layout.schema.json', import.meta.url));
 
 /** Contents of the synthetic dataset; written to its `layout.json`. */
-export const SYNTHETIC_LAYOUT: DatasetLayout & { prjPath: string } = {
+export const SYNTHETIC_LAYOUT: DatasetLayout & { gridDir: string; prjPath: string } = {
   gridDir: 'grids',
   surfaces: PALETTE.map((color, k) => ({ id: `layer_${k + 1}_top`, label: `Layer ${k + 1} top`, file: `layer_${k + 1}_top`, color })),
   prjPath: 'projection/synthetic_tm.prj',
