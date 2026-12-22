@@ -3,7 +3,7 @@ import { PALETTE } from './palette.ts';
 import { sniffGridFormat } from '@data-exp-lab/formats';
 import { readHeightField, surfaceUnit } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
-import type { FoundShapefile } from './shapefileScan.ts';
+import { DEFAULT_SIMPLIFY_FEET, megabytes, type FoundShapefile } from './shapefileScan.ts';
 
 /** A layout to complete by scanning its `gridDir`. */
 export type ScanLayout = SourceLayout & { gridDir: string };
@@ -59,7 +59,8 @@ const bytesOf = (f: CandidateFile): ArrayBuffer => f.bytes ?? (new TextEncoder()
  * a `.prj` or `.aux.xml` beside it. Without a `.prj` (or `crs`) in `source`, the scene takes the
  * first grid's CRS, so grids that name one are drawn as they are. Files that do not parse are
  * skipped. `shapefiles` become `data` entries, the first of each type shown; with them a directory
- * needs no grid, and without one the scene takes the CRS of the first that has a `.prj`.
+ * needs no grid, and without one the scene takes the CRS of the first that has a `.prj`. An
+ * oversized one starts hidden and simplified, and does not frame the scene unless nothing else can.
  */
 export async function resolveLayout(
   source: ScanLayout,
@@ -112,13 +113,24 @@ export async function resolveLayout(
     images.push({ id, label: stem(name), file: joined(name) });
   }
 
+  const framed = loaded.length > 0 || shapefiles.some((s) => !s.oversized);
   const shown = new Set<string>();
   const entries = shapefiles.map((s): DataLayout => {
     const id = freeId(baseId(s.name, 'shapefile'), used);
     used.add(id);
+    const entry = { id, label: stem(s.name), type: s.type, files: s.files.map(joined) };
+    if (s.oversized) {
+      return {
+        ...entry,
+        label: `${entry.label} (${megabytes(s.oversized.bytes)} MB, loads simplified to ${DEFAULT_SIMPLIFY_FEET} ft)`,
+        options: { simplify: DEFAULT_SIMPLIFY_FEET },
+        visible: false,
+        ...(framed ? { frame: false } : {}),
+      };
+    }
     const visible = !shown.has(s.type);
     shown.add(s.type);
-    return { id, label: stem(s.name), type: s.type, files: s.files.map(joined), visible };
+    return { ...entry, visible };
   });
 
   let scene: Pick<DatasetLayout, 'prjPath' | 'crs'>;

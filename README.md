@@ -128,8 +128,10 @@ Drag a dataset folder onto the viewer, or use "Browse…" / Open folder, to repl
 A folder without a `layout.json` can hold shapefiles, alone or beside grids; no layout is needed. A folder with a layout shows only what the layout says.
 
 - Each point `.shp` (types 1, 11 and 21) becomes a `shapefile-points` layer, and each multipatch `.shp` a `shapefile-mesh` layer, with whichever of its `.dbf`, `.shx`, `.prj` and `.cpg` are beside it. To find the type, only the first 100 bytes of each `.shp` are read.
-- Other shape types, unreadable headers and multipatch files over 200 MB are listed as skipped, with the reason.
-- Layers are named for their files and ordered by name. Only the first point layer and the first mesh layer start shown, so that a folder of many files opens quickly.
+- A multipatch `.shp` over 200 MB is listed switched off, with its size in its name. Switching it on reads it feature by feature, simplified to 50 ft; nothing but its header is read before that, and it does not affect the starting view (unless the folder holds nothing else). It needs its `.shx`. For another tolerance, use a `layout.json` with `simplify`.
+- The dev server, builds and the Jupyter widget skip these large files instead. In a served dataset, list one in a `layout.json` with `simplify`.
+- Other shape types and unreadable headers are listed as skipped, with the reason.
+- Layers are named for their files and ordered by name. Only the first point layer and the first mesh layer (of 200 MB or less) start shown, so that a folder of many files opens quickly.
 - Point shapefiles without z (types 1 and 21) are listed but do not draw: give their elevation column with the `z` option in a `layout.json`.
 - A `.prj` named for a shapefile is that file's CRS. With no other `.prj` and no grids, the scene takes the CRS of the first shapefile (by name) that has one. A shapefile in another CRS than the scene's is refused when it loads.
 - Subfolders are not searched, and borehole tables in `.dbf` files are not recognised.

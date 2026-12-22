@@ -3,7 +3,7 @@ import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, typ
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
 import { auxXmlCrs } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
-import { scanShapefiles } from './shapefileScan.ts';
+import { scanShapefiles, type ScanOptions } from './shapefileScan.ts';
 
 /** Read access to a dataset directory. Paths use forward slashes and are relative to the dataset root ('.' is the root). */
 export interface DatasetFiles {
@@ -67,7 +67,7 @@ export function sidecarPrjs(names: readonly string[]): Set<string> {
   return new Set(names.filter((n) => /\.prj$/i.test(n) && others.has(stemOf(n))));
 }
 
-async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly HoleSchema[], withShapefiles = false): Promise<ResolvedDataset> {
+async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly HoleSchema[], shapefiles?: ScanOptions): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
   if (source.gridDir !== '.' && !(await files.exists(source.gridDir))) {
     throw new Error(`${label(source.gridDir)}: grid directory not found`);
@@ -96,8 +96,8 @@ async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly H
   const found = discoverHoleSets(tables, source, schemas);
   const withHoles = found.holes.length ? { ...source, holes: [...(source.holes ?? []), ...found.holes] } : source;
   const shp =
-    withShapefiles && files.readRange
-      ? await scanShapefiles(all, (name, start, length) => files.readRange!(at(name), start, length))
+    shapefiles && files.readRange
+      ? await scanShapefiles(all, (name, start, length) => files.readRange!(at(name), start, length), shapefiles)
       : { shapefiles: [], skipped: [] };
   let resolved: ResolvedDataset;
   try {
@@ -114,13 +114,18 @@ async function scan(files: DatasetFiles, source: ScanLayout, schemas: readonly H
   return { layout: resolved.layout, skipped: [...resolved.skipped, ...shp.skipped] };
 }
 
+export interface ResolveOptions extends ScanOptions {
+  holeSchemas?: readonly HoleSchema[];
+}
+
 /**
  * Resolves a dataset to a fully listed layout: a `layout.json` with surfaces is used as is,
  * one without scans `gridDir`, and with no `layout.json` the root itself is scanned, with the
  * root's single `.prj` (one not named for a file beside it) or else the grids' own CRS. Only that
- * last case looks for shapefiles.
+ * last case looks for shapefiles; `largeMeshes` is for callers that answer byte ranges and have
+ * workers to read them with.
  */
-export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: readonly HoleSchema[] = HOLE_SCHEMAS): Promise<ResolvedDataset> {
+export async function resolveDatasetLayout(files: DatasetFiles, { holeSchemas = HOLE_SCHEMAS, largeMeshes = false }: ResolveOptions = {}): Promise<ResolvedDataset> {
   const label = files.label ?? ((p: string) => p);
   if (await files.exists(LAYOUT_FILE)) {
     const path = label(LAYOUT_FILE);
@@ -135,5 +140,5 @@ export async function resolveDatasetLayout(files: DatasetFiles, holeSchemas: rea
     throw new Error(`${label('.')}: no ${LAYOUT_FILE}, and found ${prjs.length} .prj files (${prjs.join(', ')}); add a ${LAYOUT_FILE} or keep exactly one .prj at the top level`);
   }
   // Without a .prj, the scene takes the CRS the grids name (in their files, or in a .prj beside each).
-  return scan(files, prjs.length ? { gridDir: '.', prjPath: prjs[0] } : { gridDir: '.' }, holeSchemas, true);
+  return scan(files, prjs.length ? { gridDir: '.', prjPath: prjs[0] } : { gridDir: '.' }, holeSchemas, { largeMeshes });
 }

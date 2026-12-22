@@ -52,6 +52,9 @@ function folder(entries: Record<string, string | Uint8Array>): DatasetFiles {
   };
 }
 
+const huge = header(31, 300 * 1024 * 1024);
+const large = { largeMeshes: true };
+
 const summary = (data: { id: string; type: string; visible?: boolean }[] = []) => data.map((d) => [d.id, d.type, d.visible]);
 
 describe('shapefiles in a folder without a layout', () => {
@@ -128,6 +131,48 @@ describe('shapefiles in a folder without a layout', () => {
       'lines.shp': expect.stringMatching(/shape type 3/),
       'short.shp': expect.stringMatching(/truncated/),
     });
+  });
+
+  it('lists an oversized mesh hidden and simplified, reading only its header', async () => {
+    const { layout, skipped } = await resolveDatasetLayout(
+      folder({ 'big.shp': huge, 'big.shx': 'x', 'big.dbf': 'x', 'small.shp': mesh, 'top.shp': mesh, 'scene.prj': 'x' }),
+      large,
+    );
+    expect(layout.data).toEqual([
+      {
+        id: 'big',
+        label: 'big (300 MB, loads simplified to 50 ft)',
+        type: 'shapefile-mesh',
+        files: ['big.shp', 'big.dbf', 'big.shx'],
+        options: { simplify: 50 },
+        visible: false,
+        frame: false,
+      },
+      { id: 'small', label: 'small', type: 'shapefile-mesh', files: ['small.shp'], visible: true },
+      { id: 'top', label: 'top', type: 'shapefile-mesh', files: ['top.shp'], visible: false },
+    ]);
+    expect(skipped).toEqual([]);
+    expect(validateLayout(layout, 'test')).toBe(layout);
+  });
+
+  it('reads a mesh of exactly the size limit whole', async () => {
+    const { layout } = await resolveDatasetLayout(folder({ 'a.shp': header(31, MAX_SHP_BYTES), 'a.prj': 'x' }), large);
+    expect(layout.data).toEqual([{ id: 'a', label: 'a', type: 'shapefile-mesh', files: ['a.shp', 'a.prj'], visible: true }]);
+  });
+
+  it('skips an oversized mesh with no .shx', async () => {
+    const { layout, skipped } = await resolveDatasetLayout(folder({ 'big.shp': huge, 'ok.shp': points, 'ok.prj': 'x' }), large);
+    expect(layout.data?.map((d) => d.id)).toEqual(['ok']);
+    expect(skipped).toEqual([{ name: 'big.shp', error: expect.stringMatching(/300 MB.*no \.shx/) }]);
+  });
+
+  it('keeps an oversized mesh from framing the scene only when something else can', async () => {
+    const big = { 'big.shp': huge, 'big.SHX': 'x', 'scene.prj': 'x' };
+    const alone = await resolveDatasetLayout(folder(big), large);
+    expect(alone.layout.data).toEqual([expect.objectContaining({ id: 'big', visible: false })]);
+    expect(alone.layout.data![0]).not.toHaveProperty('frame');
+    const besideGrid = await resolveDatasetLayout(folder({ ...big, 'top.zmap': grid }), large);
+    expect(besideGrid.layout.data).toEqual([expect.objectContaining({ id: 'big', visible: false, frame: false })]);
   });
 
   it('says why each shapefile was skipped when nothing is left to show', async () => {

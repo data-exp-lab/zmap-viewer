@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset } from '../src/data/resolveDataset.ts';
+import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset, type ResolveOptions } from '../src/data/resolveDataset.ts';
 
 export { LAYOUT_FILE, datasetFiles, displayOrder, gridPath, type DatasetLayout, type SurfaceLayout } from '../src/data/layout.ts';
 export type { ResolvedDataset };
@@ -38,6 +38,6 @@ function nodeFiles(root: string): DatasetFiles {
 }
 
 /** Resolves a dataset directory on disk; see {@link resolveDatasetLayout}. */
-export function readLayout(srcDir: string): Promise<ResolvedDataset> {
-  return resolveDatasetLayout(nodeFiles(srcDir));
+export function readLayout(srcDir: string, options?: ResolveOptions): Promise<ResolvedDataset> {
+  return resolveDatasetLayout(nodeFiles(srcDir), options);
 }
