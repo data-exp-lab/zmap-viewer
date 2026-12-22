@@ -9,9 +9,12 @@ import { rowRecord } from '@data-exp-lab/tables';
 import { layerTables } from '../data/layerTables';
 import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
-import { dbfBytes } from '../data/__fixtures__/dbf';
+import { dbfBytes as textDbfBytes } from '../data/__fixtures__/dbf';
 import { loadDataset, type Fetch } from '../data/dataset';
+import { dbfBytes, multipatchShp } from '../data/__fixtures__/shapefileBytes';
 import { pointTableType } from '../data/pointTable';
+import { PALETTE } from '../data/palette';
+import { shapefileMeshType } from '../data/shapefileMesh';
 import { DocumentStore } from '../model/store';
 import { emptyDocument } from '../model/document';
 import type { LayerData, MeshFeature } from '@data-exp-lab/layers';
@@ -42,7 +45,7 @@ vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
 const BASE = 'test://data/';
 
 const textFetch =
-  (read: (path: string) => string | undefined, asked: string[] = []): Fetch =>
+  (read: (path: string) => string | Uint8Array<ArrayBuffer> | undefined, asked: string[] = []): Fetch =>
   async (url) => {
     const path = decodeURIComponent(url.slice(BASE.length));
     asked.push(path);
@@ -56,7 +59,7 @@ async function open(fetch: Fetch): Promise<SceneEngine> {
     baseUrl: BASE,
     fetch,
     sources: [],
-    dataTypes: [pointTableType],
+    dataTypes: [pointTableType, shapefileMeshType],
     holeSchemas: HOLE_SCHEMAS,
     navigation: 'trackball',
   });
@@ -192,6 +195,37 @@ describe('a mesh put in', () => {
   });
 });
 
+describe('a multipatch shapefile split into layers', () => {
+  it('is framed by its header, read once for every layer, and starts with their settings', async () => {
+    const data = (id: string, options: object) => ({ id, label: id, type: 'shapefile-mesh', files: ['f.shp', 'f.dbf'], options });
+    const files: Record<string, string | Uint8Array<ArrayBuffer>> = {
+      'layout.json': JSON.stringify({
+        crs: 'EPSG:26916',
+        surfaces: [],
+        data: [data('a', { where: { NAME: 'a' }, color: '#112233' }), data('b', { where: { NAME: 'b' } }), data('c', { colorBy: 'NAME' })],
+      }),
+      'f.shp': multipatchShp(
+        [0, 1].map((k) => [{ type: 6, points: [[400000 + 100 * k, 4400000, -10], [400050 + 100 * k, 4400000, 0], [400000 + 100 * k, 4400050, 20]] }]),
+      ) as Uint8Array<ArrayBuffer>,
+      'f.dbf': dbfBytes([['NAME', 'C', 4]], [['a'], ['b']]) as Uint8Array<ArrayBuffer>,
+    };
+    const asked: string[] = [];
+    const engine = await open(textFetch((p) => files[p], asked));
+    expect(engine.status.error).toBe('');
+    expect(engine.sceneInfo()!.bounds).toEqual([400000, 400150, 4400000, 4400050, -10, 20]);
+    await vi.waitFor(() => expect(engine.status.layers.filter((l) => l.kind === 'mesh').map((l) => l.data)).toEqual(['ready', 'ready', 'ready']));
+    // Once for the header that frames the scene, and once for all three layers.
+    expect(asked.filter((p) => p === 'f.shp')).toHaveLength(2);
+    expect(asked.filter((p) => p === 'f.dbf')).toHaveLength(1);
+    const { layers } = engine['store'].doc;
+    expect(layers.a).toMatchObject({ visible: true, color: '#112233', colorMode: 'color' });
+    expect(layers.b).toMatchObject({ color: PALETTE[1] });
+    expect(layers.c).toMatchObject({ colorMode: 'property', property: 'NAME' });
+    expect(engine.dataRecord('b', 0)).toEqual({ NAME: 'b' });
+    engine.dispose();
+  });
+});
+
 describe('angled holes', () => {
   const crs = 'EPSG:26916';
 
@@ -263,7 +297,7 @@ describe('a dataset with a dBASE hole set', () => {
       surfaces: [],
       holes: [{ id: 'h', label: 'H', files: ['h.dbf', ...(prj ? ['h.prj'] : [])], ...set }],
     };
-    const contents: Record<string, string | Uint8Array> = { 'layout.json': JSON.stringify(layout), 'h.dbf': dbfBytes(header, ROWS) };
+    const contents: Record<string, string | Uint8Array> = { 'layout.json': JSON.stringify(layout), 'h.dbf': textDbfBytes(header, ROWS) };
     if (prj) contents['h.prj'] = prj;
     const engine = await open(async (url) => {
       const body = contents[url.slice(BASE.length)];

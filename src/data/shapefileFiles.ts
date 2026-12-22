@@ -1,6 +1,7 @@
-/** What data types that read shapefiles share: the files of one shapefile, and its CRS. */
-import type { ShpHeader } from '@data-exp-lab/formats';
+/** What data types that read shapefiles share: the files of one shapefile, its CRS and attributes. */
+import { parseDbf, type DbfTable, type ShpHeader } from '@data-exp-lab/formats';
 import { sameCoordinates } from '@data-exp-lab/geo';
+import { MAX_CATEGORIES, type Column } from '@data-exp-lab/tables';
 import { crsLabel } from '../geo/sceneCrs.ts';
 import type { DataReadContext } from './dataTypes.ts';
 
@@ -31,10 +32,49 @@ export function shapefileFiles(files: readonly string[]): ShapefileFiles {
   return parts as ShapefileFiles;
 }
 
-export async function readResponse(file: string, ctx: DataReadContext): Promise<Response> {
-  const response = await ctx.read(file);
+export async function readResponse(file: string, ctx: DataReadContext, init?: Parameters<DataReadContext['read']>[1]): Promise<Response> {
+  const response = await ctx.read(file, init);
   if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
   return response;
+}
+
+export async function readDbf(dbf: string, cpg: string | undefined, ctx: DataReadContext): Promise<DbfTable> {
+  const encoding = cpg === undefined ? undefined : await (await readResponse(cpg, ctx)).text();
+  return parseDbf(new Uint8Array(await (await readResponse(dbf, ctx)).arrayBuffer()), { cpg: encoding });
+}
+
+/** dBASE numbers as number columns, everything else (text, dates, logical) as categories. */
+export function attributeColumns({ fields, values }: DbfTable): Column[] {
+  const seen = new Map<string, number>();
+  return fields.map((field, i): Column => {
+    const base = field.name || `column_${i + 1}`;
+    const n = seen.get(base) ?? 0;
+    seen.set(base, n + 1);
+    const name = n === 0 ? base : `${base}_${n + 1}`;
+    if (field.type === 'N' || field.type === 'F') {
+      return {
+        name,
+        type: 'number',
+        values: Float64Array.from(values, (row) => {
+          const v = row[i];
+          return typeof v === 'number' ? v : NaN;
+        }),
+      };
+    }
+    const index = new Map<string, number>();
+    const codes = Int32Array.from(values, (row) => {
+      const v = row[i];
+      if (v === null) return -1;
+      const s = String(v);
+      let code = index.get(s);
+      if (code === undefined) {
+        if (index.size >= MAX_CATEGORIES) throw new Error(`column ${name}: more than ${MAX_CATEGORIES} distinct values`);
+        index.set(s, (code = index.size));
+      }
+      return code;
+    });
+    return { name, type: 'category', codes, categories: [...index.keys()] };
+  });
 }
 
 /** In the CRS's unit; above the noise between two writings of one CRS. */

@@ -4,13 +4,13 @@
  * the dBASE columns are channels the points can be colored by.
  */
 import type { Bounds } from '@data-exp-lab/core';
-import { parseDbf, readPoints, readShpHeader, type DbfTable, type ShpHeader } from '@data-exp-lab/formats';
+import { readPoints, readShpHeader, type ShpHeader } from '@data-exp-lab/formats';
 import type { PointCloudData } from '@data-exp-lab/layers';
-import { cellValue, MAX_CATEGORIES, type Column, type ColumnTable, type NumberColumn } from '@data-exp-lab/tables';
+import { cellValue, type Column, type ColumnTable, type NumberColumn } from '@data-exp-lab/tables';
 import { pointsMask } from '../analysis/select.ts';
 import type { DataReadContext, DataType, OpenedData } from './dataTypes.ts';
 import { placePoints, pointBounds } from './pointTable.ts';
-import { checkShapefileCrs, readResponse, shapefileFiles, type ShapefileFiles } from './shapefileFiles.ts';
+import { attributeColumns, checkShapefileCrs, readDbf, readResponse, shapefileFiles, type ShapefileFiles } from './shapefileFiles.ts';
 
 export const SHAPEFILE_POINTS = 'shapefile-points';
 const OPTION_KEYS = new Set(['unit', 'z', 'missing', 'require']);
@@ -46,40 +46,6 @@ export function checkShapefilePointOptions(raw: Readonly<Record<string, unknown>
   return raw as ShapefilePointOptions;
 }
 
-/** dBASE numbers as number columns, everything else (text, dates, logical) as categories. */
-function attributeColumns({ fields, values }: DbfTable): Column[] {
-  const seen = new Map<string, number>();
-  return fields.map((field, i): Column => {
-    const base = field.name || `column_${i + 1}`;
-    const n = seen.get(base) ?? 0;
-    seen.set(base, n + 1);
-    const name = n === 0 ? base : `${base}_${n + 1}`;
-    if (field.type === 'N' || field.type === 'F') {
-      return {
-        name,
-        type: 'number',
-        values: Float64Array.from(values, (row) => {
-          const v = row[i];
-          return typeof v === 'number' ? v : NaN;
-        }),
-      };
-    }
-    const index = new Map<string, number>();
-    const codes = Int32Array.from(values, (row) => {
-      const v = row[i];
-      if (v === null) return -1;
-      const s = String(v);
-      let code = index.get(s);
-      if (code === undefined) {
-        if (index.size >= MAX_CATEGORIES) throw new Error(`column ${name}: more than ${MAX_CATEGORIES} distinct values`);
-        index.set(s, (code = index.size));
-      }
-      return code;
-    });
-    return { name, type: 'category', codes, categories: [...index.keys()] };
-  });
-}
-
 /** The shapes and attributes of one point shapefile, one entry per row of the table. */
 export interface ShapefileRows {
   x: Float64Array;
@@ -100,8 +66,7 @@ async function readRows(files: ShapefileFiles, ctx: DataReadContext): Promise<Sh
   const hasZ = header.shapeType === POINT_Z;
   if (files.dbf === undefined) return { ...shapes, hasZ, attributes: null };
 
-  const cpg = files.cpg === undefined ? undefined : await (await readResponse(files.cpg, ctx)).text();
-  const dbf = parseDbf(await bytes(files.dbf), { cpg });
+  const dbf = await readDbf(files.dbf, files.cpg, ctx);
   if (dbf.records !== shapes.x.length) throw new Error(`${files.dbf} has ${dbf.records} records and ${files.shp} ${shapes.x.length} shapes`);
   // Shapes of deleted records have no row.
   const take = (values: Float64Array) => Float64Array.from(dbf.recordNumbers, (n) => values[n - 1]);

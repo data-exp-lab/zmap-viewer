@@ -19,6 +19,8 @@ export interface DataReadContext {
   transform: SceneTransform | null;
   /** The definition (proj4 or WKT) of the scene's coordinate system, to compare with a file's. */
   sceneCrs(): Promise<string>;
+  /** The same object for every entry of one dataset, for a data type to share what it reads between them. */
+  scope?: object;
 }
 
 export interface OpenedData {
@@ -43,8 +45,14 @@ export interface DataType {
   kind: LayerKind;
   /** File extensions it reads, lower case without the dot; for offering it for files. */
   extensions?: string[];
-  /** Settings its layers start with, over the kind's defaults. */
-  defaults?: Partial<LayerSettings>;
+  /**
+   * Settings its layers start with, over the kind's defaults. As a function, derived from the entry's
+   * `options`, which are untrusted and not yet checked; `index` counts the entries of this type
+   * before this one in the layout.
+   */
+  defaults?: Partial<LayerSettings> | ((options: Readonly<Record<string, unknown>>, index: number) => Partial<LayerSettings>);
+  /** Told of each entry before any is read, with the `ctx` it is later given; must not throw. */
+  prepare?(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): void;
   /**
    * Where the data lies, found more cheaply than by drawing it: scene x/y and elevation in feet, as
    * [xmin, xmax, ymin, ymax, zmin, zmax], or null. Frames a dataset with no grid surfaces. `open`

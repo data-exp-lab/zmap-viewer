@@ -19,12 +19,13 @@ layout.json  data: [{ id, label, type: "point-table", files, options }]
 ```
 
 - **`@data-exp-lab/tables`** (package) holds a table as typed columns: numbers in a `Float64Array` (`NaN` where empty) or categories as `Int32Array` codes into a list of names (`-1` where empty). It reads delimited text (CSV, TSV, semicolon, pipe; the delimiter is found from the header), finds what columns mean from their names (`x`/`easting`, `y`/`northing`, `z`/`elevation`, `depth`, `lon`, `lat`, `id`; case, punctuation and a trailing unit are ignored), and turns a table into an **Apache Arrow** table with `toArrow`. The number arrays and category codes are used as they are, without copying, and empty values become Arrow nulls. `apache-arrow` is loaded the first time `toArrow` is called, so the viewer does not pay for it until something asks for Arrow.
-- **`DataType`** (`src/data/dataTypes.ts`): `id`, `title`, the layer `kind` its data is drawn as, default settings for its layers, and `open(files, options, ctx)`. `ctx.read(path)` reads a file of the dataset, by its path inside the dataset directory. `ctx.transform` is the scene's coordinate system, and `ctx.sceneCrs()` its definition, for comparing with a file's. `open` returns `OpenedData`:
+- **`DataType`** (`src/data/dataTypes.ts`): `id`, `title`, the layer `kind` its data is drawn as, default settings for its layers (fixed, or a function of the entry's options and its place among the entries of the type), and `open(files, options, ctx)`. `ctx.read(path)` reads a file of the dataset, by its path inside the dataset directory. `ctx.transform` is the scene's coordinate system, and `ctx.sceneCrs()` its definition, for comparing with a file's. `open` returns `OpenedData`:
   - `data`: what the layer draws;
   - `table`: every row it read;
   - `rowOf`: the table row behind each drawn item;
   - `mask(selection)`: which drawn items a selection covers;
   - `warnings`: what it left out, and why.
+- **`prepare`** is optional: `prepare(files, options, ctx)` is told of each entry before any is read. With `ctx.scope`, which is the same object for every entry of a dataset, a type can read a file once for the entries that list it, and drop it after the last has opened.
 - **`extent`** is optional: `extent(files, options, ctx)` gives scene bounds `[xmin, xmax, ymin, ymax, zmin, zmax]` (scene x/y, elevations in feet), or null. It frames a dataset with no grid surfaces, so implement it where the answer is cheap, such as from a file header. `open` is later given the same `ctx`, so what `extent` read can be kept for it; `point-table` reads its file once this way. A type without `extent` does not affect the view.
 - **Plugins** contribute data types with `ViewerPlugin.dataTypes`. Data type ids must be unique across plugins, and the registry refuses a clash. The engine is given the data types of the enabled plugins. A layout entry whose type no enabled plugin provides shows as a layer with an error ("no data type …: is its plugin enabled?").
 - **The layout** lists data under `data` (`schemas/layout.schema.json`). Each entry has an id (unique among all layers), a label, a type, files inside the dataset directory, and options. The layout check makes sure the files stay inside the dataset directory, and the data type checks its own options, because both come from a file the viewer did not write.
@@ -73,6 +74,48 @@ Rows with a null shape, an empty required column or no elevation are not drawn, 
     "id": "picks", "label": "Picks", "type": "shapefile-points",
     "files": ["points/picks.shp", "points/picks.dbf", "points/picks.prj"],
     "options": { "missing": { "DEPTH": [-1000] }, "require": ["DEPTH"] }
+  }
+]
+```
+
+### Multipatch shapefiles
+
+`shapefile-mesh` (plugin `shapefiles`, `src/data/shapefileMesh.ts`) reads an ESRI multipatch shapefile (surfaces, closed bodies, faults) as published, as a mesh layer:
+- **Files, CRS and attributes:** as for point shapefiles.
+- **Geometry:** triangle strips, fans and lists. Ring parts are skipped, and features with no triangles are not drawn; both give a warning.
+- **Table:** the dBASE attributes of the layer's features, one row per record that is not deleted. A picked feature's record is its row.
+- **Selection:** a selection covers a feature when it contains the centre of its bounding box.
+- **Extent:** taken from the `.shp` header, of the whole file even with `where`.
+- **Size:** a `.shp` over 200 MB is refused, without downloading it.
+- **One read:** layers that list the same files share one read of them. The file stays in memory until each of them has been shown once.
+
+Options:
+
+| Option | Meaning |
+|---|---|
+| `unit` | Unit of z: `"ft"` (default) or `"m"`. |
+| `where` | By column name, a value or list of values. Only features that match every column are in the layer. Text must match exactly, and number columns take numbers. An unknown column, or no match, is an error. |
+| `color` | `#rrggbb`: the layer's starting color. Without it, layers take the surface palette's colors in turn. |
+| `colorBy` | A column to color the features by at the start. |
+
+One layer per file is an entry with no `where`. To split a file into layers, list it once for each:
+
+```json
+"data": [
+  {
+    "id": "upper", "label": "Upper formation", "type": "shapefile-mesh",
+    "files": ["surfaces/formations.shp", "surfaces/formations.dbf", "surfaces/formations.prj"],
+    "options": { "where": { "NAME": "Upper" }, "color": "#c2a878" }
+  },
+  {
+    "id": "lower", "label": "Lower formations", "type": "shapefile-mesh",
+    "files": ["surfaces/formations.shp", "surfaces/formations.dbf", "surfaces/formations.prj"],
+    "options": { "where": { "NAME": ["Middle", "Lower"] }, "colorBy": "NAME" }
+  },
+  {
+    "id": "basement", "label": "Basement", "type": "shapefile-mesh",
+    "files": ["surfaces/formations.shp", "surfaces/formations.dbf", "surfaces/formations.prj"],
+    "options": { "where": { "NAME": "Basement" } }
   }
 ]
 ```
