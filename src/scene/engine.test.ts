@@ -11,10 +11,12 @@ import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
 import { dbfBytes as textDbfBytes } from '../data/__fixtures__/dbf';
 import { loadDataset, type Fetch } from '../data/dataset';
-import { dbfBytes, multipatchShp } from '../data/__fixtures__/shapefileBytes';
+import { fakeWorkers } from '../data/__fixtures__/meshWorkers';
+import { dbfBytes, multipatchShp, shxBytes } from '../data/__fixtures__/shapefileBytes';
 import { pointTableType } from '../data/pointTable';
 import { PALETTE } from '../data/palette';
-import { shapefileMeshType } from '../data/shapefileMesh';
+import { createShapefileMeshType, shapefileMeshType } from '../data/shapefileMesh';
+import { parseRange } from '../data/range';
 import { DocumentStore } from '../model/store';
 import { emptyDocument } from '../model/document';
 import type { LayerData, MeshFeature } from '@data-exp-lab/layers';
@@ -53,13 +55,13 @@ const textFetch =
     return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
   };
 
-async function open(fetch: Fetch): Promise<SceneEngine> {
+async function open(fetch: Fetch, meshType = shapefileMeshType): Promise<SceneEngine> {
   const engine = new SceneEngine({ getBoundingClientRect: () => ({ width: 800, height: 600 }) } as HTMLElement, {
     store: new DocumentStore(emptyDocument()),
     baseUrl: BASE,
     fetch,
     sources: [],
-    dataTypes: [pointTableType, shapefileMeshType],
+    dataTypes: [pointTableType, meshType],
     holeSchemas: HOLE_SCHEMAS,
     navigation: 'trackball',
   });
@@ -222,6 +224,63 @@ describe('a multipatch shapefile split into layers', () => {
     expect(layers.b).toMatchObject({ color: PALETTE[1] });
     expect(layers.c).toMatchObject({ colorMode: 'property', property: 'NAME' });
     expect(engine.dataRecord('b', 0)).toEqual({ NAME: 'b' });
+    engine.dispose();
+  });
+});
+
+describe('a multipatch shapefile read feature by feature', () => {
+  const shp = multipatchShp(
+    [0, 1, 2].map((k) => [{ type: 6, points: [[400000 + 100 * k, 4400000, -10], [400050 + 100 * k, 4400000, 0], [400000 + 100 * k, 4400050, 20]] }]),
+  ) as Uint8Array<ArrayBuffer>;
+  const files: Record<string, string | Uint8Array<ArrayBuffer>> = {
+    'layout.json': JSON.stringify({
+      crs: 'EPSG:26916',
+      surfaces: [],
+      data: [{ id: 'faults', label: 'Faults', type: 'shapefile-mesh', files: ['f.shp', 'f.shx', 'f.dbf'], options: { simplify: 50 } }],
+    }),
+    'f.shp': shp,
+    'f.shx': shxBytes(shp) as Uint8Array<ArrayBuffer>,
+    'f.dbf': dbfBytes([['NAME', 'C', 4]], [['a'], ['b'], ['c']]) as Uint8Array<ArrayBuffer>,
+  };
+
+  it('stops while hidden, reads the rest when shown, and frames all of it from the start', async () => {
+    let records = 0;
+    let release = (): void => {};
+    /** Holds the second record's request until the test lets it go. */
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const fetch: Fetch = async (url, init) => {
+      const body = files[url.slice(BASE.length)];
+      if (body === undefined) return new Response(null, { status: 404 });
+      const range = typeof body === 'string' ? null : parseRange(init?.headers?.Range, body.length);
+      if (typeof body === 'string' || range === null || range === 'unsatisfiable') return new Response(body);
+      if (range.start >= 100 && ++records === 2) await held;
+      return new Response(body.slice(range.start, range.end + 1), { status: 206, headers: { 'content-range': `bytes ${range.start}-${range.end}/${body.length}` } });
+    };
+    const type = createShapefileMeshType({ createWorker: fakeWorkers().createWorker, workers: 1, maxBytesInFlight: 1, rangeBytes: 1 });
+    const engine = await open(fetch, type);
+    const layer = () => engine.status.layers.find((l) => l.id === 'faults')!;
+    const show = (visible: boolean) => engine['store'].apply([{ path: ['layers', 'faults', 'visible'], value: visible }], 'test');
+    const actors = () => engine['grw'].getRenderer().getActors().length;
+
+    await vi.waitFor(() => expect(layer().progress).toEqual({ done: 1, total: 3, active: true }));
+    expect(engine.dataTable('faults')!.rows).toBe(3);
+    expect(layer().mesh).toMatchObject({ features: 1, zRange: [-10, 20] });
+    expect(engine.layerExtents()[0].box).toEqual([400000, 400250, 4400000, 4400050]);
+    expect(actors()).toBe(1);
+
+    show(false);
+    expect(layer().progress).toEqual({ done: 1, total: 3, active: false });
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(layer().mesh!.features).toBe(1);
+
+    show(true);
+    await vi.waitFor(() => expect(layer().progress).toEqual({ done: 3, total: 3, active: false }));
+    expect(layer().mesh!.features).toBe(3);
+    expect(actors()).toBe(3);
+    // One record before hiding, one aborted, and the two still missing.
+    expect(records).toBe(4);
+    expect([0, 1, 2].map((i) => engine.dataRecord('faults', i)!.NAME).sort()).toEqual(['a', 'b', 'c']);
     engine.dispose();
   });
 });

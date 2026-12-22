@@ -320,9 +320,17 @@ const dataNote = computed(() => {
   if (layer.data === 'error') return `Unavailable: ${layer.error}`;
   if (layer.data === 'loading') return 'Loading…';
   if (layer.data === 'none' && layer.origin !== 'remote') return 'Loads when first shown.';
-  if (layer.mesh) return `${layer.mesh.features.toLocaleString()} features, ${layer.mesh.triangles.toLocaleString()} triangles.`;
+  if (layer.progress && layer.error) return `Stopped: ${layer.error}`;
+  if (layer.mesh) {
+    const { progress } = layer;
+    const reading =
+      progress && progress.done < progress.total ? `${progress.active ? 'Loading' : 'Loaded'} ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}. ` : '';
+    return `${reading}${layer.mesh.features.toLocaleString()} features, ${layer.mesh.triangles.toLocaleString()} triangles.`;
+  }
   return '';
 });
+const WARNINGS_SHOWN = 10;
+const layerWarnings = computed(() => single.value?.layer.warnings ?? []);
 </script>
 
 <template>
@@ -545,7 +553,11 @@ const dataNote = computed(() => {
     </div>
 
     <template v-if="single">
-      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' }">{{ dataNote }}</p>
+      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' || (single.layer.progress && single.layer.error) }">{{ dataNote }}</p>
+      <ul v-if="layerWarnings.length" class="note">
+        <li v-for="(w, i) in layerWarnings.slice(0, WARNINGS_SHOWN)" :key="i">{{ w }}</li>
+        <li v-if="layerWarnings.length > WARNINGS_SHOWN">and {{ layerWarnings.length - WARNINGS_SHOWN }} more, in the console</li>
+      </ul>
       <p v-if="single.layer.attribution" class="note">{{ single.layer.attribution }}</p>
       <button v-if="single.layer.origin === 'put'" type="button" class="remove" @click="actions.removeLayer(single.layer.id)">
         Remove layer

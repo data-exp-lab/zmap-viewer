@@ -51,6 +51,22 @@ describe('createMeshHandler', () => {
     expect(transfer).toEqual([response.mesh.positions.buffer, response.mesh.indices.buffer]);
   });
 
+  it('measures the error in scaled units and gives the mesh back in its own', async () => {
+    const { posted, handle } = run();
+    // A bump 1 unit high in the middle of the square: 100 once z is scaled.
+    const bumped = (): Uint8Array => record(square(2).map(([x, y, z]) => [x, y, x === 1_000_100 && y === 1_200_100 ? z + 1 : z]));
+    await handle({ type: 'simplify', id: 1, content: bumped(), maxError: 10 });
+    await handle({ type: 'simplify', id: 2, content: bumped(), maxError: 10, scale: [1, 1, 100] });
+    const [plain, scaled] = posted.map(({ response }) => {
+      if (response.type !== 'done') throw new Error(response.message);
+      return response;
+    });
+    expect(plain.triangles).toBeLessThan(scaled.triangles);
+    expect(scaled.triangles).toBe(8);
+    const z = Array.from(scaled.mesh.positions.filter((_, i) => i % 3 === 2), (v) => v + scaled.mesh.origin[2]);
+    expect(Math.max(...z) - Math.min(...z)).toBeCloseTo(1, 4);
+  });
+
   it('posts errors as messages', async () => {
     const { posted, handle } = run();
     await handle({ type: 'simplify', id: 1, content: record(square(1)).subarray(0, 60), maxError: 1 });

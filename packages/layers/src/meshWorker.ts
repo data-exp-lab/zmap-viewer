@@ -11,8 +11,10 @@ export interface MeshWorkerRequest {
    * larger read.
    */
   content: Uint8Array;
-  /** In the file's units. */
+  /** In the file's units, or in those `scale` converts to. */
   maxError: number;
+  /** Factors of x, y and z from the file's units to those of `maxError`. The mesh comes back in the file's. */
+  scale?: [number, number, number];
 }
 
 export type MeshWorkerResponse =
@@ -30,12 +32,18 @@ export type MeshWorkerResponse =
 
 type Post = (response: MeshWorkerResponse, transfer?: Transferable[]) => void;
 
+function scaled(mesh: TriangleMesh, factors: readonly number[]): TriangleMesh {
+  return { ...mesh, positions: mesh.positions.map((v, i) => v * factors[i % 3]) };
+}
+
 /** Each request is answered once; the promise does not reject for a bad record. */
 export function createMeshHandler(post: Post): (request: MeshWorkerRequest) => Promise<void> {
-  return async ({ id, content, maxError }) => {
+  return async ({ id, content, maxError, scale }) => {
     try {
       const record = parseMultiPatchRecord(content);
-      const { mesh, error } = await simplifyMesh(record.mesh, { maxError });
+      const simplified = await simplifyMesh(scale ? scaled(record.mesh, scale) : record.mesh, { maxError });
+      const { error } = simplified;
+      const mesh = scale ? scaled(simplified.mesh, scale.map((s) => 1 / s)) : simplified.mesh;
       post(
         {
           type: 'done',
