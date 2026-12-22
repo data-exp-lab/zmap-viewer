@@ -55,3 +55,9 @@ export function lonLatProjector(crs: string): (x: Float64Array, y: Float64Array)
     }
   };
 }
+
+/** Metres per unit of a projected `crs`; null for a geographic one, whose x and y are not lengths. */
+export function gridUnitMeters(crs: string): number | null {
+  const { projName, to_meter } = new proj4.Proj(crsDefinition(crs)) as InstanceType<typeof proj4.Proj> & { projName?: string; to_meter?: number };
+  return projName === 'longlat' ? null : (to_meter ?? 1);
+}

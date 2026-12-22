@@ -17,6 +17,7 @@ import { DocumentStore } from '../model/store';
 import { readViewFile, serializeView, viewHash } from '../model/viewFile';
 import type { RemoteSource } from '@data-exp-lab/remote';
 import { SceneEngine, type EngineStatus } from '../scene/engine';
+import { clickTarget } from '../scene/clickPick';
 import NavControls from './NavControls.vue';
 import Minimap from './Minimap.vue';
 import AppToolbar from './AppToolbar.vue';
@@ -123,8 +124,8 @@ let shareGeneration = 0;
 const phase = computed(() => status.value?.phase ?? 'loading');
 /**
  * A click (not a drag) on a hole picks it; Ctrl/Cmd-click adds it or takes it out. A double click
- * on a hole frames it. A click on a point (within a few pixels) shows its row in a card. Clicks
- * elsewhere leave the selection alone: they are how views are turned.
+ * on a hole frames it. A click on a point (within a few pixels) or on a mesh shows its row in a
+ * card. Clicks elsewhere leave the selection alone: they are how views are turned.
  */
 let down: { x: number; y: number } | null = null;
 function viewportPoint(e: MouseEvent): { x: number; y: number } {
@@ -134,35 +135,50 @@ function viewportPoint(e: MouseEvent): { x: number; y: number } {
 function onPointerDown(e: PointerEvent): void {
   down = e.button === 0 ? viewportPoint(e) : null;
 }
-function onPointerUp(e: PointerEvent): void {
+/** Counts clicks, so that a slow pick does not answer for an earlier one. */
+let clicks = 0;
+async function onPointerUp(e: PointerEvent): Promise<void> {
   const start = down;
   down = null;
   if (!start || !engine || e.button !== 0) return;
   const p = viewportPoint(e);
   if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
-  const id = engine.pickHole(p.x, p.y);
-  if (!id) {
-    void showPoint(p);
+  const toggle = e.ctrlKey || e.metaKey;
+  const click = ++clicks;
+  const target = await clickTarget(engine, p.x, p.y);
+  if (click !== clicks || !engine) return;
+  if (target?.kind === 'hole') {
+    pointInfo.value = null;
+    const sel = doc.value.selectedLayers;
+    const { id } = target;
+    actions.set(['selectedLayers'], toggle ? (sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]) : [id]);
     return;
   }
-  pointInfo.value = null;
-  const sel = doc.value.selectedLayers;
-  const toggle = e.ctrlKey || e.metaKey;
-  actions.set(['selectedLayers'], toggle ? (sel.includes(id) ? sel.filter((s) => s !== id) : [...sel, id]) : [id]);
-}
-/** A point clicked on: its layer and what is known of it, shown in a card at the click. */
-const pointInfo = ref<{ label: string; at: { x: number; y: number }; record: [string, string][] } | null>(null);
-async function showPoint(at: { x: number; y: number }): Promise<void> {
-  const hit = await engine?.pickPoint(at.x, at.y);
-  const record = hit && engine?.pointRecord(hit.layer, hit.index);
-  if (!hit || !record) {
+  const record =
+    target?.kind === 'point' ? engine.pointRecord(target.layer, target.index) : target ? engine.featureRecord(target.layer, target.row) : null;
+  if (!target || !record) {
     pointInfo.value = null;
     return;
   }
-  const label = engine?.status.layers.find((l) => l.id === hit.layer)?.label ?? hit.layer;
+  const mesh = target.kind === 'mesh' ? { layer: target.layer, row: target.row } : null;
+  engine.selectFeature(mesh);
+  const label = engine.status.layers.find((l) => l.id === target.layer)?.label ?? target.layer;
   const format = (v: number | string | null): string => (v === null ? '—' : typeof v === 'number' ? String(Number(v.toPrecision(7))) : v);
-  pointInfo.value = { label, at, record: Object.entries(record).map(([k, v]) => [k, format(v)]) };
+  pointInfo.value = { label, at: p, mesh, record: Object.entries(record).map(([k, v]) => [k, format(v)]) };
 }
+/** A point or mesh feature clicked on: its layer and what is known of it, shown in a card at the click. */
+const pointInfo = ref<{ label: string; at: { x: number; y: number }; mesh: { layer: string; row: number } | null; record: [string, string][] } | null>(null);
+// The highlight goes with the card, and the card when the feature is hidden or goes away.
+watch(pointInfo, (info) => {
+  if (!info?.mesh) engine?.selectFeature(null);
+});
+const picked = computed(() => (pointInfo.value?.mesh ? (status.value?.picked ?? null) : null));
+watch(
+  () => status.value?.picked,
+  (now) => {
+    if (!now && pointInfo.value?.mesh) pointInfo.value = null;
+  },
+);
 
 function onDoubleClick(e: MouseEvent): void {
   if (!engine) return;
@@ -704,7 +720,7 @@ onBeforeUnmount(() => {
             v-if="pointInfo"
             class="point-info"
             :style="{ left: `${pointInfo.at.x + 12}px`, top: `${pointInfo.at.y + 12}px` }"
-            aria-label="Picked point"
+            :aria-label="pointInfo.mesh ? 'Picked feature' : 'Picked point'"
             @keydown.esc="pointInfo = null"
           >
             <header>
@@ -717,6 +733,14 @@ onBeforeUnmount(() => {
                 <dd>{{ v }}</dd>
               </template>
             </dl>
+            <div v-if="picked && picked.detail !== 'unavailable'" class="detail">
+              <button v-if="picked.detail === 'simplified'" type="button" @click="void engine?.showFullDetail(picked.layer, picked.row)">Full detail</button>
+              <button v-else type="button" @click="engine?.showSimplified(picked.layer, picked.row)">
+                {{ picked.detail === 'loading' ? 'Cancel' : 'Simplified' }}
+              </button>
+              <span v-if="picked.detail === 'loading'" role="status">Loading full detail…</span>
+              <p v-if="picked.error" class="error">Full detail failed: {{ picked.error }}</p>
+            </div>
           </aside>
           <div v-if="phase === 'ready' && status" class="overlay-right">
             <NavControls
@@ -964,6 +988,18 @@ onBeforeUnmount(() => {
 .point-info dd {
   margin: 0;
   font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.point-info .detail {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.35rem;
+}
+.point-info .error {
+  margin: 0;
+  width: 100%;
   overflow-wrap: anywhere;
 }
 .overlay-right {

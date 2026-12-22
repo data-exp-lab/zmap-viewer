@@ -71,8 +71,11 @@ function rowOf(layer: EngineStatus['layers'][number]): Row | null {
   if (!s) return null;
   const remote = props.status.remote[layer.id]?.state;
   const busy = layer.data === 'loading' || remote?.status === 'loading' || remote?.status === 'planning';
-  const error = layer.data === 'error' ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
-  return { layer, visible: s.visible, busy, error, stacked: Boolean(props.doc.stacks[layer.id]?.length) };
+  // A layer read feature by feature can be drawn in part and still have failed.
+  const error = layer.data === 'error' || layer.progress ? layer.error : remote?.status === 'error' ? (remote.error ?? 'error') : '';
+  const reading = layer.progress?.active ? layer.progress : null;
+  const progress = reading ? `${reading.done} of ${reading.total}` : '';
+  return { layer, visible: s.visible, busy: busy || reading !== null, error, progress, stacked: Boolean(props.doc.stacks[layer.id]?.length) };
 }
 
 /** The groups a person made: shown first, and their layers are not listed again under their origin. */

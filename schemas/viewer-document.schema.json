@@ -509,7 +509,7 @@
     "meshLayer": {
       "type": "object",
       "description": "Triangle surfaces and bodies (one feature per row of the layer's table), colored alike, by elevation, or by a column of the table.",
-      "required": ["kind", "visible", "opacity", "color", "colorMode", "property", "colormap", "range"],
+      "required": ["kind", "visible", "opacity", "color", "colorMode", "property", "colormap", "range", "filter"],
       "additionalProperties": false,
       "properties": {
         "kind": { "const": "mesh" },
@@ -532,8 +532,39 @@
             { "type": "null" },
             { "type": "array", "items": { "type": "number" }, "minItems": 2, "maxItems": 2 }
           ]
+        },
+        "filter": {
+          "description": "Only the features that meet every condition are shown; null for all. A condition on a column the layer's table does not have, or of another type, matches everything.",
+          "oneOf": [
+            { "type": "null" },
+            { "type": "array", "items": { "$ref": "#/$defs/meshCondition" }, "maxItems": 8 }
+          ]
         }
       }
+    },
+    "meshCondition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "description": "A category column's value is one of these.",
+          "required": ["property", "values"],
+          "additionalProperties": false,
+          "properties": {
+            "property": { "type": "string", "maxLength": 500 },
+            "values": { "type": "array", "items": { "type": "string", "maxLength": 500 }, "maxItems": 100000 }
+          }
+        },
+        {
+          "type": "object",
+          "description": "A numeric column's value lies in this range, ends included; null leaves an end open.",
+          "required": ["property", "range"],
+          "additionalProperties": false,
+          "properties": {
+            "property": { "type": "string", "maxLength": 500 },
+            "range": { "type": "array", "items": { "type": ["number", "null"] }, "minItems": 2, "maxItems": 2 }
+          }
+        }
+      ]
     }
   }
 }

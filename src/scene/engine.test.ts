@@ -3,14 +3,20 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { gridExtent } from '@data-exp-lab/formats';
+import { gridExtent, HOLE_SCHEMAS } from '@data-exp-lab/formats';
+import { createSceneTransform, crsDefinition } from '@data-exp-lab/geo';
+import { rowRecord } from '@data-exp-lab/tables';
+import { layerTables } from '../data/layerTables';
 import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
+import { dbfBytes as textDbfBytes } from '../data/__fixtures__/dbf';
 import { loadDataset, type Fetch } from '../data/dataset';
-import { dbfBytes, multipatchShp } from '../data/__fixtures__/shapefileBytes';
+import { fakeWorkers } from '../data/__fixtures__/meshWorkers';
+import { dbfBytes, multipatchShp, shxBytes } from '../data/__fixtures__/shapefileBytes';
 import { pointTableType } from '../data/pointTable';
 import { PALETTE } from '../data/palette';
-import { shapefileMeshType } from '../data/shapefileMesh';
+import { createShapefileMeshType, shapefileMeshType } from '../data/shapefileMesh';
+import { parseRange } from '../data/range';
 import { DocumentStore } from '../model/store';
 import { emptyDocument } from '../model/document';
 import type { LayerData, MeshFeature } from '@data-exp-lab/layers';
@@ -29,7 +35,8 @@ vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
           delete: () => {},
           getRenderer: () => renderer,
           getRenderWindow: () => ({ render: () => {} }),
-          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600] }),
+          // Seen from the south, a pixel to 10 units, so that picking has a screen to work on.
+          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600], worldToDisplay: (x: number, _y: number, z: number) => [(x - 400000) / 10, z / 10 + 400, 0] }),
           getInteractor: () => ({ getInteractorStyle: () => ({ onStartInteractionEvent: subscribe, onEndInteractionEvent: subscribe }) }),
         };
       },
@@ -48,13 +55,14 @@ const textFetch =
     return body === undefined ? new Response(null, { status: 404 }) : new Response(body);
   };
 
-async function open(fetch: Fetch): Promise<SceneEngine> {
-  const engine = new SceneEngine({} as HTMLElement, {
+async function open(fetch: Fetch, meshType = shapefileMeshType): Promise<SceneEngine> {
+  const engine = new SceneEngine({ getBoundingClientRect: () => ({ width: 800, height: 600 }) } as HTMLElement, {
     store: new DocumentStore(emptyDocument()),
     baseUrl: BASE,
     fetch,
     sources: [],
-    dataTypes: [pointTableType, shapefileMeshType],
+    dataTypes: [pointTableType, meshType],
+    holeSchemas: HOLE_SCHEMAS,
     navigation: 'trackball',
   });
   await engine.load();
@@ -217,5 +225,270 @@ describe('a multipatch shapefile split into layers', () => {
     expect(layers.c).toMatchObject({ colorMode: 'property', property: 'NAME' });
     expect(engine.dataRecord('b', 0)).toEqual({ NAME: 'b' });
     engine.dispose();
+  });
+});
+
+describe('a multipatch shapefile read feature by feature', () => {
+  const shp = multipatchShp(
+    [0, 1, 2].map((k) => [{ type: 6, points: [[400000 + 100 * k, 4400000, -10], [400050 + 100 * k, 4400000, 0], [400000 + 100 * k, 4400050, 20]] }]),
+  ) as Uint8Array<ArrayBuffer>;
+  const files: Record<string, string | Uint8Array<ArrayBuffer>> = {
+    'layout.json': JSON.stringify({
+      crs: 'EPSG:26916',
+      surfaces: [],
+      data: [{ id: 'faults', label: 'Faults', type: 'shapefile-mesh', files: ['f.shp', 'f.shx', 'f.dbf'], options: { simplify: 50 } }],
+    }),
+    'f.shp': shp,
+    'f.shx': shxBytes(shp) as Uint8Array<ArrayBuffer>,
+    'f.dbf': dbfBytes([['NAME', 'C', 4]], [['a'], ['b'], ['c']]) as Uint8Array<ArrayBuffer>,
+  };
+
+  it('stops while hidden, reads the rest when shown, and frames all of it from the start', async () => {
+    let records = 0;
+    let release = (): void => {};
+    /** Holds the second record's request until the test lets it go. */
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const fetch: Fetch = async (url, init) => {
+      const body = files[url.slice(BASE.length)];
+      if (body === undefined) return new Response(null, { status: 404 });
+      const range = typeof body === 'string' ? null : parseRange(init?.headers?.Range, body.length);
+      if (typeof body === 'string' || range === null || range === 'unsatisfiable') return new Response(body);
+      if (range.start >= 100 && ++records === 2) await held;
+      return new Response(body.slice(range.start, range.end + 1), { status: 206, headers: { 'content-range': `bytes ${range.start}-${range.end}/${body.length}` } });
+    };
+    const type = createShapefileMeshType({ createWorker: fakeWorkers().createWorker, workers: 1, maxBytesInFlight: 1, rangeBytes: 1 });
+    const engine = await open(fetch, type);
+    const layer = () => engine.status.layers.find((l) => l.id === 'faults')!;
+    const show = (visible: boolean) => engine['store'].apply([{ path: ['layers', 'faults', 'visible'], value: visible }], 'test');
+    const actors = () => engine['grw'].getRenderer().getActors().length;
+
+    await vi.waitFor(() => expect(layer().progress).toEqual({ done: 1, total: 3, active: true }));
+    expect(engine.dataTable('faults')!.rows).toBe(3);
+    expect(layer().mesh).toMatchObject({ features: 1, zRange: [-10, 20] });
+    expect(engine.layerExtents()[0].box).toEqual([400000, 400250, 4400000, 4400050]);
+    expect(actors()).toBe(1);
+
+    show(false);
+    expect(layer().progress).toEqual({ done: 1, total: 3, active: false });
+    release();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(layer().mesh!.features).toBe(1);
+
+    show(true);
+    await vi.waitFor(() => expect(layer().progress).toEqual({ done: 3, total: 3, active: false }));
+    expect(layer().mesh!.features).toBe(3);
+    expect(actors()).toBe(3);
+    // One record before hiding, one aborted, and the two still missing.
+    expect(records).toBe(4);
+    expect([0, 1, 2].map((i) => engine.dataRecord('faults', i)!.NAME).sort()).toEqual(['a', 'b', 'c']);
+    engine.dispose();
+  });
+});
+
+describe('filtering and full detail of a simplified mesh layer', () => {
+  /** A flat sheet of 4 by 4 squares, which simplifies to fewer than its 32 triangles. */
+  const sheet = (x: number) => {
+    const at = (i: number, j: number): [number, number, number] => [x + 10 * i, 4400000 + 10 * j, -10];
+    const points: [number, number, number][] = [];
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) points.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    return [{ type: 6, points }];
+  };
+  const shp = multipatchShp([0, 1, 2].map((k) => sheet(400000 + 100 * k))) as Uint8Array<ArrayBuffer>;
+  const files: Record<string, string | Uint8Array<ArrayBuffer>> = {
+    'layout.json': JSON.stringify({
+      crs: 'EPSG:26916',
+      surfaces: [],
+      data: [{ id: 'faults', label: 'Faults', type: 'shapefile-mesh', files: ['f.shp', 'f.shx', 'f.dbf'], options: { simplify: 1 } }],
+    }),
+    'f.shp': shp,
+    'f.shx': shxBytes(shp) as Uint8Array<ArrayBuffer>,
+    'f.dbf': dbfBytes([['NAME', 'C', 4]], [['a'], ['b'], ['c']]) as Uint8Array<ArrayBuffer>,
+  };
+
+  async function scene() {
+    const control = { fail: false, hold: null as Promise<void> | null };
+    const fetch: Fetch = async (url, init) => {
+      const body = files[url.slice(BASE.length)];
+      if (body === undefined) return new Response(null, { status: 404 });
+      const range = typeof body === 'string' ? null : parseRange(init?.headers?.Range, body.length);
+      if (typeof body === 'string' || range === null || range === 'unsatisfiable') return new Response(body);
+      if (range.start >= 100) {
+        if (control.fail) return new Response(null, { status: 500 });
+        await control.hold;
+      }
+      return new Response(body.slice(range.start, range.end + 1), { status: 206, headers: { 'content-range': `bytes ${range.start}-${range.end}/${body.length}` } });
+    };
+    const type = createShapefileMeshType({ createWorker: fakeWorkers().createWorker, workers: 1, rangeBytes: 1 });
+    const engine = await open(fetch, type);
+    const layer = () => engine.status.layers.find((l) => l.id === 'faults')!;
+    const set = (key: string, value: unknown) => engine['store'].apply([{ path: ['layers', 'faults', key], value }], 'test');
+    const visible = () => engine['grw'].getRenderer().getActors().map((a) => a.getVisibility()).filter(Boolean).length;
+    const read = () => vi.waitFor(() => expect(layer().progress).toEqual({ done: 3, total: 3, active: false }));
+    return { engine, control, layer, set, visible, read };
+  }
+  const only = (...values: string[]) => [{ property: 'NAME', values }];
+
+  it('applies the filter to features that arrive after it', async () => {
+    const { engine, control, layer, set, visible, read } = await scene();
+    let release = (): void => {};
+    control.hold = new Promise((resolve) => (release = resolve));
+    set('filter', only('b'));
+    release();
+    await read();
+    expect(layer().mesh).toMatchObject({ features: 3, shown: 1, unknownFilter: [] });
+    expect(visible()).toBe(1);
+    set('filter', [{ property: 'GONE', values: ['b'] }]);
+    expect(layer().mesh).toMatchObject({ shown: 3, unknownFilter: ['GONE'] });
+    expect(visible()).toBe(3);
+    engine.dispose();
+  });
+
+  it('replaces the picked feature with the published one and puts it back', async () => {
+    const { engine, layer, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 1 });
+    expect(engine.status.picked).toEqual({ layer: 'faults', row: 1, detail: 'simplified', error: '' });
+    expect(engine.featureRecord('faults', 1)).toEqual({ NAME: 'b' });
+    const done = engine.showFullDetail('faults', 1);
+    expect(engine.status.picked!.detail).toBe('loading');
+    await done;
+    expect(engine.status.picked!.detail).toBe('full');
+    expect(layer().mesh!.triangles).toBeGreaterThan(simplified);
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(3);
+    engine.showSimplified('faults', 1);
+    expect(engine.status.picked!.detail).toBe('simplified');
+    expect(layer().mesh!.triangles).toBe(simplified);
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(3);
+    engine.dispose();
+  });
+
+  it('keeps the simplified mesh when the request fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { engine, control, layer, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 0 });
+    control.fail = true;
+    await engine.showFullDetail('faults', 0);
+    expect(engine.status.picked).toMatchObject({ detail: 'simplified', error: 'HTTP 500' });
+    expect(layer().mesh!.triangles).toBe(simplified);
+    warn.mockRestore();
+    engine.dispose();
+  });
+
+  it.each([
+    ['the layer is hidden', 'visible', false],
+    ['the feature is filtered out', 'filter', only('b')],
+  ])('cancels a request and drops the pick when %s', async (_name, key, value) => {
+    const { engine, control, layer, set, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 0 });
+    let release = (): void => {};
+    control.hold = new Promise((resolve) => (release = resolve));
+    const done = engine.showFullDetail('faults', 0);
+    set(key, value);
+    expect(engine.status.picked).toBeNull();
+    release();
+    await done;
+    expect(layer().mesh!.triangles).toBe(simplified);
+    expect(engine['detail'].state('faults', 0)).toBe('simplified');
+    engine.dispose();
+  });
+});
+
+describe('angled holes', () => {
+  const crs = 'EPSG:26916';
+
+  async function openAngled(): Promise<{ engine: SceneEngine; collar: [number, number] }> {
+    const transform = await createSceneTransform(crsDefinition(crs));
+    const [lon, lat] = transform.sceneToLonLat(401000, 4402000);
+    const files: Record<string, string> = {
+      'layout.json': JSON.stringify({ crs, surfaces: [], holes: [{ id: 'h', label: 'Holes', files: ['c.csv', 's.csv', 'u.csv'] }] }),
+      'c.csv': `hole,lat,lon,elevation\nA,${lat},${lon},0\n`,
+      // East at 45 degrees throughout.
+      's.csv': 'hole,depth,azimuth,inclination\nA,0,90,-45\n',
+      'u.csv': 'hole,from,to,unit\nA,0,3000,clay\nA,0,10,till\n',
+    };
+    const engine = await open(textFetch((p) => files[p]));
+    expect(engine.status.error).toBe('');
+    await vi.waitFor(() => expect(engine.status.layers.find((l) => l.id === 'h:A')!.data).toBe('ready'));
+    return { engine, collar: [401000, 4402000] };
+  }
+
+  const drop = 3000 * Math.SQRT1_2;
+  const reach = drop * 0.3048;
+
+  it('are framed, mapped, picked and tabled along their paths', async () => {
+    const { engine, collar } = await openAngled();
+    const [x, y] = collar;
+
+    const bounds = engine.sceneInfo()!.bounds;
+    expect(bounds[0]).toBeCloseTo(x, 1);
+    expect(bounds[1]).toBeCloseTo(x + reach, 1);
+    expect(bounds[4]).toBeCloseTo(-drop);
+
+    const [extent] = engine.layerExtents();
+    expect(extent.box[1] - extent.box[0]).toBeCloseTo(reach, 1);
+    expect(extent.line).toHaveLength(2);
+
+    // Near the bottom, far from the collar on screen.
+    const ve = engine['store'].doc.scene.verticalExaggeration;
+    const screen = (dx: number, z: number): [number, number] => [(x + dx - 400000) / 10, 600 - ((z * ve) / 10 + 400)];
+    expect(engine.pickHole(...screen(0.9 * reach, -0.9 * drop))).toBe('h:A');
+    expect(engine.pickHole(...screen(0, -0.9 * drop))).toBeNull();
+
+    const jump = vi.spyOn(engine['motion'], 'jumpTo').mockImplementation(() => {});
+    engine.frameLayers(['h:A']);
+    const [{ focalPoint }] = jump.mock.calls[0];
+    expect(focalPoint[0]).toBeCloseTo(x + reach / 2, 0);
+    expect(focalPoint[1]).toBeCloseTo(y, 0);
+    expect(focalPoint[2]).toBeCloseTo((-drop * ve) / 2, 0);
+
+    const table = layerTables(engine.tableSource()).find((t) => t.name === 'h_lithology')!.table();
+    const row = rowRecord(table, 1);
+    expect(row.x).toBeCloseTo(x, 1);
+    expect(row.y).toBeCloseTo(y, 1);
+    expect(row.z_from).toBeCloseTo(0);
+    expect(row.z_to).toBeCloseTo(-drop);
+    engine.dispose();
+  });
+});
+
+describe('a dataset with a dBASE hole set', () => {
+  const utm = (zone: number): string => `+proj=utm +zone=${zone} +datum=WGS84 +units=m +no_defs`;
+  const HEADER = ['HoleID', 'FromFt', 'ToFt', 'Azimuth', 'Inclinatio', 'TopElevati', 'Easting', 'Northing'];
+  const GEOSTORM = ['api', 'fmtop', 'fmbase', 'a', 'b', 'ELEV_FT', 'UTM_X', 'UTM_Y'];
+  const ROWS = [['A', '0', '100', '90', '-45', '600', '500000', '4400000']];
+
+  /** The CRS the set was read in, and the hole's longitude. */
+  async function placed(set: { crs?: string }, prj: string | null, header = HEADER): Promise<[string | null | undefined, number]> {
+    const layout = {
+      crs: utm(16),
+      surfaces: [],
+      holes: [{ id: 'h', label: 'H', files: ['h.dbf', ...(prj ? ['h.prj'] : [])], ...set }],
+    };
+    const contents: Record<string, string | Uint8Array> = { 'layout.json': JSON.stringify(layout), 'h.dbf': textDbfBytes(header, ROWS) };
+    if (prj) contents['h.prj'] = prj;
+    const engine = await open(async (url) => {
+      const body = contents[url.slice(BASE.length)];
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body as BodyInit);
+    });
+    const crs = engine.status.layers.find((l) => l.id === 'h:A')?.hole?.crs;
+    const [{ hole }] = engine.holes();
+    engine.dispose();
+    return [crs, hole.lon];
+  }
+
+  it("reads x and y in the layout's crs, else the .prj, else the schema's, else the scene's", async () => {
+    // A UTM zone's central meridian is at easting 500000.
+    expect(await placed({ crs: utm(14) }, utm(15))).toEqual([utm(14), expect.closeTo(-99)]);
+    expect(await placed({}, utm(15))).toEqual([utm(15), expect.closeTo(-93)]);
+    expect(await placed({}, utm(15), GEOSTORM)).toEqual([utm(15), expect.closeTo(-93)]);
+    expect((await placed({}, null, GEOSTORM))[0]).toBe('EPSG:26916');
+    expect(await placed({}, null)).toEqual([utm(16), expect.closeTo(-87)]);
   });
 });

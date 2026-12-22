@@ -9,11 +9,11 @@ export type HoleColoring =
   | { kind: 'number'; values: HoleValues; samples: boolean; colormap: ColormapName; range: [number, number] }
   | { kind: 'category'; values: HoleValues; colors: ReadonlyMap<string, string> };
 
-/** Geometry of one hole's values, in feet below the collar: segments as point pairs, with what colors them. */
+/** Geometry of one hole's values, as measured depths in feet along the hole, with what colors them. */
 export interface HoleGeometry {
-  /** Depths of the points, two per segment for intervals, one per sample for samples. */
+  /** Depths of the points: the ends of each interval or the samples, plus any bends between. */
   depths: Float64Array;
-  /** Line cells: for intervals, one per interval; for samples, one polyline. */
+  /** Polyline cells: for intervals, one per interval; for samples, one in all. */
   cells: Uint32Array;
   /** Per point (samples) or per cell (intervals), when colored by number. */
   scalars?: Float32Array;
@@ -22,27 +22,46 @@ export interface HoleGeometry {
   perPoint: boolean;
 }
 
-/** The geometry for a coloring; exported for tests. */
-export function holeGeometry(coloring: HoleColoring): HoleGeometry | null {
+/**
+ * The geometry for a coloring; exported for tests. `bends` are the depths, in order, where the hole
+ * changes direction: values get extra points there, so that they follow it.
+ */
+export function holeGeometry(coloring: HoleColoring, bends: readonly number[] = []): HoleGeometry | null {
   if (coloring.kind === 'none') return null;
   const { from, to } = coloring.values;
   const n = from.length;
   if (n === 0) return null;
   if (coloring.kind === 'number' && coloring.samples) {
     if (n < 2) return null;
-    const cells = new Uint32Array(n + 1);
-    cells[0] = n;
-    for (let k = 0; k < n; k++) cells[k + 1] = k;
-    return { depths: Float64Array.from(from), cells, scalars: Float32Array.from(coloring.values.numbers!), perPoint: true };
+    const numbers = coloring.values.numbers!;
+    const depths = [from[0]];
+    const scalars = [numbers[0]];
+    let b = 0;
+    for (let k = 1; k < n; k++) {
+      while (b < bends.length && bends[b] <= from[k - 1]) b++;
+      for (; b < bends.length && bends[b] < from[k]; b++) {
+        const t = (bends[b] - from[k - 1]) / (from[k] - from[k - 1]);
+        depths.push(bends[b]);
+        scalars.push(numbers[k - 1] + t * (numbers[k] - numbers[k - 1]));
+      }
+      depths.push(from[k]);
+      scalars.push(numbers[k]);
+    }
+    const cells = new Uint32Array(depths.length + 1);
+    cells[0] = depths.length;
+    for (let k = 0; k < depths.length; k++) cells[k + 1] = k;
+    return { depths: Float64Array.from(depths), cells, scalars: Float32Array.from(scalars), perPoint: true };
   }
-  const depths = new Float64Array(2 * n);
-  const cells = new Uint32Array(3 * n);
+  const depths: number[] = [];
+  // One cell per interval, however many points it takes, so that it keeps one color.
+  const cells: number[] = [];
   for (let k = 0; k < n; k++) {
-    depths[2 * k] = from[k];
-    depths[2 * k + 1] = to[k];
-    cells.set([2, 2 * k, 2 * k + 1], 3 * k);
+    const points = [from[k], ...bends.filter((d) => d > from[k] && d < to[k]), to[k]];
+    cells.push(points.length, ...points.map((_, i) => depths.length + i));
+    depths.push(...points);
   }
-  if (coloring.kind === 'number') return { depths, cells, scalars: Float32Array.from(coloring.values.numbers!), perPoint: false };
+  const geometry = { depths: Float64Array.from(depths), cells: Uint32Array.from(cells), perPoint: false };
+  if (coloring.kind === 'number') return { ...geometry, scalars: Float32Array.from(coloring.values.numbers!) };
   const rgb = new Uint8Array(3 * n);
   const missing = hexToRgb(MISSING_COLOR);
   coloring.values.categories!.forEach((c, k) => {
@@ -50,5 +69,5 @@ export function holeGeometry(coloring: HoleColoring): HoleGeometry | null {
     const [r, g, b] = color ? hexToRgb(color) : missing;
     rgb.set([Math.round(r * 255), Math.round(g * 255), Math.round(b * 255)], 3 * k);
   });
-  return { depths, cells, rgb, perPoint: false };
+  return { ...geometry, rgb };
 }

@@ -11,6 +11,9 @@ import { featureColor, meshBounds, meshTriangle, orientTriangles, triangleCount,
 import { applyColormap, applyElevationRange, buildElevationLut } from './colorMap.ts';
 import type { Bounds, SceneLayer, Vec3 } from './surface.ts';
 
+/** The color of the highlighted feature. */
+export const HIGHLIGHT_COLOR = '#ffd400';
+
 export interface MeshLayerOptions {
   /** Called when features add or take out actors, so that whoever holds the renderer can follow. */
   onActorsChanged?: (added: vtkActor[], removed: vtkActor[]) => void;
@@ -39,7 +42,12 @@ export class MeshLayer implements SceneLayer {
   /** The colormap of elevation and numeric coloring, for legends. */
   readonly lut: vtkColorTransferFunction;
 
+  /** The part drawn of each feature, by row. */
   private readonly parts = new Map<number, Part>();
+  /** The layer's own parts of the features drawn in more detail, kept to go back to. */
+  private readonly own = new Map<number, Part>();
+  private keeps: ((row: number) => boolean) | null = null;
+  private highlighted: number | null = null;
   private readonly onActorsChanged: MeshLayerOptions['onActorsChanged'];
   private coloring: MeshColoring = { kind: 'color', color: '#b8a98c' };
   private visible = true;
@@ -68,9 +76,21 @@ export class MeshLayer implements SceneLayer {
     return n;
   }
 
+  /** How many features the filter leaves shown. */
+  get shownCount(): number {
+    let n = 0;
+    for (const row of this.parts.keys()) if (this.isShown(row)) n++;
+    return n;
+  }
+
+  /** Whether the filter shows the feature at this row (whether or not the layer is visible). */
+  isShown(row: number): boolean {
+    return this.keeps?.(row) ?? true;
+  }
+
   /** Bounds of every feature in scene coordinates, elevations in feet before vertical exaggeration. */
   get dataBounds(): Bounds {
-    return unionBounds([...this.parts.values()].map((p) => p.bounds));
+    return unionBounds([...this.parts].map(([row, p]) => (this.own.get(row) ?? p).bounds));
   }
 
   /** Smallest and largest elevation drawn, feet; null while there is nothing. */
@@ -86,8 +106,9 @@ export class MeshLayer implements SceneLayer {
 
   /** Adds the feature, or replaces the one with its row. */
   setFeature(feature: MeshFeature): void {
+    if ((this.own.get(feature.row) ?? this.parts.get(feature.row))?.feature === feature) return;
+    this.setDetail(feature.row, null);
     const old = this.parts.get(feature.row);
-    if (old?.feature === feature) return;
     if (old) this.parts.delete(feature.row);
     const part = this.makePart(feature);
     this.parts.set(feature.row, part);
@@ -96,11 +117,42 @@ export class MeshLayer implements SceneLayer {
   }
 
   removeFeature(row: number): void {
+    this.setDetail(row, null);
     const part = this.parts.get(row);
     if (!part) return;
     this.parts.delete(row);
     this.onActorsChanged?.([], [part.actor]);
     MeshLayer.release(part);
+  }
+
+  /**
+   * Draws `mesh` in place of the feature's own, or its own again with null. Its own is kept, and
+   * still gives the layer's bounds.
+   */
+  setDetail(row: number, mesh: MeshFeature['mesh'] | null): void {
+    const drawn = this.parts.get(row);
+    const kept = this.own.get(row);
+    if (!drawn || (!mesh && !kept)) return;
+    const next = mesh ? this.makePart({ row, mesh }) : kept!;
+    if (mesh) this.own.set(row, kept ?? drawn);
+    else this.own.delete(row);
+    this.parts.set(row, next);
+    this.onActorsChanged?.([next.actor], [drawn.actor]);
+    // What was drawn is released unless it is the feature's own, which is kept or drawn again.
+    if (kept && drawn !== kept) MeshLayer.release(drawn);
+  }
+
+  /** Hides the features `keeps` rejects, now and as they are added; null shows all. */
+  setFilter(keeps: ((row: number) => boolean) | null): void {
+    this.keeps = keeps;
+    for (const p of this.allParts()) this.applyVisibility(p);
+  }
+
+  /** Marks the feature at `row` in {@link HIGHLIGHT_COLOR}; null marks none. */
+  setHighlight(row: number | null): void {
+    if (row === this.highlighted) return;
+    this.highlighted = row;
+    for (const p of this.allParts()) this.applyColoring(p);
   }
 
   /** Draws exactly `features`: those already drawn stay as they are, others are added or taken out. */
@@ -117,7 +169,7 @@ export class MeshLayer implements SceneLayer {
       const [lo, hi] = coloring.range;
       applyElevationRange(this.lut, lo, hi > lo ? hi : lo + 1);
     }
-    for (const part of this.parts.values()) this.applyColoring(part);
+    for (const part of this.allParts()) this.applyColoring(part);
   }
 
   /** The color feature `row` is drawn in, 0–1, or null where its vertices are colored by elevation or it is not drawn. */
@@ -129,17 +181,17 @@ export class MeshLayer implements SceneLayer {
 
   setVisible(visible: boolean): void {
     this.visible = visible;
-    for (const p of this.parts.values()) p.actor.setVisibility(visible);
+    for (const p of this.allParts()) this.applyVisibility(p);
   }
 
   setOpacity(opacity: number): void {
     this.opacity = opacity;
-    for (const p of this.parts.values()) p.actor.getProperty().setOpacity(opacity);
+    for (const p of this.allParts()) p.actor.getProperty().setOpacity(opacity);
   }
 
   setZScale(scale: number): void {
     this.zScale = scale;
-    for (const p of this.parts.values()) MeshLayer.place(p, scale);
+    for (const p of this.allParts()) MeshLayer.place(p, scale);
   }
 
   /** No-op: meshes keep their own color scales. */
@@ -159,10 +211,19 @@ export class MeshLayer implements SceneLayer {
 
   dispose(): void {
     const actors = this.actors;
-    for (const p of this.parts.values()) MeshLayer.release(p);
+    for (const p of this.allParts()) MeshLayer.release(p);
     this.parts.clear();
+    this.own.clear();
     if (actors.length) this.onActorsChanged?.([], actors);
     this.lut.delete();
+  }
+
+  private allParts(): Part[] {
+    return [...this.parts.values(), ...this.own.values()];
+  }
+
+  private applyVisibility(part: Part): void {
+    part.actor.setVisibility(this.visible && this.isShown(part.feature.row));
   }
 
   private makePart(feature: MeshFeature): Part {
@@ -179,13 +240,13 @@ export class MeshLayer implements SceneLayer {
     mapper.setInputData(polyData);
     const actor = vtkActor.newInstance();
     actor.setMapper(mapper);
-    actor.setVisibility(this.visible);
     const property = actor.getProperty();
     property.setOpacity(this.opacity);
     property.setAmbient(0.15);
     property.setDiffuse(0.85);
     const part: Part = { feature, actor, mapper, polyData, bounds: meshBounds(feature.mesh), elevations: null };
     MeshLayer.place(part, this.zScale);
+    this.applyVisibility(part);
     this.applyColoring(part);
     return part;
   }
@@ -193,6 +254,11 @@ export class MeshLayer implements SceneLayer {
   private applyColoring(part: Part): void {
     const { mapper, polyData, actor } = part;
     const c = this.coloring;
+    if (part.feature.row === this.highlighted) {
+      mapper.setScalarVisibility(false);
+      actor.getProperty().setColor(...hexToRgb(HIGHLIGHT_COLOR));
+      return;
+    }
     if (c.kind === 'elevation') {
       if (!part.elevations) {
         const { positions, origin } = part.feature.mesh;

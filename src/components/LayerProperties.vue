@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CRS_CHOICES } from '../geo/crsChoices';
+import { crsLabel } from '../geo/sceneCrs';
 import { computed } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import { coerceSetting, type RemoteSource } from '@data-exp-lab/remote';
@@ -8,6 +9,7 @@ import { categoryColors, type ColormapName, COLORMAPS, FLAT_TARGET_ID } from '@d
 import { buildElevationLut, cssGradient } from '@data-exp-lab/layers/vtk';
 import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
+import MeshFilter from './MeshFilter.vue';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
 import type { PanelActions } from '../plugins/types';
 
@@ -180,6 +182,12 @@ function showAllHoles(): void {
   props.actions.apply(setOnLayers(setHoles.value.map((l) => l.id), 'visible', true));
 }
 
+/** The one selected mesh layer whose data is in, with its filter. */
+const filtered = computed(() => {
+  const s = single.value;
+  return s?.settings.kind === 'mesh' && s.layer.mesh ? { id: s.layer.id, mesh: s.layer.mesh, filter: s.settings.filter } : null;
+});
+
 const widthRange = computed(() => (holes.value.length === selected.value.length ? HOLE_WIDTH_RANGE : LINE_WIDTH_RANGE));
 
 const title = computed(() => single.value?.layer.label ?? `${selected.value.length} layers`);
@@ -319,9 +327,17 @@ const dataNote = computed(() => {
   if (layer.data === 'error') return `Unavailable: ${layer.error}`;
   if (layer.data === 'loading') return 'Loading…';
   if (layer.data === 'none' && layer.origin !== 'remote') return 'Loads when first shown.';
-  if (layer.mesh) return `${layer.mesh.features.toLocaleString()} features, ${layer.mesh.triangles.toLocaleString()} triangles.`;
+  if (layer.progress && layer.error) return `Stopped: ${layer.error}`;
+  if (layer.mesh) {
+    const { progress } = layer;
+    const reading =
+      progress && progress.done < progress.total ? `${progress.active ? 'Loading' : 'Loaded'} ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}. ` : '';
+    return `${reading}${layer.mesh.features.toLocaleString()} features, ${layer.mesh.triangles.toLocaleString()} triangles.`;
+  }
   return '';
 });
+const WARNINGS_SHOWN = 10;
+const layerWarnings = computed(() => single.value?.layer.warnings ?? []);
 </script>
 
 <template>
@@ -468,7 +484,7 @@ const dataNote = computed(() => {
           list="zv-crs-choices"
           spellcheck="false"
           :value="mixed(f.value) || f.value === null ? '' : f.value"
-          :placeholder="mixed(f.value) ? '(mixed)' : setCrs ? `${setCrs} (the set's)` : 'none: choose one'"
+          :placeholder="mixed(f.value) ? '(mixed)' : setCrs ? `${crsLabel(setCrs)} (the set's)` : 'none: choose one'"
           @change="setCrsText(el($event).value)"
         />
         <datalist id="zv-crs-choices">
@@ -516,6 +532,17 @@ const dataNote = computed(() => {
       </label>
     </template>
 
+    <MeshFilter
+      v-if="filtered"
+      :key="filtered.id"
+      :columns="filtered.mesh.columns"
+      :filter="filtered.filter"
+      :shown="filtered.mesh.shown"
+      :total="filtered.mesh.features"
+      :unknown="filtered.mesh.unknownFilter"
+      @change="actions.set(['layers', filtered!.id, 'filter'], $event)"
+    />
+
     <RemoteControls
       v-if="remoteRow"
       :row="remoteRow"
@@ -544,7 +571,11 @@ const dataNote = computed(() => {
     </div>
 
     <template v-if="single">
-      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' }">{{ dataNote }}</p>
+      <p v-if="dataNote" class="note" :class="{ error: single.layer.data === 'error' || (single.layer.progress && single.layer.error) }">{{ dataNote }}</p>
+      <ul v-if="layerWarnings.length" class="note">
+        <li v-for="(w, i) in layerWarnings.slice(0, WARNINGS_SHOWN)" :key="i">{{ w }}</li>
+        <li v-if="layerWarnings.length > WARNINGS_SHOWN">and {{ layerWarnings.length - WARNINGS_SHOWN }} more, in the console</li>
+      </ul>
       <p v-if="single.layer.attribution" class="note">{{ single.layer.attribution }}</p>
       <button v-if="single.layer.origin === 'put'" type="button" class="remove" @click="actions.removeLayer(single.layer.id)">
         Remove layer

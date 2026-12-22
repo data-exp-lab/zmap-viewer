@@ -8,6 +8,8 @@ export interface Row {
   /** Loading, fetching or planning. */
   busy: boolean;
   error: string;
+  /** How many features are in, of a layer still being read. */
+  progress?: string;
   /** Has a modifier stack. */
   stacked?: boolean;
 }
@@ -27,6 +29,7 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
       <span class="label">{{ row.layer.label }}</span>
       <span v-if="row.stacked" class="stacked" title="Has modifiers"><Icon name="modifiers" :size="11" /></span>
     </button>
+    <span v-if="row.progress" class="progress">{{ row.progress }}</span>
     <span v-if="row.busy" class="spinner" aria-label="Loading"></span>
     <span v-else-if="row.error" class="error" :title="row.error" aria-label="Error">!</span>
   </div>
@@ -125,6 +128,12 @@ const checked = (e: Event) => (e.target as HTMLInputElement).checked;
     transform: rotate(360deg);
   }
 }
+.progress {
+  flex: none;
+  font-size: 0.85em;
+  opacity: 0.65;
+}
+
 .stacked {
   display: inline-flex;
   flex: none;

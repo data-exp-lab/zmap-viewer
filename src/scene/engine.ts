@@ -7,15 +7,18 @@ import { FieldAssociations } from '@kitware/vtk.js/Common/DataModel/DataSet/Cons
 import vtkOpenGLHardwareSelector from '@kitware/vtk.js/Rendering/OpenGL/HardwareSelector';
 import type vtkOpenGLRenderWindow from '@kitware/vtk.js/Rendering/OpenGL/RenderWindow';
 import { DATA_BASE_URL, DatasetMissingError, encodePath, loadDataset, type Dataset, type Fetch, type Surface } from '../data/dataset';
-import { csvHeader, findHoleSchema, gridExtent, gridStats, propertySummary, readHoleTables, type Hole, type HoleSchema, type HoleSet, type HoleStatus } from '@data-exp-lab/formats';
-import { lonLatProjector } from '@data-exp-lab/geo';
+import { csvHeader, detectColumns, findHoleSchema, gridExtent, gridStats, holePolyline, holeTableHeader, propertySummary, readHoleTables, type Hole, type HoleSchema, type HoleSet, type HoleStation, type HoleStatus } from '@data-exp-lab/formats';
+import { lonLatProjector, normalizeWkt } from '@data-exp-lab/geo';
 import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
-import { entryDefaults, itemRecord, type DataReadContext, type DataType, type OpenedData } from '../data/dataTypes';
+import { entryDefaults, itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
+import { readHoleFiles } from '../data/holeFiles';
+import { createFullDetail, type DetailState } from './fullDetail';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
-import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import { holeScenePath } from './holePlace';
+import { cellValue, detectRoles, rowRecord, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
 import type { StackStatus } from '../modifiers/stackRunner';
 import type { StackItemKind } from '../modifiers/steps';
@@ -23,14 +26,14 @@ import { pointsFromTable } from '../data/pointTable';
 import { tableToCsv, withLonLat } from '../modifiers/output';
 import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
-import { categoryColors, colorRanges, type DrapeTarget, meshColoring, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment } from '@data-exp-lab/layers';
+import { categoryColors, colorRanges, type DrapeTarget, meshColoring, meshFilter, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
 import { loadSceneCrs, loadSceneTransform } from '../geo/sceneCrs.ts';
-import type { Box } from '@data-exp-lab/core';
+import type { Box, Point2 } from '@data-exp-lab/core';
 import {
   attachNavigation,
   CameraMotion,
@@ -99,6 +102,10 @@ export interface LayerStatus extends LayerInfo {
   points?: PointsStatus;
   /** A mesh layer's size, its table's columns, and what its colors mean; once its data is in. */
   mesh?: MeshStatus;
+  /** A layer whose features arrive one by one: how many are in; `active` while they are being read. */
+  progress?: { done: number; total: number; active: boolean };
+  /** What such a layer could not read, or left out. */
+  warnings?: string[];
 }
 
 export interface MeshStatus {
@@ -112,6 +119,10 @@ export interface MeshStatus {
   legend: Legend | null;
   /** Colored by a category property: each category and its color. */
   categories: { name: string; color: string }[] | null;
+  /** How many of `features` the filter leaves shown. */
+  shown: number;
+  /** Columns the filter names that the table cannot apply, so those conditions hide nothing. */
+  unknownFilter: string[];
 }
 
 export interface PointsStatus {
@@ -136,8 +147,18 @@ export type PickResult =
   | { kind: 'surface'; layer: string; x: number; y: number; z: number; node: { i: number; j: number }; value: number }
   /** A point layer's point, by its index in the layer's latest data. */
   | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number }
-  /** On a mesh's triangle; `feature` is its index in the layer's `features`. */
-  | { kind: 'mesh'; layer: string; x: number; y: number; z: number; feature: number };
+  /** On a mesh's triangle; `feature` is its index in the layer's `features`, `row` its table row. */
+  | { kind: 'mesh'; layer: string; x: number; y: number; z: number; feature: number; row: number };
+
+/** The mesh feature picked in the scene, which is highlighted. */
+export interface PickedFeature {
+  layer: string;
+  row: number;
+  /** 'unavailable' for a layer that draws its features as published. */
+  detail: DetailState | 'unavailable';
+  /** Why full detail was not shown, or empty. */
+  error: string;
+}
 
 /** What the engine derives from the data and the document; the UI shows it but never sets it. */
 export interface EngineStatus {
@@ -162,6 +183,7 @@ export interface EngineStatus {
   stacks: Record<string, StackStatus>;
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
+  picked: PickedFeature | null;
 }
 
 export interface ModifierRuntime {
@@ -202,6 +224,8 @@ export interface EngineOptions {
 export type { NavigationMode };
 
 const VIEW_CHANGED_INTERVAL_MS = 500;
+/** While features arrive, how often the scene is redrawn and the layer's status published. */
+const STREAM_REFRESH_MS = 250;
 const KIND_ORDER = { surface: 0, mesh: 1, image: 2, lines: 3, points: 4, hole: 5 } as const;
 
 /** The bundled lines: one JSON file holds both. */
@@ -234,7 +258,7 @@ interface LayerEntry {
   /** A drilled hole and the set it belongs to. */
   hole?: { hole: Hole; set: HoleSet };
   /** A mesh layer's features and their table. */
-  mesh?: { features: MeshFeature[]; table: ColumnTable | null; columns: ColumnSummary[] };
+  mesh?: { features: MeshFeature[]; table: ColumnTable | null; columns: ColumnSummary[]; unknownFilter: string[] };
   meshStatus?: MeshStatus;
   /** For a layout's `data` entry: its data type, and what it read once loaded. */
   dataType?: DataType;
@@ -243,6 +267,15 @@ interface LayerEntry {
   /** One per entry, so that the data type sees the same one for `extent` and `open`. */
   dataContext?: DataReadContext;
   opened?: OpenedData;
+  /** The reading of `opened.stream`. */
+  stream?: {
+    job: AbortController | null;
+    complete: boolean;
+    done: number;
+    total: number;
+    warnings: string[];
+    refresh?: ReturnType<typeof setTimeout>;
+  };
   /** A point layer's channels and legend, as last published. */
   pointsStatus?: PointsStatus;
   /** Summaries of `points.channels`, kept while those channels are. */
@@ -289,7 +322,11 @@ export class SceneEngine {
     modifiers: {},
     stacks: {},
     extent: null,
+    picked: null,
   };
+
+  private picked: { layer: string; row: number } | null = null;
+  private readonly detail = createFullDetail((layer) => this.detailChanged(layer));
 
   private ready = false;
   private disposed = false;
@@ -314,6 +351,9 @@ export class SceneEngine {
   private readonly keptData = new Map<string, LayerData>();
   /** The coordinate system each hole set's x and y were read in; null when none was given. */
   private readonly holeSetCrs = new WeakMap<HoleSet, string | null>();
+  private crsLoad: Promise<void> | null = null;
+  /** The coordinate system each hole was last placed in. */
+  private readonly placedCrs = new WeakMap<Hole, string | null>();
   /** `base` is the table's own data while a modifier stack's result is shown as `table`. */
   private readonly standalone = new Map<string, StandaloneTable & { origin: 'put' | 'derived'; base?: ColumnTable }>();
   /** Set while a stack's result is being drawn, so the layer's own data is kept. */
@@ -704,6 +744,13 @@ export class SceneEngine {
       dataTable: (id) => this.dataTable(id),
       layerData: (id) => this.layerData(id),
       transform: this.transform,
+      holePath: (hole, set) => {
+        try {
+          return this.holeStations(hole, this.placedCrs.get(hole) ?? this.holeSetCrs.get(set) ?? null);
+        } catch {
+          return null;
+        }
+      },
       tables: [...this.standalone.values()],
     };
   }
@@ -1042,11 +1089,13 @@ export class SceneEngine {
       const view = entry.view;
       if (!view) continue;
       let box: Box | null = null;
+      let line: Point2[] | undefined;
       if (view instanceof HoleLayer) {
-        const [x, y] = view.ends[0];
-        box = [x, x, y, y];
+        const points = view.ends.map(([x, y]): Point2 => [x, y]);
+        box = unionBox(points.map(([x, y]): Box => [x, x, y, y]));
+        if (box && (box[0] !== box[1] || box[2] !== box[3])) line = points;
       } else if (view instanceof MeshLayer) {
-        const b = view.dataBounds;
+        const b = this.meshExtent(entry, view);
         box = b[0] <= b[1] ? [b[0], b[1], b[2], b[3]] : null;
       } else {
         box = unionBox(
@@ -1070,6 +1119,7 @@ export class SceneEngine {
         reference: entry.info.origin === 'bundled',
         box: entry.surface ? gridExtent(entry.surface.grid) : box,
         ...(coverage ? { coverage } : {}),
+        ...(line ? { line } : {}),
       });
     }
     return out.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind]);
@@ -1176,7 +1226,7 @@ export class SceneEngine {
       if (!hit) return null;
       const feature = entry.mesh.features.findIndex((f) => f.row === row);
       const [hx, hy, hz] = hit.point;
-      return { kind: 'mesh', layer: entry.info.id, x: hx, y: hy, z: hz, feature };
+      return { kind: 'mesh', layer: entry.info.id, x: hx, y: hy, z: hz, feature, row };
     }
     return null;
   }
@@ -1199,16 +1249,16 @@ export class SceneEngine {
     const segments: ScreenSegment[] = [];
     for (const e of this.entries.values()) {
       if (!(e.view instanceof HoleLayer) || !e.view.visible) continue;
-      const [top, bottom] = e.view.ends;
-      const a = view.worldToDisplay(top[0], top[1], top[2] * ve, renderer);
-      const b = view.worldToDisplay(bottom[0], bottom[1], bottom[2] * ve, renderer);
-      // Display coordinates run up from the bottom-left, in device pixels.
-      segments.push({
-        id: e.info.id,
-        a: [a[0] / scale, rect.height - a[1] / scale],
-        b: [b[0] / scale, rect.height - b[1] / scale],
-        depth: Math.hypot(top[0] - eye[0], top[1] - eye[1], top[2] * ve - eye[2]),
+      const ends = e.view.ends;
+      const shown = ends.map(([x, y, z]): Point2 => {
+        // Display coordinates run up from the bottom-left, in device pixels.
+        const d = view.worldToDisplay(x, y, z * ve, renderer);
+        return [d[0] / scale, rect.height - d[1] / scale];
       });
+      for (let k = 1; k < ends.length; k++) {
+        const top = ends[k - 1];
+        segments.push({ id: e.info.id, a: shown[k - 1], b: shown[k], depth: Math.hypot(top[0] - eye[0], top[1] - eye[1], top[2] * ve - eye[2]) });
+      }
     }
     return nearestSegment(px, py, segments, tolerance);
   }
@@ -1229,10 +1279,11 @@ export class SceneEngine {
       b[5] = Math.max(b[5], z);
     };
     for (const id of ids) {
-      const view = this.entries.get(id)?.view;
+      const entry = this.entries.get(id);
+      const view = entry?.view;
       if (view instanceof HoleLayer) for (const [x, y, z] of view.ends) grow(x, y, z * ve);
-      else if (view instanceof MeshLayer) {
-        const mb = view.dataBounds;
+      else if (entry && view instanceof MeshLayer) {
+        const mb = this.meshExtent(entry, view);
         if (!(mb[0] <= mb[1])) continue;
         grow(mb[0], mb[2], mb[4] * ve);
         grow(mb[1], mb[3], mb[5] * ve);
@@ -1279,6 +1330,8 @@ export class SceneEngine {
     for (const entry of this.entries.values()) {
       entry.remote?.controller.dispose();
       entry.remote?.outline.dispose();
+      this.stopStream(entry);
+      this.detail.forget(entry.info.id);
       entry.view?.dispose();
     }
     this.entries.clear();
@@ -1311,7 +1364,9 @@ export class SceneEngine {
   }
 
   private removeView(entry: LayerEntry): void {
+    this.stopStream(entry);
     if (!entry.view) return;
+    this.forgetFeatures(entry.info.id);
     const renderer = this.grw.getRenderer();
     for (const actor of entry.view.actors) renderer.removeActor(actor);
     entry.view.dispose();
@@ -1389,12 +1444,11 @@ export class SceneEngine {
         if (!this.transform) throw new Error('holes need the coordinate system');
         const { hole, set } = data;
         entry.hole = { hole, set };
-        const xy = this.placeHole(entry);
-        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, xy, hole.depth));
+        this.attachView(entry, new HoleLayer(entry.info.id, this.sceneOrigin, this.placeHole(entry), hole.depth));
         break;
       }
       case 'mesh': {
-        entry.mesh = { features: data.features, table: data.table, columns: data.table ? data.table.columns.map(summarizeColumn) : [] };
+        entry.mesh = { features: data.features, table: data.table, columns: data.table ? data.table.columns.map(summarizeColumn) : [], unknownFilter: [] };
         let view = entry.view;
         if (!(view instanceof MeshLayer)) {
           const renderer = this.grw.getRenderer();
@@ -1406,8 +1460,10 @@ export class SceneEngine {
           });
           this.attachView(entry, view);
         }
+        // Features replaced by new data are not the ones picked or fetched.
+        this.forgetFeatures(entry.info.id);
         view.setFeatures(data.features);
-        this.applyMeshColoring(entry);
+        this.applyMeshFilter(entry);
         break;
       }
     }
@@ -1484,7 +1540,7 @@ export class SceneEngine {
     }
     /** Why some data gave no extent. */
     const problems: string[] = [];
-    const holeSets = await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(hs, problems)));
+    const holeSets = await Promise.all((dataset.layout.holes ?? []).map((hs) => this.loadHoleSet(dataset, hs, problems)));
     if (this.disposed) return;
     for (const d of dataset.layout.data ?? []) this.registerData(dataset.layout, d);
     const surfaces = dataset.surfaces;
@@ -1546,8 +1602,9 @@ export class SceneEngine {
       if (!set) continue;
       for (const hole of set.holes) {
         try {
-          const [x, y] = this.holePosition(hole, this.holeSetCrs.get(set) ?? null);
-          holes.push({ x, y, collar: hole.elevation ?? 0, depth: hole.depth });
+          const path = this.holeStations(hole, this.holeSetCrs.get(set) ?? null);
+          const collar = hole.elevation ?? 0;
+          holes.push(holePolyline({ path }, 0, hole.depth).map(([x, y, down]): Vec3 => [x, y, collar - down]));
         } catch (err) {
           problems.push(err instanceof Error ? err.message : String(err));
         }
@@ -1561,26 +1618,27 @@ export class SceneEngine {
   }
 
   /**
-   * Reads a dataset's hole set (its CSVs are small) and registers each hole as a layer, so the
+   * Reads a dataset's hole set (its tables are small) and registers each hole as a layer, so the
    * document has them from the start. Each is drawn once the CRS is known and it is shown.
    */
-  private async loadHoleSet(layout: HoleSetLayout, problems: string[]): Promise<HoleSet | null> {
+  private async loadHoleSet(dataset: Dataset, layout: HoleSetLayout, problems: string[]): Promise<HoleSet | null> {
     let set: HoleSet;
     try {
-      const tables = await Promise.all(
-        layout.files.map(async (file) => {
-          const response = await this.fetchFn(`${this.baseUrl}${encodePath(file)}`);
-          if (!response.ok) throw new Error(`${file}: HTTP ${response.status}`);
-          return { name: file, text: await response.text() };
-        }),
-      );
+      const { tables, prjs } = await readHoleFiles(layout.files, (file) => this.fetchFn(`${this.baseUrl}${encodePath(file)}`));
       const schema = layout.schema
         ? (this.holeSchemas.find((s) => s.id === layout.schema) ?? null)
-        : findHoleSchema(this.holeSchemas, tables.map((t) => csvHeader(t.text)));
+        : findHoleSchema(this.holeSchemas, tables.map(holeTableHeader));
       if (layout.schema && !schema) throw new Error(`no hole schema ${layout.schema}; is its plugin turned on?`);
-      const crs = layout.crs ?? schema?.crs;
+      if (layout.crs === undefined && prjs.length > 1) throw new Error('its .prj files differ: give the set a crs');
+      const own = layout.crs ?? prjs[0] ?? schema?.crs;
+      const hasXy = tables.some((t) => {
+        const roles = detectColumns(holeTableHeader(t), schema ?? undefined);
+        return roles.x !== undefined && roles.y !== undefined;
+      });
+      const scene = own === undefined && hasXy ? await this.sceneHoleCrs(dataset) : null;
+      const crs = own ?? scene;
       set = readHoleTables(tables, { unit: layout.unit, schema: schema ?? undefined, toLonLat: crs ? this.projector(crs) : undefined });
-      this.holeSetCrs.set(set, crs ?? null);
+      this.holeSetCrs.set(set, own ?? (set.holes.some((h) => h.xy !== undefined) ? scene : null));
     } catch (err) {
       console.error(`hole set ${layout.id}:`, err);
       problems.push(`hole set ${layout.id}: ${err instanceof Error ? err.message : String(err)}`);
@@ -1595,8 +1653,25 @@ export class SceneEngine {
     return set;
   }
 
+  /**
+   * The scene's CRS, for holes whose x and y are in it; null when it cannot be read. Its projector
+   * is the scene transform's inverse, so such holes are placed exactly, datum grid included.
+   */
+  private async sceneHoleCrs(dataset: Dataset): Promise<string | null> {
+    await this.loadCrs(dataset);
+    if (!this.transform) return null;
+    const crs = normalizeWkt(this.transform.definition.prjText);
+    this.projectors.set(crs, this.transform.sceneToLonLatBatch);
+    return crs;
+  }
+
+  private loadCrs(dataset: Dataset): Promise<void> {
+    this.crsLoad ??= this.readCrs(dataset);
+    return this.crsLoad;
+  }
+
   /** A CRS that cannot be read leaves the surfaces usable, so it only warns. */
-  private async loadCrs(dataset: Dataset): Promise<void> {
+  private async readCrs(dataset: Dataset): Promise<void> {
     try {
       this.transform = await loadSceneTransform(dataset.layout, this.baseUrl, this.fetchFn);
       this.update({ datumWarning: this.transform.datumWarning ?? '' });
@@ -1666,6 +1741,7 @@ export class SceneEngine {
       const data = await entry.load();
       if (this.disposed || this.entries.get(entry.info.id) !== entry) return;
       this.setLayerData(entry, data);
+      this.syncStream(entry);
     } catch (err) {
       console.error(err);
       entry.data = 'error';
@@ -1749,7 +1825,7 @@ export class SceneEngine {
         if (has('property') || has('colormap') || has('range')) view.setColoring(this.holeColoring(entry.hole, s));
         if (has('crs')) {
           try {
-            view.setXY(this.placeHole(entry));
+            view.setPath(this.placeHole(entry));
             entry.error = '';
           } catch (err) {
             entry.error = err instanceof Error ? err.message : String(err);
@@ -1766,10 +1842,16 @@ export class SceneEngine {
         if (!(view instanceof MeshLayer)) return;
         if (has('visible')) {
           view.setVisible(s.visible);
+          if (!s.visible) {
+            this.detail.cancel(id);
+            if (this.picked?.layer === id) this.selectFeature(null);
+          }
+          this.syncStream(entry);
           this.grw.getRenderer().resetCameraClippingRange();
         }
         if (has('opacity')) view.setOpacity(s.opacity);
-        if (['color', 'colorMode', 'property', 'colormap', 'range'].some(has)) this.applyMeshColoring(entry);
+        if (has('filter')) this.applyMeshFilter(entry);
+        else if (['color', 'colorMode', 'property', 'colormap', 'range'].some(has)) this.applyMeshColoring(entry);
         return;
     }
   }
@@ -1823,18 +1905,18 @@ export class SceneEngine {
   }
 
   /**
-   * Where a hole's collar is in the scene. A hole read from projected x and y is placed in its own
+   * Where a hole is in the scene. A hole read from projected x and y is placed in its own
    * coordinate system when it has one, otherwise its set's; its lon and lat follow, so the logs and
    * the DEM see the same place. Throws when the hole cannot be placed.
    */
-  private placeHole(entry: LayerEntry): [number, number] {
+  private placeHole(entry: LayerEntry): HoleStation[] {
     const { hole, set } = entry.hole!;
     const s = this.store.doc.layers[entry.info.id];
-    return this.holePosition(hole, (s?.kind === 'hole' ? s.crs : null) ?? this.holeSetCrs.get(set) ?? null);
+    return this.holeStations(hole, (s?.kind === 'hole' ? s.crs : null) ?? this.holeSetCrs.get(set) ?? null);
   }
 
-  /** A hole's scene x/y, its x and y read in `crs` when it has them. */
-  private holePosition(hole: Hole, crs: string | null): [number, number] {
+  /** A hole's path in the scene ({@link holeScenePath}), its x and y read in `crs` when it has them. */
+  private holeStations(hole: Hole, crs: string | null): HoleStation[] {
     if (!this.transform) throw new Error('holes need the coordinate system');
     if (hole.xy) {
       if (!crs) throw new Error(`hole ${hole.id} has x and y but no coordinate system: give it one`);
@@ -1846,7 +1928,9 @@ export class SceneEngine {
     }
     const [x, y] = this.transform.lonLatToScene(hole.lon, hole.lat);
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error(`hole ${hole.id} is outside the coordinate system`);
-    return [x, y];
+    const path = holeScenePath(hole, [x, y], crs, this.transform, (c) => this.projector(c));
+    this.placedCrs.set(hole, crs);
+    return path;
   }
 
   /** The collar from the hole's tables, or the DEM's ground there; 0 ft when neither has it. */
@@ -2070,12 +2154,89 @@ export class SceneEngine {
     }
   }
 
+  /** Hides what a mesh layer's filter rejects, including features still to arrive. */
+  private applyMeshFilter(entry: LayerEntry): void {
+    const s = this.store.doc.layers[entry.info.id];
+    const view = entry.view;
+    if (!(view instanceof MeshLayer) || !entry.mesh || s?.kind !== 'mesh') return;
+    const { keeps, unknown } = meshFilter(s.filter, entry.mesh.table);
+    entry.mesh.unknownFilter = unknown;
+    view.setFilter(keeps);
+    this.detail.cancel(entry.info.id, keeps);
+    if (this.picked?.layer === entry.info.id && !keeps(this.picked.row)) this.selectFeature(null);
+    this.applyMeshColoring(entry);
+  }
+
+  /** Highlights a mesh layer's feature (by table row) as the picked one; null for none. */
+  selectFeature(target: { layer: string; row: number } | null): void {
+    const old = this.picked && this.entries.get(this.picked.layer)?.view;
+    if (old instanceof MeshLayer) old.setHighlight(null);
+    const view = target && this.entries.get(target.layer)?.view;
+    this.picked = null;
+    if (target && view instanceof MeshLayer && view.rows.includes(target.row) && view.isShown(target.row)) {
+      view.setHighlight(target.row);
+      this.picked = { layer: target.layer, row: target.row };
+    }
+    this.publishPicked();
+    this.render();
+  }
+
+  /** The table row of a mesh layer's feature, by column name. */
+  featureRecord(id: string, row: number): Record<string, number | string | null> | null {
+    const table = this.entries.get(id)?.mesh?.table;
+    return table && Number.isInteger(row) && row >= 0 && row < table.rows ? rowRecord(table, row) : null;
+  }
+
+  /** Draws a shown feature of a simplified layer as published, once it has been fetched. */
+  async showFullDetail(id: string, row: number): Promise<void> {
+    const entry = this.entries.get(id);
+    const view = entry?.view;
+    const opened = entry?.opened;
+    if (!opened?.fullDetail || !(view instanceof MeshLayer) || !view.rows.includes(row) || !view.isShown(row)) return;
+    if (!this.store.doc.layers[id]?.visible) return;
+    await this.detail.request(id, row, {
+      load: (signal) => opened.fullDetail!(row, signal),
+      show: (mesh) => view.setDetail(row, mesh),
+      hide: () => view.setDetail(row, null),
+    });
+  }
+
+  showSimplified(id: string, row: number): void {
+    this.detail.simplify(id, row);
+  }
+
+  private forgetFeatures(id: string): void {
+    this.detail.forget(id);
+    if (this.picked?.layer === id) this.selectFeature(null);
+  }
+
+  private detailChanged(id: string): void {
+    const entry = this.entries.get(id);
+    if (this.disposed || !entry) return;
+    this.applyMeshColoring(entry);
+    this.publishPicked();
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
+  }
+
+  private publishPicked(): void {
+    const p = this.picked;
+    this.update({
+      picked: p && {
+        ...p,
+        detail: this.entries.get(p.layer)?.opened?.fullDetail ? this.detail.state(p.layer, p.row) : 'unavailable',
+        error: this.detail.error(p.layer, p.row),
+      },
+    });
+  }
+
   /** Colors a mesh layer's features by its settings, and publishes what the colors mean. */
   private applyMeshColoring(entry: LayerEntry): void {
     const s = this.store.doc.layers[entry.info.id];
     if (!(entry.view instanceof MeshLayer) || !entry.mesh || s?.kind !== 'mesh') return;
     const view = entry.view;
-    const zRange = view.zRange;
+    const b = this.meshExtent(entry, view);
+    const zRange: [number, number] | null = b[4] <= b[5] ? [b[4], b[5]] : null;
     const coloring = meshColoring(s, entry.mesh.table, zRange);
     view.setColoring(coloring);
     const range = view.colorRange;
@@ -2086,8 +2247,89 @@ export class SceneEngine {
       zRange,
       legend: range && { range, gradient: cssGradient(view.lut, ...range) },
       categories: coloring.kind === 'category' ? [...coloring.colors].map(([name, color]) => ({ name, color })) : null,
+      shown: view.shownCount,
+      unknownFilter: entry.mesh.unknownFilter,
     };
     this.publishLayers();
+  }
+
+  /** A mesh layer's bounds, taking in what is still to arrive. */
+  private meshExtent(entry: LayerEntry, view: MeshLayer): Bounds {
+    const expected = entry.stream?.complete ? null : entry.opened?.bounds;
+    return expected ? unionBounds([view.dataBounds, expected]) : view.dataBounds;
+  }
+
+  /** Reads a shown layer's remaining features, and stops reading those of a hidden one. */
+  private syncStream(entry: LayerEntry): void {
+    const opened = entry.opened;
+    if (!opened?.stream || entry.data !== 'ready' || !(entry.view instanceof MeshLayer)) return;
+    const s = this.store.doc.layers[entry.info.id];
+    if (!s?.visible) {
+      if (!entry.stream?.job) return;
+      this.stopStream(entry);
+      this.refreshStream(entry);
+      return;
+    }
+    const stream = (entry.stream ??= { job: null, complete: false, done: 0, total: opened.table.rows, warnings: [] });
+    if (stream.job || stream.complete) return;
+    const view = entry.view;
+    const job = new AbortController();
+    stream.job = job;
+    entry.error = '';
+    const live = (): boolean => !job.signal.aborted && !this.disposed;
+    const later = (): void => {
+      stream.refresh ??= setTimeout(() => this.refreshStream(entry), STREAM_REFRESH_MS);
+    };
+    const sink: StreamSink = {
+      feature: (feature) => {
+        if (!live()) return;
+        view.setFeature(feature);
+        later();
+      },
+      progress: (done, total) => {
+        if (!live()) return;
+        Object.assign(stream, { done, total });
+        later();
+      },
+      warn: (message) => {
+        if (!live()) return;
+        console.warn(`${entry.info.id}: ${message}`);
+        stream.warnings = [...stream.warnings, message];
+        later();
+      },
+    };
+    const end = (error?: unknown): void => {
+      if (stream.job !== job || !live()) return;
+      stream.job = null;
+      if (error === undefined) stream.complete = true;
+      else {
+        console.error(error);
+        entry.error = error instanceof Error ? error.message : String(error);
+      }
+      this.refreshStream(entry);
+    };
+    this.publishLayers();
+    opened.stream(sink, job.signal).then(() => end(), end);
+  }
+
+  private stopStream(entry: LayerEntry): void {
+    const stream = entry.stream;
+    if (!stream) return;
+    stream.job?.abort();
+    stream.job = null;
+    clearTimeout(stream.refresh);
+    stream.refresh = undefined;
+  }
+
+  /** Draws and publishes what has arrived. */
+  private refreshStream(entry: LayerEntry): void {
+    if (entry.stream) {
+      clearTimeout(entry.stream.refresh);
+      entry.stream.refresh = undefined;
+    }
+    this.applyMeshColoring(entry);
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
   }
 
   private updatePointsLegend(entry: LayerEntry): void {
@@ -2354,6 +2596,9 @@ export class SceneEngine {
           ...(e.hole ? { hole: this.holeStatus(e) } : {}),
           ...(e.pointsStatus ? { points: e.pointsStatus } : {}),
           ...(e.meshStatus ? { mesh: e.meshStatus } : {}),
+          ...(e.stream
+            ? { progress: { done: e.stream.done, total: e.stream.total, active: e.stream.job !== null }, warnings: e.stream.warnings }
+            : {}),
         }),
       );
     this.update({ layers });

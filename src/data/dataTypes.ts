@@ -8,7 +8,8 @@
  */
 import type { Bounds, Fetch } from '@data-exp-lab/core';
 import type { Selection, SceneTransform } from '@data-exp-lab/geo';
-import type { LayerData, LayerKind } from '@data-exp-lab/layers';
+import type { TriangleMesh } from '@data-exp-lab/formats';
+import type { LayerData, LayerKind, MeshFeature } from '@data-exp-lab/layers';
 import { rowRecord, type ColumnTable } from '@data-exp-lab/tables';
 import type { LayerSettings } from '../model/document.ts';
 import type { DataLayout } from './layout.ts';
@@ -35,6 +36,27 @@ export interface OpenedData {
   mask(selection: Selection): Uint8Array;
   /** What was read but left out, and why; for the console. */
   warnings: string[];
+  /** Where all of it lies, as `DataType.extent` gives it, for data that `stream` has yet to bring. */
+  bounds?: Bounds | null;
+  /**
+   * Brings the rest of a mesh layer's features after it is attached, adding each to `data.features`
+   * before telling `sink`. Resolves when there is nothing left or `signal` aborts; a later call
+   * brings only what is still missing. Rejects when it cannot go on.
+   */
+  stream?(sink: StreamSink, signal: AbortSignal): Promise<void>;
+  /**
+   * For a mesh layer whose features are drawn simplified: the feature at table row `row` as
+   * published. Rejects when it cannot be read or `signal` aborts.
+   */
+  fullDetail?(row: number, signal: AbortSignal): Promise<TriangleMesh>;
+}
+
+export interface StreamSink {
+  feature(feature: MeshFeature): void;
+  /** How many of the layer's features have been dealt with, drawn or not. */
+  progress(done: number, total: number): void;
+  /** A feature that failed, or something left out; shown with the layer. */
+  warn(message: string): void;
 }
 
 export interface DataType {

@@ -8,7 +8,7 @@ import type { SkippedFile } from './autoLayout.ts';
 
 export const SHAPEFILE_POINTS = 'shapefile-points';
 export const SHAPEFILE_MESH = 'shapefile-mesh';
-/** The largest multipatch `.shp` that is read. */
+/** The largest multipatch `.shp` that is read whole. */
 export const MAX_SHP_BYTES = 200 * 1024 * 1024;
 
 const HEADER_BYTES = 100;
@@ -27,7 +27,10 @@ export interface FoundShapefile {
 
 export function sizeError(file: string, bytes: number): string {
   const mb = (n: number) => Math.ceil(n / 1024 / 1024);
-  return `${file} is ${mb(bytes)} MB; a .shp over ${mb(MAX_SHP_BYTES)} MB is not read yet`;
+  return (
+    `${file} is ${mb(bytes)} MB; a .shp over ${mb(MAX_SHP_BYTES)} MB is not read whole. The option "simplify" ` +
+    '(the largest error allowed, in feet; 50 is a sensible value) reads it feature by feature, with its .shx'
+  );
 }
 
 /**

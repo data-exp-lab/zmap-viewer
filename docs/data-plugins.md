@@ -86,7 +86,7 @@ Rows with a null shape, an empty required column or no elevation are not drawn, 
 - **Table:** the dBASE attributes of the layer's features, one row per record that is not deleted. A picked feature's record is its row.
 - **Selection:** a selection covers a feature when it contains the centre of its bounding box.
 - **Extent:** taken from the `.shp` header, of the whole file even with `where`.
-- **Size:** a `.shp` over 200 MB is refused, without downloading it.
+- **Size:** a `.shp` over 200 MB is refused, without downloading it, unless the entry has `simplify` (below).
 - **One read:** layers that list the same files share one read of them. The file stays in memory until each of them has been shown once.
 
 Options:
@@ -97,6 +97,7 @@ Options:
 | `where` | By column name, a value or list of values. Only features that match every column are in the layer. Text must match exactly, and number columns take numbers. An unknown column, or no match, is an error. |
 | `color` | `#rrggbb`: the layer's starting color. Without it, layers take the surface palette's colors in turn. |
 | `colorBy` | A column to color the features by at the start. |
+| `simplify` | The largest error allowed, in feet; 50 is a sensible value. The file is read feature by feature and each is simplified. |
 
 One layer per file is an entry with no `where`. To split a file into layers, list it once for each:
 
@@ -119,6 +120,29 @@ One layer per file is an entry with no `where`. To split a file into layers, lis
   }
 ]
 ```
+
+#### Large files
+
+A multipatch file of about 1 GB (hundreds of fault surfaces) is too large to read whole. With `simplify`, the `.shx` must be listed too, and there is no size limit:
+
+```json
+{
+  "id": "faults", "label": "Faults", "type": "shapefile-mesh",
+  "files": ["faults/faults.shp", "faults/faults.shx", "faults/faults.dbf", "faults/faults.prj"],
+  "options": { "simplify": 50 }
+}
+```
+
+- **First:** the `.shx`, `.dbf`, `.prj` and `.shp` header, so the layer has its table and extent before any geometry.
+- **Geometry:** fetched by HTTP `Range` requests, small features first, and simplified in at most 4 workers, with about 150 MB being fetched and parsed at once. The dev server, opened folders and the desktop app answer ranges. A server that ignores them (200 instead of 206) is an error: the whole file is never downloaded.
+- **Error:** simplifying moves a surface by about `simplify` feet at most, the simplifier's estimate, and keeps its borders.
+- **Progress and failures:** the layer row shows how many features are in ("120 of 291"). A feature that fails is listed in the layer's properties and the rest carry on; nothing is retried.
+- **Hiding** the layer stops the reading. Showing it again reads only what is missing.
+- **Full detail:** clicking a feature offers "Full detail", which reads its record again by range and draws it as published until "Simplified" puts it back. At most 3 features and 2 million triangles are in full detail at once.
+- **Memory:** only the simplified meshes are kept. Nothing is cached on disk, so every load reads the file again.
+- **Not in the Jupyter widget:** it has no workers, so a `simplify` layer there lists each feature as failed.
+
+A data type gives this by returning `stream(sink, signal)` in its `OpenedData`; the engine calls it once the layer is attached.
 
 ## Why Arrow, and where DuckDB and deck.gl come in
 

@@ -4,7 +4,7 @@ import type { Vec3 } from '@data-exp-lab/core';
 import { categoryColors, MISSING_COLOR } from '../categories.ts';
 import { hexToRgb } from '../color.ts';
 import { meshColoring, type MeshFeature } from '../meshes.ts';
-import { MeshLayer } from './meshLayer.ts';
+import { HIGHLIGHT_COLOR, MeshLayer } from './meshLayer.ts';
 
 /** One triangle at a state-plane origin, `dz` feet above it at its third corner. */
 const triangle = (origin: Vec3, dz = 0): TriangleMesh => ({
@@ -117,6 +117,65 @@ describe('MeshLayer', () => {
     expect(layer.actors[0].getProperty().getOpacity()).toBe(0.5);
     layer.setVisible(true);
     expect(layer.actors[0].getVisibility()).toBe(true);
+    layer.dispose();
+  });
+});
+
+describe('MeshLayer filtering, detail and highlighting', () => {
+  const visibility = (layer: MeshLayer) => layer.actors.map((a) => a.getVisibility());
+
+  it('hides what the filter rejects, including features added later', () => {
+    const layer = new MeshLayer('m', 'Faults');
+    layer.setFeature(feature(0, [0, 0, 0]));
+    layer.setFeature(feature(1, [1000, 0, 0]));
+    layer.setFilter((row) => row !== 1);
+    layer.setFeature(feature(2, [0, 0, 0]));
+    layer.setFeature(feature(3, [0, 0, 0]));
+    expect(visibility(layer)).toEqual([true, false, true, true]);
+    expect(layer.shownCount).toBe(3);
+    // Hidden, not removed.
+    expect(layer.dataBounds[1]).toBe(1100);
+    layer.setVisible(false);
+    expect(visibility(layer)).toEqual([false, false, false, false]);
+    layer.setVisible(true);
+    layer.setFilter(null);
+    expect(visibility(layer)).toEqual([true, true, true, true]);
+    layer.dispose();
+  });
+
+  it('draws a mesh in place of the feature’s own and goes back', () => {
+    const events: [number, number][] = [];
+    const layer = new MeshLayer('m', 'Faults', { onActorsChanged: (added, removed) => events.push([added.length, removed.length]) });
+    layer.setFeature(feature(0, [0, 0, 10]));
+    const own = layer.actors[0];
+    layer.setDetail(0, triangle([0, 0, 900], 5));
+    expect(layer.actors).toHaveLength(1);
+    expect(layer.actors[0]).not.toBe(own);
+    expect(layer.zRange).toEqual([10, 10]);
+    expect(layer.cellTriangle(layer.actors[0], 0)![0][2]).toBe(900);
+    // Settings changed in the meantime reach the feature's own.
+    layer.setOpacity(0.5);
+    layer.setDetail(0, triangle([0, 0, 800]));
+    layer.setDetail(0, null);
+    expect(layer.actors).toEqual([own]);
+    expect(own.getProperty().getOpacity()).toBe(0.5);
+    expect(events).toEqual([[1, 0], [1, 1], [1, 1], [1, 1]]);
+    layer.setDetail(0, triangle([0, 0, 900]));
+    layer.removeFeature(0);
+    expect(layer.actors).toHaveLength(0);
+    layer.dispose();
+  });
+
+  it('marks one feature in its own color', () => {
+    const layer = new MeshLayer('m', 'Faults');
+    layer.setFeature(feature(0, [0, 0, 0]));
+    layer.setFeature(feature(1, [0, 0, 0]));
+    layer.setColoring({ kind: 'color', color: '#112233' });
+    layer.setHighlight(1);
+    close(layer.featureRgb(1), hexToRgb(HIGHLIGHT_COLOR));
+    close(layer.featureRgb(0), hexToRgb('#112233'));
+    layer.setHighlight(null);
+    close(layer.featureRgb(1), hexToRgb('#112233'));
     layer.dispose();
   });
 });

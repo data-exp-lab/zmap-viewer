@@ -32,20 +32,20 @@ export interface ImageLayout {
 }
 
 /**
- * A set of drilled holes from CSV tables: a collar table and data tables, or data tables alone
+ * A set of drilled holes from CSV or dBASE tables: a collar table and data tables, or data tables alone
  * (see `readHoleTables`). Each hole becomes a layer, `<id>:<hole id>`.
  */
 export interface HoleSetLayout {
   /** Stable id, distinct from every surface's and image's. */
   id: string;
   label: string;
-  /** CSV paths inside the dataset directory. */
+  /** Paths inside the dataset directory: CSV or `.dbf` tables, and a `.dbf`'s `.cpg` and `.prj`. */
   files: string[];
   /** Unit of depths and elevations in the tables; the schema's, else feet. */
   unit?: 'ft' | 'm';
   /** A hole schema's id (presets or plugins'); found from the tables' columns when absent. */
   schema?: string;
-  /** CRS of x and y columns (EPSG code, proj4 or WKT); the schema's when absent. */
+  /** CRS of x and y columns (EPSG code, proj4 or WKT); else a `.dbf`'s `.prj`, the schema's, or the scene's. */
   crs?: string;
 }
 
