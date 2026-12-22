@@ -6,7 +6,7 @@
  */
 import { gridReader, type RegularGrid } from '@data-exp-lab/formats';
 import { fromArrayBuffer } from 'geotiff';
-import proj4 from 'proj4';
+import proj4, { type Converter } from 'proj4';
 import { crsDefinition } from './projector.ts';
 import { isNorthUp, rasterToGrid, type GeoRaster } from './raster.ts';
 import { readGeoTiff } from './geotiff.ts';
@@ -82,7 +82,7 @@ export function inFeet(grid: RegularGrid, unit: VerticalUnit): RegularGrid {
 export function sameCoordinates(crs: string, sceneDefinition: string, box: [number, number, number, number], tolerance: number): boolean {
   const a = epsgOf(crs);
   if (a !== null && a === epsgOf(sceneDefinition)) return true;
-  let convert: proj4.Converter;
+  let convert: Converter;
   try {
     convert = proj4(crsDefinition(crs), sceneDefinition);
   } catch {
