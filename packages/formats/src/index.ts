@@ -14,6 +14,7 @@ export {
   type ShxIndex,
   type TriangleMesh,
 } from './shapefile.ts';
+export { planRecordReads, recordFromRange, type ReadRange, type RecordEntry } from './shapefileRanges.ts';
 export { DEFAULT_FORMAT, GRID_READERS, gridReader, looksLikeZmap, sniffGridFormat, type GridReader } from './readers.ts';
 export { parseEsriAscii, parseSurfer } from './asciiGrids.ts';
 export { checkedGrid, checkGeometry, MAX_SURFACE_NODES, type GridGeometry } from './gridSurface.ts';

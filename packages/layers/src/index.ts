@@ -43,6 +43,8 @@ export {
   type MeshColorSettings,
   type MeshFeature,
 } from './meshes.ts';
+export { createMeshHandler, type MeshWorkerRequest, type MeshWorkerResponse } from './meshWorker.ts';
+export { simplifyMesh, type SimplifiedMesh } from './simplifyMesh.ts';
 export { lineTriangle } from './pick.ts';
 export { nearestSegment, segmentDistance, type ScreenSegment } from './pickSegments.ts';
 export { percentileRange, percentiles, pointBounds, TOP_PERCENTILE, vertexCells, type PointCloudData } from './points.ts';
