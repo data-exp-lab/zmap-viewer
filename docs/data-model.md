@@ -36,7 +36,7 @@ uses that pair:
 
 - **Tables by kind**, so SQL and Python see the same rows:
   - points: `x, y, z` and the channels, as now;
-  - holes: two tables per set, named as GEOSTORM names them: `<set>_header` (hole, x, y, elevation, metadata) and `<set>_lithology` (hole, from, to, properties);
+  - holes: two tables per set, named as GEOSTORM names them: `<set>_header` (hole, x, y, elevation, metadata) and `<set>_lithology` (hole, from, to, z_from, z_to, x, y, properties) and `<set>_samples` (hole, depth, z, x, y, properties);
   - grids: `<id>` as nodes (`i, j, x, y, z`). Every grid is listed. Its table is made when a query first names it, since a grid can be millions of rows;
   - lines: `<id>` as vertices (`feature, part, seq, x, y`) and their properties.
 - **One source for the tables:** a single function makes a table from a layer's data. DuckDB and Python both read through it, so the SQL and Python rows match. This is the "same data as Python" point from #75.

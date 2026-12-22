@@ -3,9 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { gridExtent } from '@data-exp-lab/formats';
+import { gridExtent, HOLE_SCHEMAS } from '@data-exp-lab/formats';
+import { createSceneTransform, crsDefinition } from '@data-exp-lab/geo';
+import { rowRecord } from '@data-exp-lab/tables';
+import { layerTables } from '../data/layerTables';
 import { makeSynthetic } from '../../scripts/lib/synthetic.ts';
 import { readLayout } from '../../scripts/surfaces.config.ts';
+import { dbfBytes as textDbfBytes } from '../data/__fixtures__/dbf';
 import { loadDataset, type Fetch } from '../data/dataset';
 import { fakeWorkers } from '../data/__fixtures__/meshWorkers';
 import { dbfBytes, multipatchShp, shxBytes } from '../data/__fixtures__/shapefileBytes';
@@ -31,7 +35,8 @@ vi.mock('@kitware/vtk.js/Rendering/Misc/GenericRenderWindow', async () => {
           delete: () => {},
           getRenderer: () => renderer,
           getRenderWindow: () => ({ render: () => {} }),
-          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600] }),
+          // Seen from the south, a pixel to 10 units, so that picking has a screen to work on.
+          getApiSpecificRenderWindow: () => ({ getSize: () => [800, 600], worldToDisplay: (x: number, _y: number, z: number) => [(x - 400000) / 10, z / 10 + 400, 0] }),
           getInteractor: () => ({ getInteractorStyle: () => ({ onStartInteractionEvent: subscribe, onEndInteractionEvent: subscribe }) }),
         };
       },
@@ -51,12 +56,13 @@ const textFetch =
   };
 
 async function open(fetch: Fetch, meshType = shapefileMeshType): Promise<SceneEngine> {
-  const engine = new SceneEngine({} as HTMLElement, {
+  const engine = new SceneEngine({ getBoundingClientRect: () => ({ width: 800, height: 600 }) } as HTMLElement, {
     store: new DocumentStore(emptyDocument()),
     baseUrl: BASE,
     fetch,
     sources: [],
     dataTypes: [pointTableType, meshType],
+    holeSchemas: HOLE_SCHEMAS,
     navigation: 'trackball',
   });
   await engine.load();
@@ -276,5 +282,98 @@ describe('a multipatch shapefile read feature by feature', () => {
     expect(records).toBe(4);
     expect([0, 1, 2].map((i) => engine.dataRecord('faults', i)!.NAME).sort()).toEqual(['a', 'b', 'c']);
     engine.dispose();
+  });
+});
+
+describe('angled holes', () => {
+  const crs = 'EPSG:26916';
+
+  async function openAngled(): Promise<{ engine: SceneEngine; collar: [number, number] }> {
+    const transform = await createSceneTransform(crsDefinition(crs));
+    const [lon, lat] = transform.sceneToLonLat(401000, 4402000);
+    const files: Record<string, string> = {
+      'layout.json': JSON.stringify({ crs, surfaces: [], holes: [{ id: 'h', label: 'Holes', files: ['c.csv', 's.csv', 'u.csv'] }] }),
+      'c.csv': `hole,lat,lon,elevation\nA,${lat},${lon},0\n`,
+      // East at 45 degrees throughout.
+      's.csv': 'hole,depth,azimuth,inclination\nA,0,90,-45\n',
+      'u.csv': 'hole,from,to,unit\nA,0,3000,clay\nA,0,10,till\n',
+    };
+    const engine = await open(textFetch((p) => files[p]));
+    expect(engine.status.error).toBe('');
+    await vi.waitFor(() => expect(engine.status.layers.find((l) => l.id === 'h:A')!.data).toBe('ready'));
+    return { engine, collar: [401000, 4402000] };
+  }
+
+  const drop = 3000 * Math.SQRT1_2;
+  const reach = drop * 0.3048;
+
+  it('are framed, mapped, picked and tabled along their paths', async () => {
+    const { engine, collar } = await openAngled();
+    const [x, y] = collar;
+
+    const bounds = engine.sceneInfo()!.bounds;
+    expect(bounds[0]).toBeCloseTo(x, 1);
+    expect(bounds[1]).toBeCloseTo(x + reach, 1);
+    expect(bounds[4]).toBeCloseTo(-drop);
+
+    const [extent] = engine.layerExtents();
+    expect(extent.box[1] - extent.box[0]).toBeCloseTo(reach, 1);
+    expect(extent.line).toHaveLength(2);
+
+    // Near the bottom, far from the collar on screen.
+    const ve = engine['store'].doc.scene.verticalExaggeration;
+    const screen = (dx: number, z: number): [number, number] => [(x + dx - 400000) / 10, 600 - ((z * ve) / 10 + 400)];
+    expect(engine.pickHole(...screen(0.9 * reach, -0.9 * drop))).toBe('h:A');
+    expect(engine.pickHole(...screen(0, -0.9 * drop))).toBeNull();
+
+    const jump = vi.spyOn(engine['motion'], 'jumpTo').mockImplementation(() => {});
+    engine.frameLayers(['h:A']);
+    const [{ focalPoint }] = jump.mock.calls[0];
+    expect(focalPoint[0]).toBeCloseTo(x + reach / 2, 0);
+    expect(focalPoint[1]).toBeCloseTo(y, 0);
+    expect(focalPoint[2]).toBeCloseTo((-drop * ve) / 2, 0);
+
+    const table = layerTables(engine.tableSource()).find((t) => t.name === 'h_lithology')!.table();
+    const row = rowRecord(table, 1);
+    expect(row.x).toBeCloseTo(x, 1);
+    expect(row.y).toBeCloseTo(y, 1);
+    expect(row.z_from).toBeCloseTo(0);
+    expect(row.z_to).toBeCloseTo(-drop);
+    engine.dispose();
+  });
+});
+
+describe('a dataset with a dBASE hole set', () => {
+  const utm = (zone: number): string => `+proj=utm +zone=${zone} +datum=WGS84 +units=m +no_defs`;
+  const HEADER = ['HoleID', 'FromFt', 'ToFt', 'Azimuth', 'Inclinatio', 'TopElevati', 'Easting', 'Northing'];
+  const GEOSTORM = ['api', 'fmtop', 'fmbase', 'a', 'b', 'ELEV_FT', 'UTM_X', 'UTM_Y'];
+  const ROWS = [['A', '0', '100', '90', '-45', '600', '500000', '4400000']];
+
+  /** The CRS the set was read in, and the hole's longitude. */
+  async function placed(set: { crs?: string }, prj: string | null, header = HEADER): Promise<[string | null | undefined, number]> {
+    const layout = {
+      crs: utm(16),
+      surfaces: [],
+      holes: [{ id: 'h', label: 'H', files: ['h.dbf', ...(prj ? ['h.prj'] : [])], ...set }],
+    };
+    const contents: Record<string, string | Uint8Array> = { 'layout.json': JSON.stringify(layout), 'h.dbf': textDbfBytes(header, ROWS) };
+    if (prj) contents['h.prj'] = prj;
+    const engine = await open(async (url) => {
+      const body = contents[url.slice(BASE.length)];
+      return body === undefined ? new Response(null, { status: 404 }) : new Response(body as BodyInit);
+    });
+    const crs = engine.status.layers.find((l) => l.id === 'h:A')?.hole?.crs;
+    const [{ hole }] = engine.holes();
+    engine.dispose();
+    return [crs, hole.lon];
+  }
+
+  it("reads x and y in the layout's crs, else the .prj, else the schema's, else the scene's", async () => {
+    // A UTM zone's central meridian is at easting 500000.
+    expect(await placed({ crs: utm(14) }, utm(15))).toEqual([utm(14), expect.closeTo(-99)]);
+    expect(await placed({}, utm(15))).toEqual([utm(15), expect.closeTo(-93)]);
+    expect(await placed({}, utm(15), GEOSTORM)).toEqual([utm(15), expect.closeTo(-93)]);
+    expect((await placed({}, null, GEOSTORM))[0]).toBe('EPSG:26916');
+    expect(await placed({}, null)).toEqual([utm(16), expect.closeTo(-87)]);
   });
 });

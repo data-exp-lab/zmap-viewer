@@ -113,7 +113,13 @@ class Table:
 
 @dataclass
 class Holes:
-    """A hole set's tables: a row per hole, per interval and per sampled depth (None when it has none)."""
+    """A hole set's tables: a row per hole, per interval and per sampled depth (None when it has none).
+
+    Intervals also have the elevations of their ends (``z_from``, ``z_to``) and samples their
+    elevation (``z``), and both the scene ``x`` and ``y`` at the top of the interval or at the
+    sample, along the hole's path. A property already so named keeps the name, and these take
+    a suffix (``x_2``).
+    """
 
     id: str
     label: str

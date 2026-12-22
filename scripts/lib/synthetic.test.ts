@@ -219,7 +219,7 @@ describe('z-order', () => {
 
 describe('synthetic holes', () => {
   it('reads back as holes whose formation tops lie on the synthetic surfaces', async () => {
-    const { readHoleTables } = await import('@data-exp-lab/formats');
+    const { holeOffsetAt, readHoleTables } = await import('@data-exp-lab/formats');
     const { sampleGrid } = await import('@data-exp-lab/formats');
     const proj4 = (await import('proj4')).default;
     const { SYNTHETIC_PRJ } = await import('./synthetic.ts');
@@ -231,16 +231,27 @@ describe('synthetic holes', () => {
       ['formation', 'intervals', 'category'],
       ['lithology', 'intervals', 'category'],
       ['gamma_api', 'samples', 'number'],
+      ['azimuth_deg', 'samples', 'number'],
+      ['inclination_deg', 'samples', 'number'],
     ]);
     expect(set.meta.map((m) => m.name)).toEqual(['operator', 'year', 'status']);
     const toNative = proj4('EPSG:4326', SYNTHETIC_PRJ).forward as (p: [number, number]) => number[];
     const grids = SURFACES.map((_, k) => parseZmap(readFileSync(gridPath(src, k), 'utf8')));
-    for (const hole of set.holes.slice(0, 5)) {
+    const angled = set.holes.filter((h) => h.path);
+    expect(angled.length).toBeGreaterThan(1);
+    expect(angled.length).toBeLessThan(set.holes.length / 5);
+    // One of them bends: vertical at first, so it has a station between its collar and its end.
+    expect(angled.filter((h) => h.path!.length > 2)).toHaveLength(1);
+    for (const hole of [...set.holes.slice(0, 5), ...angled]) {
       const [x, y] = toNative([hole.lon, hole.lat]);
       const f = hole.values.formation;
-      const top3 = f.from[f.categories!.indexOf('Layer 3')];
-      // Written to 0.1 ft, and the location to 1e-6 degrees.
-      expect(hole.elevation! - top3).toBeCloseTo(sampleGrid(grids[2], x, y)!.z, -1);
+      grids.forEach((grid, k) => {
+        const top = f.categories!.indexOf(`Layer ${k + 1}`);
+        if (top < 0) return;
+        const [east, north, down] = holeOffsetAt(hole, f.from[top]);
+        // Depths are written to 0.1 ft, and the location to 1e-6 degrees.
+        expect(hole.elevation! - down).toBeCloseTo(sampleGrid(grid, x + east, y + north)!.z, -1);
+      });
     }
   });
 });

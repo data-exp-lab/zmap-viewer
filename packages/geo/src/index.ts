@@ -51,5 +51,5 @@ export {
   type GeoJsonShapes,
   type LonLat,
 } from './geojson.ts';
-export { crsDefinition, lonLatProjector } from './projector.ts';
+export { crsDefinition, gridUnitMeters, lonLatProjector } from './projector.ts';
 export { auxXmlCrs, epsgOf, inFeet, readGeoTiffHeightField, readHeightField, sameCoordinates, SURFACE_FORMATS, surfaceUnit, type HeightFieldFile, type VerticalUnit } from './heightFields.ts';

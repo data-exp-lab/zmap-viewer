@@ -10,7 +10,7 @@ What to draw for each kind of geological layer. The package root is renderer-neu
   - `colorRanges` and `unionRange` for shared or separate scales;
   - `categoryColors` and `MISSING_COLOR`;
   - `hexToRgb`.
-- **Points and holes:** `pointBounds`, `percentiles` and `vertexCells` for point clouds; `holeGeometry` for a drilled hole's samples or intervals, colored by number or category.
+- **Points and holes:** `pointBounds`, `percentiles` and `vertexCells` for point clouds; `holeGeometry` for a drilled hole's samples or intervals, colored by number or category, with points added where the hole bends.
 - **Picking:** `lineTriangle` places a hit exactly on a picked triangle; `nearestSegment` finds the line under a pixel.
 
 **vtk.js** (`@data-exp-lab/layers/vtk`):

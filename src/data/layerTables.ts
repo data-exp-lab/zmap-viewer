@@ -11,7 +11,7 @@
  *
  * Tables are made when first asked for (a grid can be millions of rows), once per data object.
  */
-import type { HoleSet } from '@data-exp-lab/formats';
+import { holeOffsetAt, type Hole, type HoleSet, type HoleStation } from '@data-exp-lab/formats';
 import type { SceneTransform } from '@data-exp-lab/geo';
 import type { LayerData, PointCloudData } from '@data-exp-lab/layers';
 import type { Column, ColumnTable } from '@data-exp-lab/tables';
@@ -52,6 +52,8 @@ export interface LayerTableSource {
   dataTable(id: string): ColumnTable | null;
   layerData(id: string): LayerData | null;
   transform: Pick<SceneTransform, 'lonLatToSceneBatch'> | null;
+  /** A hole's path in the scene (`east` and `north` are x and y); null when it cannot be placed. */
+  holePath?(hole: Hole, set: HoleSet): HoleStation[] | null;
   tables?: readonly StandaloneTable[];
 }
 
@@ -205,9 +207,11 @@ export interface HoleTables {
 /**
  * A hole set as GEOSTORM lays it out: a header row per hole (id, position, elevation, depth and
  * the per-hole metadata), a lithology row per interval (the interval properties side by side,
- * matched by from and to), and a sample row per depth for sampled properties. Depths are feet.
+ * matched by from and to), and a sample row per depth for sampled properties. Depths are feet along
+ * the hole. Intervals and samples also get the elevation of each depth, and the scene x/y at the
+ * top of the interval or at the sample.
  */
-export function holeTables(set: HoleSet, transform: LayerTableSource['transform']): HoleTables {
+export function holeTables(set: HoleSet, transform: LayerTableSource['transform'], holePath?: LayerTableSource['holePath']): HoleTables {
   const holes = set.holes;
   const xs = Float64Array.from(holes, (h) => h.lon);
   const ys = Float64Array.from(holes, (h) => h.lat);
@@ -230,6 +234,24 @@ export function holeTables(set: HoleSet, transform: LayerTableSource['transform'
           : categoryColumn(name, holes.map((h) => (h.meta[m.name] === undefined ? null : String(h.meta[m.name]))));
       }),
     ],
+  };
+  const paths = new Map<Hole, HoleStation[] | null>();
+  const collars = new Map(holes.map((h, k) => [h, k]));
+  /** A vertical hole needs no placing beyond its collar's. */
+  const pathOf = (hole: Hole): HoleStation[] | null => {
+    let path = paths.get(hole);
+    if (path === undefined) {
+      const k = collars.get(hole)!;
+      const [x, y] = transform ? [xs[k], ys[k]] : [NaN, NaN];
+      path = hole.path
+        ? (holePath?.(hole, set) ?? null)
+        : [
+            { depth: 0, east: x, north: y, down: 0 },
+            { depth: 1, east: x, north: y, down: 1 },
+          ];
+      paths.set(hole, path);
+    }
+    return path;
   };
   const byShape = (shape: 'intervals' | 'samples'): ColumnTable | null => {
     const props = set.properties.filter((p) => p.shape === shape);
@@ -273,7 +295,28 @@ export function holeTables(set: HoleSet, transform: LayerTableSource['transform'
             { name: 'to', type: 'number', values: Float64Array.from(rows, (r) => r.to) },
           ]
         : [{ name: 'depth', type: 'number', values: Float64Array.from(rows, (r) => r.from) }];
-    return { rows: rows.length, columns: [categoryColumn('hole', rows.map((r) => r.hole)), ...depthColumns, ...values] };
+    // The properties have their names first: these take others when one is in the way.
+    const geometry = (name: string, value: (row: (typeof rows)[number]) => number): Column => ({
+      name: uniqueName(name, used),
+      type: 'number',
+      values: Float64Array.from(rows, value),
+    });
+    const elevation = (row: (typeof rows)[number], depth: number) => {
+      const hole = holeOf.get(row.hole)!;
+      return (hole.elevation ?? NaN) - holeOffsetAt(hole, depth)[2];
+    };
+    const position = (row: (typeof rows)[number]) => {
+      const path = pathOf(holeOf.get(row.hole)!);
+      return path ? holeOffsetAt({ path }, row.from) : [NaN, NaN];
+    };
+    const located: Column[] = [
+      ...(shape === 'intervals'
+        ? [geometry('z_from', (r) => elevation(r, r.from)), geometry('z_to', (r) => elevation(r, r.to))]
+        : [geometry('z', (r) => elevation(r, r.from))]),
+      geometry('x', (r) => position(r)[0]),
+      geometry('y', (r) => position(r)[1]),
+    ];
+    return { rows: rows.length, columns: [categoryColumn('hole', rows.map((r) => r.hole)), ...depthColumns, ...located, ...values] };
   };
   return { header, lithology: byShape('intervals'), samples: byShape('samples') };
 }
@@ -343,7 +386,7 @@ export function layerTables(source: LayerTableSource): LayerTable[] {
         seenSets.add(data.set);
         const at = data.set.holes.map((h) => `${h.lon},${h.lat}`).join(';');
         let known = holeSetTables.get(data.set);
-        if (known?.at !== at) holeSetTables.set(data.set, (known = { at, tables: holeTables(data.set, source.transform) }));
+        if (known?.at !== at) holeSetTables.set(data.set, (known = { at, tables: holeTables(data.set, source.transform, source.holePath) }));
         const tables = known.tables;
         const setId = layer.group?.id ?? layer.id;
         const setLabel = layer.group?.label ?? layer.label;
