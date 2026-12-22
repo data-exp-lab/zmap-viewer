@@ -6,6 +6,7 @@ import vtkLookupTable from '@kitware/vtk.js/Common/Core/LookupTable';
 import { ColorMode, ScalarMode } from '@kitware/vtk.js/Rendering/Core/Mapper/Constants';
 import { Resolve } from '@kitware/vtk.js/Rendering/Core/Mapper/CoincidentTopologyHelper';
 import type { Vec3 } from '@data-exp-lab/core';
+import { holeOffsetAt, holePolyline, type HoleStation } from '@data-exp-lab/formats';
 import { MISSING_COLOR } from '../categories.ts';
 import { hexToRgb } from '../color.ts';
 import { holeGeometry, type HoleColoring } from '../holes.ts';
@@ -15,8 +16,9 @@ const STEM_COLOR: Vec3 = [0.55, 0.55, 0.55];
 const SELECTED_COLOR: Vec3 = [1, 1, 1];
 
 /**
- * One vertical drilled hole: a thin stem from the collar to its total depth, and the shown
- * property drawn over it. Scene x/y of the collar; elevations in feet (`collar` minus depth).
+ * One drilled hole: a thin stem along it from the collar to its total depth, and the shown
+ * property drawn over it. Its path is in stations whose `east` and `north` are scene x and y, the
+ * first at the collar; elevations are in feet (`collar` minus `down`).
  */
 export class HoleLayer {
   readonly id: string;
@@ -30,17 +32,17 @@ export class HoleLayer {
   private readonly dataMapper = vtkMapper.newInstance();
   private readonly dataActor = vtkActor.newInstance();
   private lut: vtkLookupTable | null = null;
-  private xy: [number, number];
+  private path: readonly HoleStation[];
   private collar = 0;
   private depth: number;
   private coloring: HoleColoring = { kind: 'none' };
   private width = 4;
   private selected = false;
 
-  constructor(id: string, origin: Vec3, xy: [number, number], depth: number) {
+  constructor(id: string, origin: Vec3, path: readonly HoleStation[], depth: number) {
     this.id = id;
     this.origin = origin;
-    this.xy = xy;
+    this.path = path;
     this.depth = depth;
     this.stemMapper.setInputData(this.stem);
     this.dataMapper.setInputData(this.data);
@@ -59,10 +61,11 @@ export class HoleLayer {
     this.rebuild();
   }
 
-  /** Moves the hole to another collar position, scene coordinates. */
-  setXY(xy: [number, number]): void {
-    if (xy[0] === this.xy[0] && xy[1] === this.xy[1]) return;
-    this.xy = xy;
+  /** Places the hole again, scene coordinates. */
+  setPath(path: readonly HoleStation[]): void {
+    const same = path.length === this.path.length && path.every((s, k) => s.east === this.path[k].east && s.north === this.path[k].north);
+    if (same) return;
+    this.path = path;
     this.rebuild();
   }
 
@@ -111,13 +114,12 @@ export class HoleLayer {
     }
   }
 
-  /** Collar and bottom in scene coordinates, elevations in feet (before vertical exaggeration). */
-  get ends(): [Vec3, Vec3] {
-    const [x, y] = this.xy;
-    return [
-      [x, y, this.collar],
-      [x, y, this.collar - this.depth],
-    ];
+  /**
+   * The collar, any bends and the bottom, in scene coordinates, elevations in feet (before vertical
+   * exaggeration): the hole is straight between them.
+   */
+  get ends(): Vec3[] {
+    return holePolyline({ path: [...this.path] }, 0, this.depth).map(([x, y, down]): Vec3 => [x, y, this.collar - down]);
   }
 
   get visible(): boolean {
@@ -144,16 +146,19 @@ export class HoleLayer {
 
   private rebuild(): void {
     const [ox, oy, oz] = this.origin;
-    const x = this.xy[0] - ox;
-    const y = this.xy[1] - oy;
-    const top = this.collar - oz;
-    this.stem.getPoints().setData(Float32Array.of(x, y, top, x, y, top - this.depth), 3);
-    this.stem.getLines().setData(Uint32Array.of(2, 0, 1));
+    const ends = this.ends;
+    this.stem.getPoints().setData(Float32Array.from(ends.flatMap(([x, y, z]) => [x - ox, y - oy, z - oz])), 3);
+    this.stem.getLines().setData(Uint32Array.of(ends.length, ...ends.keys()));
     this.stem.modified();
 
-    const g = holeGeometry(this.coloring);
+    const hole = { path: [...this.path] };
+    const bends = this.path.slice(1, -1).map((s) => s.depth);
+    const g = holeGeometry(this.coloring, bends);
     const points = new Float32Array(3 * (g?.depths.length ?? 0));
-    g?.depths.forEach((d, k) => points.set([x, y, top - d], 3 * k));
+    g?.depths.forEach((d, k) => {
+      const [x, y, down] = holeOffsetAt(hole, d);
+      points.set([x - ox, y - oy, this.collar - down - oz], 3 * k);
+    });
     this.data.getPoints().setData(points, 3);
     this.data.getLines().setData(g?.cells ?? new Uint32Array());
     this.data.getPointData().removeArray('values');

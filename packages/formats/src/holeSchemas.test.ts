@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { csvHeader, findHoleSchema, readHoleTables, type ToLonLat } from './holes.ts';
-import { HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';
+import { ARCGIS_CORE_INTERVALS, HOLE_SCHEMAS, ISGS_GEOSTORM } from './holeSchemas.ts';
 
 // Made-up rows in the GEOSTORM column layout; the positions are arbitrary metres.
 const COMBINED = [
@@ -80,5 +80,74 @@ describe('ISGS GEOSTORM schema', () => {
   it('keeps the x and y it placed each hole from', () => {
     const set = readHoleTables([{ name: 'combined.csv', text: COMBINED }], { schema: ISGS_GEOSTORM, toLonLat });
     expect(set.holes[0].xy).toEqual([300000, 4600000]);
+  });
+});
+
+// Made-up holes: A is vertical, B angled, C bends from vertical to 45 degrees.
+const CORE_HEADER = 'ORIG_FID,index,HoleID,FromFt,ToFt,Azimuth,Inclinatio,TopElevati,Easting,Northing,X1,Y1,Z1,X2,Y2,Z2,dMD,dX,dY,dZ,BUFF_DIST,BUFF_QUAL,Borehole_W,Descriptio';
+const core = (hole: string, from: number, to: number, azimuth: number, inclination: number, description: string): string =>
+  [1, 0, hole, from, to, azimuth, inclination, 500, 300000, 4600000, 9, 9, 9, 8, 8, 8, to - from, 1, 1, 1, 5, 6, 7, description].join(',');
+const CORES = [
+  CORE_HEADER,
+  core('A', 0, 100, 0, 0, 'clay'),
+  core('B', 0, 100, 90, -30, 'sand'),
+  core('C', 0, 50, 0, 0, 'clay'),
+  core('C', 50, 150, 180, -45, 'shale'),
+].join('\n');
+
+describe('ArcGIS angled core interval schema', () => {
+  const read = (text: string) => readHoleTables([{ name: 'cores.csv', text }], { schema: ARCGIS_CORE_INTERVALS, toLonLat });
+
+  it('is recognised, and GEOSTORM tables still are', () => {
+    expect(findHoleSchema(HOLE_SCHEMAS, [csvHeader(CORES)])).toBe(ARCGIS_CORE_INTERVALS);
+    expect(findHoleSchema(HOLE_SCHEMAS, [csvHeader(COLLAR), csvHeader(GEOL)])).toBe(ISGS_GEOSTORM);
+  });
+
+  it('reads vertical, angled and bending holes from the angles, ignoring the endpoints', () => {
+    const set = read(CORES);
+    expect(set.warnings).toEqual([]);
+    const [a, b, c] = set.holes;
+    expect([a.elevation, a.depth, a.xy]).toEqual([500, 100, [300000, 4600000]]);
+    expect(a.path).toBeUndefined();
+    const end = b.path![b.path!.length - 1];
+    expect(end.depth).toBe(100);
+    expect(end.east).toBeCloseTo(100 * Math.cos(Math.PI / 6));
+    expect(end.north).toBeCloseTo(0);
+    expect(end.down).toBeCloseTo(50);
+    const bent = c.path![c.path!.length - 1];
+    expect(bent.east).toBeCloseTo(0);
+    expect(bent.north).toBeCloseTo(-100 * Math.SQRT1_2);
+    expect(bent.down).toBeCloseTo(50 + 100 * Math.SQRT1_2);
+    expect(set.properties[0].name).toBe('Descriptio');
+    const names = [...set.properties, ...set.meta].map((p) => p.name);
+    for (const gone of ['ORIG_FID', 'index', 'X1', 'Z2', 'dMD', 'BUFF_DIST', 'Borehole_W', 'Easting']) expect(names).not.toContain(gone);
+  });
+
+  it('drops reversed and zero-length intervals, counted, with no effect on the path or depth', () => {
+    const bad = [core('B', 500, 400, 270, -10, 'sand'), core('B', 700, 700, 0, -20, 'sand'), core('C', 50, 50, 45, -10, 'clay')];
+    const set = read([CORES, ...bad].join('\n'));
+    expect(set.warnings).toEqual(['cores.csv: 3 intervals that do not end below their start; dropped']);
+    expect(set.holes).toEqual(read(CORES).holes);
+  });
+
+  it('keeps a hole whose intervals are all dropped, placed but with nothing down it', () => {
+    const set = read([CORES, core('D', 10, 10, 0, 0, 'clay')].join('\n'));
+    const d = set.holes.find((h) => h.id === 'D')!;
+    expect([d.depth, d.xy, d.values]).toEqual([0, [300000, 4600000], {}]);
+  });
+});
+
+describe('empty intervals', () => {
+  it('are dropped with one warning per table, given as thicknesses or depths', () => {
+    const set = readHoleTables([
+      { name: 'a.csv', text: 'hole,lat,lon,thickness,unit\nH,39,-88,10,a\nH,39,-88,0,b\nH,39,-88,-5,c\nH,39,-88,5,d' },
+      { name: 'b.csv', text: 'hole,from,to,other\nH,0,5,a\nH,5,5,b' },
+    ]);
+    expect(set.warnings).toEqual([
+      'a.csv: 2 intervals that do not end below their start; dropped',
+      'b.csv: 1 intervals that do not end below their start; dropped',
+    ]);
+    expect(Array.from(set.holes[0].values.unit.to)).toEqual([10, 15]);
+    expect(set.holes[0].depth).toBe(15);
   });
 });

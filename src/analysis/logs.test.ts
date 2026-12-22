@@ -60,3 +60,26 @@ describe('logRows', () => {
     ]);
   });
 });
+
+describe('an angled hole in the logs', () => {
+  // 45 degrees to 100 ft, then straight down.
+  const angled = readHoleTables([
+    { name: 'c.csv', text: 'hole,lat,lon,elev\nD,39,-88,600\n' },
+    { name: 's.csv', text: 'hole,depth,azimuth,inclination\nD,0,90,-45\nD,100,90,-90\n' },
+    { name: 'u.csv', text: 'hole,from,to,unit\nD,0,40,Drift\nD,40,200,Shale\n' },
+  ]);
+  const hole: LogHole[] = angled.holes.map((h) => ({ id: h.id, hole: h, set: angled }));
+  const drop = 100 * Math.SQRT1_2;
+
+  it('places intervals at their true elevations, and keeps measured depth otherwise', () => {
+    const elevation = logRows(layoutLogs(hole, settings({ datum: 'elevation' })), 'unit', null).intervals;
+    expect(elevation[0].base).toBeCloseTo(600 - 40 * Math.SQRT1_2);
+    // Across the bend, between the elevations of its two ends.
+    expect(elevation[1].top).toBeCloseTo(600 - 40 * Math.SQRT1_2);
+    expect(elevation[1].base).toBeCloseTo(600 - drop - 100);
+    expect(logRows(layoutLogs(hole, settings({})), 'unit', null).intervals[1]).toMatchObject({ top: 40, base: 200 });
+    const flat = logRows(layoutLogs(hole, settings({ datum: 'flatten', flattenOn: 'unit=Shale' })), 'unit', null).intervals;
+    expect(flat[1]).toMatchObject({ top: 0, base: 160 });
+  });
+});
+

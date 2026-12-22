@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { CRS_CHOICES } from '../geo/crsChoices';
+import { crsLabel } from '../geo/sceneCrs';
 import { computed } from 'vue';
 import type { LayerOrigin } from '../data/layerData';
 import { coerceSetting, type RemoteSource } from '@data-exp-lab/remote';
@@ -483,7 +484,7 @@ const layerWarnings = computed(() => single.value?.layer.warnings ?? []);
           list="zv-crs-choices"
           spellcheck="false"
           :value="mixed(f.value) || f.value === null ? '' : f.value"
-          :placeholder="mixed(f.value) ? '(mixed)' : setCrs ? `${setCrs} (the set's)` : 'none: choose one'"
+          :placeholder="mixed(f.value) ? '(mixed)' : setCrs ? `${crsLabel(setCrs)} (the set's)` : 'none: choose one'"
           @change="setCrsText(el($event).value)"
         />
         <datalist id="zv-crs-choices">

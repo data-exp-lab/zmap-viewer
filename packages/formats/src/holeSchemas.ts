@@ -34,4 +34,31 @@ export const ISGS_GEOSTORM: HoleSchema = {
   ],
 };
 
-export const HOLE_SCHEMAS: readonly HoleSchema[] = [ISGS_GEOSTORM];
+/**
+ * Core intervals of angled boreholes as ArcGIS exports them to a shapefile's dBASE table, which
+ * cuts names to 10 characters. Every row has the collar, and 0 inclination is straight down (other
+ * angles are negative below horizontal). The endpoint columns (`X1` to `Z2`) are ignored in favour
+ * of the angles.
+ */
+export const ARCGIS_CORE_INTERVALS: HoleSchema = {
+  id: 'arcgis-core-intervals',
+  title: 'Angled core intervals (ArcGIS)',
+  description: 'One table of intervals with collar, azimuth and inclination (0 is straight down); feet.',
+  columns: {
+    hole: ['HoleID'],
+    from: ['FromFt'],
+    to: ['ToFt'],
+    azimuth: ['Azimuth'],
+    inclination: ['Inclinatio'],
+    elevation: ['TopElevati'],
+    x: ['Easting'],
+    y: ['Northing'],
+  },
+  ignore: ['ORIG_FID', 'index', 'X1', 'Y1', 'Z1', 'X2', 'Y2', 'Z2', 'dMD', 'dX', 'dY', 'dZ', 'BUFF_DIST', 'BUFF_QUAL', 'Borehole_W'],
+  unit: 'ft',
+  verticalInclination: 0,
+  preferred: ['Descriptio'],
+  recognize: [['HoleID', 'FromFt', 'ToFt', 'Inclinatio']],
+};
+
+export const HOLE_SCHEMAS: readonly HoleSchema[] = [ISGS_GEOSTORM, ARCGIS_CORE_INTERVALS];

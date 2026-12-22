@@ -113,6 +113,8 @@ holeSchemas: [
 ],
 ```
 
+Tables with `azimuth` and `inclination` columns (or a schema's names for those roles) give holes a path. Inclination is in degrees from horizontal, -90 straight down; `verticalInclination` names another value that means straight down (some tables use 0).
+
 A layout's hole set names a schema by id, or the first schema whose signatures every table matches is used. Schemas from other plugins are tried before the built-in presets (`HOLE_SCHEMAS`, such as `isgs-geostorm`).
 
 ### Commands, keys and buttons
