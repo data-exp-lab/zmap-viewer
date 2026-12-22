@@ -8,6 +8,7 @@
  */
 import type { Bounds, Fetch } from '@data-exp-lab/core';
 import type { Selection, SceneTransform } from '@data-exp-lab/geo';
+import type { TriangleMesh } from '@data-exp-lab/formats';
 import type { LayerData, LayerKind, MeshFeature } from '@data-exp-lab/layers';
 import { rowRecord, type ColumnTable } from '@data-exp-lab/tables';
 import type { LayerSettings } from '../model/document.ts';
@@ -42,6 +43,11 @@ export interface OpenedData {
    * brings only what is still missing. Rejects when it cannot go on.
    */
   stream?(sink: StreamSink, signal: AbortSignal): Promise<void>;
+  /**
+   * For a mesh layer whose features are drawn simplified: the feature at table row `row` as
+   * published. Rejects when it cannot be read or `signal` aborts.
+   */
+  fullDetail?(row: number, signal: AbortSignal): Promise<TriangleMesh>;
 }
 
 export interface StreamSink {

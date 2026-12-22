@@ -285,6 +285,121 @@ describe('a multipatch shapefile read feature by feature', () => {
   });
 });
 
+describe('filtering and full detail of a simplified mesh layer', () => {
+  /** A flat sheet of 4 by 4 squares, which simplifies to fewer than its 32 triangles. */
+  const sheet = (x: number) => {
+    const at = (i: number, j: number): [number, number, number] => [x + 10 * i, 4400000 + 10 * j, -10];
+    const points: [number, number, number][] = [];
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) points.push(at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j), at(i + 1, j + 1), at(i, j + 1));
+    }
+    return [{ type: 6, points }];
+  };
+  const shp = multipatchShp([0, 1, 2].map((k) => sheet(400000 + 100 * k))) as Uint8Array<ArrayBuffer>;
+  const files: Record<string, string | Uint8Array<ArrayBuffer>> = {
+    'layout.json': JSON.stringify({
+      crs: 'EPSG:26916',
+      surfaces: [],
+      data: [{ id: 'faults', label: 'Faults', type: 'shapefile-mesh', files: ['f.shp', 'f.shx', 'f.dbf'], options: { simplify: 1 } }],
+    }),
+    'f.shp': shp,
+    'f.shx': shxBytes(shp) as Uint8Array<ArrayBuffer>,
+    'f.dbf': dbfBytes([['NAME', 'C', 4]], [['a'], ['b'], ['c']]) as Uint8Array<ArrayBuffer>,
+  };
+
+  async function scene() {
+    const control = { fail: false, hold: null as Promise<void> | null };
+    const fetch: Fetch = async (url, init) => {
+      const body = files[url.slice(BASE.length)];
+      if (body === undefined) return new Response(null, { status: 404 });
+      const range = typeof body === 'string' ? null : parseRange(init?.headers?.Range, body.length);
+      if (typeof body === 'string' || range === null || range === 'unsatisfiable') return new Response(body);
+      if (range.start >= 100) {
+        if (control.fail) return new Response(null, { status: 500 });
+        await control.hold;
+      }
+      return new Response(body.slice(range.start, range.end + 1), { status: 206, headers: { 'content-range': `bytes ${range.start}-${range.end}/${body.length}` } });
+    };
+    const type = createShapefileMeshType({ createWorker: fakeWorkers().createWorker, workers: 1, rangeBytes: 1 });
+    const engine = await open(fetch, type);
+    const layer = () => engine.status.layers.find((l) => l.id === 'faults')!;
+    const set = (key: string, value: unknown) => engine['store'].apply([{ path: ['layers', 'faults', key], value }], 'test');
+    const visible = () => engine['grw'].getRenderer().getActors().map((a) => a.getVisibility()).filter(Boolean).length;
+    const read = () => vi.waitFor(() => expect(layer().progress).toEqual({ done: 3, total: 3, active: false }));
+    return { engine, control, layer, set, visible, read };
+  }
+  const only = (...values: string[]) => [{ property: 'NAME', values }];
+
+  it('applies the filter to features that arrive after it', async () => {
+    const { engine, control, layer, set, visible, read } = await scene();
+    let release = (): void => {};
+    control.hold = new Promise((resolve) => (release = resolve));
+    set('filter', only('b'));
+    release();
+    await read();
+    expect(layer().mesh).toMatchObject({ features: 3, shown: 1, unknownFilter: [] });
+    expect(visible()).toBe(1);
+    set('filter', [{ property: 'GONE', values: ['b'] }]);
+    expect(layer().mesh).toMatchObject({ shown: 3, unknownFilter: ['GONE'] });
+    expect(visible()).toBe(3);
+    engine.dispose();
+  });
+
+  it('replaces the picked feature with the published one and puts it back', async () => {
+    const { engine, layer, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 1 });
+    expect(engine.status.picked).toEqual({ layer: 'faults', row: 1, detail: 'simplified', error: '' });
+    expect(engine.featureRecord('faults', 1)).toEqual({ NAME: 'b' });
+    const done = engine.showFullDetail('faults', 1);
+    expect(engine.status.picked!.detail).toBe('loading');
+    await done;
+    expect(engine.status.picked!.detail).toBe('full');
+    expect(layer().mesh!.triangles).toBeGreaterThan(simplified);
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(3);
+    engine.showSimplified('faults', 1);
+    expect(engine.status.picked!.detail).toBe('simplified');
+    expect(layer().mesh!.triangles).toBe(simplified);
+    expect(engine['grw'].getRenderer().getActors()).toHaveLength(3);
+    engine.dispose();
+  });
+
+  it('keeps the simplified mesh when the request fails', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { engine, control, layer, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 0 });
+    control.fail = true;
+    await engine.showFullDetail('faults', 0);
+    expect(engine.status.picked).toMatchObject({ detail: 'simplified', error: 'HTTP 500' });
+    expect(layer().mesh!.triangles).toBe(simplified);
+    warn.mockRestore();
+    engine.dispose();
+  });
+
+  it.each([
+    ['the layer is hidden', 'visible', false],
+    ['the feature is filtered out', 'filter', only('b')],
+  ])('cancels a request and drops the pick when %s', async (_name, key, value) => {
+    const { engine, control, layer, set, read } = await scene();
+    await read();
+    const simplified = layer().mesh!.triangles;
+    engine.selectFeature({ layer: 'faults', row: 0 });
+    let release = (): void => {};
+    control.hold = new Promise((resolve) => (release = resolve));
+    const done = engine.showFullDetail('faults', 0);
+    set(key, value);
+    expect(engine.status.picked).toBeNull();
+    release();
+    await done;
+    expect(layer().mesh!.triangles).toBe(simplified);
+    expect(engine['detail'].state('faults', 0)).toBe('simplified');
+    engine.dispose();
+  });
+});
+
 describe('angled holes', () => {
   const crs = 'EPSG:26916';
 

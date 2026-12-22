@@ -88,6 +88,19 @@ const cases: [string, unknown, boolean][] = [
   ['mesh property not a string', withMesh((m) => (m.property = 3)), false],
   ['mesh range of one number', withMesh((m) => (m.range = [1])), false],
   ['mesh with a hole key', withMesh((m) => (m.width = 4)), false],
+  ['mesh filtered by categories', withMesh((m) => (m.filter = [{ property: 'NAME', values: ['a', 'b'] }])), true],
+  ['mesh filtered by ranges with open ends', withMesh((m) => (m.filter = [{ property: 'DIP', range: [null, 5] }, { property: 'AGE', range: [2, null] }])), true],
+  ['mesh with an empty filter', withMesh((m) => (m.filter = [])), true],
+  ['mesh with eight conditions', withMesh((m) => (m.filter = Array.from({ length: 8 }, () => ({ property: 'N', values: [] })))), true],
+  ['mesh with nine conditions', withMesh((m) => (m.filter = Array.from({ length: 9 }, () => ({ property: 'N', values: [] })))), false],
+  ['mesh filter not a list', withMesh((m) => (m.filter = { property: 'N', values: [] })), false],
+  ['mesh condition with neither values nor range', withMesh((m) => (m.filter = [{ property: 'N' }])), false],
+  ['mesh condition with both', withMesh((m) => (m.filter = [{ property: 'N', values: [], range: [1, 2] }])), false],
+  ['mesh condition with a number value', withMesh((m) => (m.filter = [{ property: 'N', values: [1] }])), false],
+  ['mesh condition with a text bound', withMesh((m) => (m.filter = [{ property: 'N', range: ['1', null] }])), false],
+  ['mesh condition with one bound', withMesh((m) => (m.filter = [{ property: 'N', range: [1] }])), false],
+  ['mesh condition without a property', withMesh((m) => (m.filter = [{ values: [] }])), false],
+  ['mesh missing its filter', withMesh((m) => delete m.filter), false],
   ['mesh missing its color mode', withMesh((m) => delete m.colorMode), false],
   ['logs sorted by a top, flattened', mutate((d) => Object.assign(d.logs, { sortBy: 'top:unit=Shale', datum: 'flatten', flattenOn: 'unit=Shale' })), true],
   ['logs on elevations from the DEM', mutate((d) => Object.assign(d.logs, { datum: 'elevation', collar: 'dem', fill: 'unit', curve: 'gamma' })), true],
@@ -116,6 +129,13 @@ describe('document schema and validateDocument', () => {
   it('starts meshes hidden, in one color', () => {
     expect(defaultLayerSettings('mesh')).toMatchObject({ visible: false, colorMode: 'color', property: null, range: null });
     expect(() => validateDocument(withMesh((m) => (m.range = [5, 5])))).toThrow('layers.faults.range');
+  });
+
+  it('upgrades meshes saved before they had a filter', () => {
+    const old = withMesh((m) => delete m.filter);
+    expect(validateDocument(upgradeDocument(old)).layers.faults).toMatchObject({ kind: 'mesh', filter: null });
+    const set = withMesh((m) => (m.filter = [{ property: 'N', values: ['a'] }]));
+    expect(upgradeDocument(set)).toMatchObject({ layers: { faults: { filter: [{ property: 'N', values: ['a'] }] } } });
   });
 
   it('lists the same colormaps as the viewer', () => {

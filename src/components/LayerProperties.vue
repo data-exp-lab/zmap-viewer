@@ -9,6 +9,7 @@ import { categoryColors, type ColormapName, COLORMAPS, FLAT_TARGET_ID } from '@d
 import { buildElevationLut, cssGradient } from '@data-exp-lab/layers/vtk';
 import { MIXED, setOnLayers, sharedFields } from '../model/layerSelection';
 import type { EngineStatus, LayerStatus } from '../scene/engine';
+import MeshFilter from './MeshFilter.vue';
 import RemoteControls, { type RemoteRow } from './RemoteControls.vue';
 import type { PanelActions } from '../plugins/types';
 
@@ -180,6 +181,12 @@ function isolate(): void {
 function showAllHoles(): void {
   props.actions.apply(setOnLayers(setHoles.value.map((l) => l.id), 'visible', true));
 }
+
+/** The one selected mesh layer whose data is in, with its filter. */
+const filtered = computed(() => {
+  const s = single.value;
+  return s?.settings.kind === 'mesh' && s.layer.mesh ? { id: s.layer.id, mesh: s.layer.mesh, filter: s.settings.filter } : null;
+});
 
 const widthRange = computed(() => (holes.value.length === selected.value.length ? HOLE_WIDTH_RANGE : LINE_WIDTH_RANGE));
 
@@ -524,6 +531,17 @@ const layerWarnings = computed(() => single.value?.layer.warnings ?? []);
         />
       </label>
     </template>
+
+    <MeshFilter
+      v-if="filtered"
+      :key="filtered.id"
+      :columns="filtered.mesh.columns"
+      :filter="filtered.filter"
+      :shown="filtered.mesh.shown"
+      :total="filtered.mesh.features"
+      :unknown="filtered.mesh.unknownFilter"
+      @change="actions.set(['layers', filtered!.id, 'filter'], $event)"
+    />
 
     <RemoteControls
       v-if="remoteRow"

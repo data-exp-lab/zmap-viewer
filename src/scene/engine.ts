@@ -15,9 +15,10 @@ import { RemoteLayerController, type RemoteSource, type RemoteState, type Remote
 import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
 import { itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
 import { readHoleFiles } from '../data/holeFiles';
+import { createFullDetail, type DetailState } from './fullDetail';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
 import { holeScenePath } from './holePlace';
-import { cellValue, detectRoles, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
+import { cellValue, detectRoles, rowRecord, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
 import type { StackStatus } from '../modifiers/stackRunner';
 import type { StackItemKind } from '../modifiers/steps';
@@ -25,7 +26,7 @@ import { pointsFromTable } from '../data/pointTable';
 import { tableToCsv, withLonLat } from '../modifiers/output';
 import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
-import { categoryColors, colorRanges, type DrapeTarget, meshColoring, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
+import { categoryColors, colorRanges, type DrapeTarget, meshColoring, meshFilter, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
 import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
@@ -118,6 +119,10 @@ export interface MeshStatus {
   legend: Legend | null;
   /** Colored by a category property: each category and its color. */
   categories: { name: string; color: string }[] | null;
+  /** How many of `features` the filter leaves shown. */
+  shown: number;
+  /** Columns the filter names that the table cannot apply, so those conditions hide nothing. */
+  unknownFilter: string[];
 }
 
 export interface PointsStatus {
@@ -142,8 +147,18 @@ export type PickResult =
   | { kind: 'surface'; layer: string; x: number; y: number; z: number; node: { i: number; j: number }; value: number }
   /** A point layer's point, by its index in the layer's latest data. */
   | { kind: 'point'; layer: string; x: number; y: number; z: number; index: number }
-  /** On a mesh's triangle; `feature` is its index in the layer's `features`. */
-  | { kind: 'mesh'; layer: string; x: number; y: number; z: number; feature: number };
+  /** On a mesh's triangle; `feature` is its index in the layer's `features`, `row` its table row. */
+  | { kind: 'mesh'; layer: string; x: number; y: number; z: number; feature: number; row: number };
+
+/** The mesh feature picked in the scene, which is highlighted. */
+export interface PickedFeature {
+  layer: string;
+  row: number;
+  /** 'unavailable' for a layer that draws its features as published. */
+  detail: DetailState | 'unavailable';
+  /** Why full detail was not shown, or empty. */
+  error: string;
+}
 
 /** What the engine derives from the data and the document; the UI shows it but never sets it. */
 export interface EngineStatus {
@@ -168,6 +183,7 @@ export interface EngineStatus {
   stacks: Record<string, StackStatus>;
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
+  picked: PickedFeature | null;
 }
 
 export interface ModifierRuntime {
@@ -242,7 +258,7 @@ interface LayerEntry {
   /** A drilled hole and the set it belongs to. */
   hole?: { hole: Hole; set: HoleSet };
   /** A mesh layer's features and their table. */
-  mesh?: { features: MeshFeature[]; table: ColumnTable | null; columns: ColumnSummary[] };
+  mesh?: { features: MeshFeature[]; table: ColumnTable | null; columns: ColumnSummary[]; unknownFilter: string[] };
   meshStatus?: MeshStatus;
   /** For a layout's `data` entry: its data type, and what it read once loaded. */
   dataType?: DataType;
@@ -306,7 +322,11 @@ export class SceneEngine {
     modifiers: {},
     stacks: {},
     extent: null,
+    picked: null,
   };
+
+  private picked: { layer: string; row: number } | null = null;
+  private readonly detail = createFullDetail((layer) => this.detailChanged(layer));
 
   private ready = false;
   private disposed = false;
@@ -1206,7 +1226,7 @@ export class SceneEngine {
       if (!hit) return null;
       const feature = entry.mesh.features.findIndex((f) => f.row === row);
       const [hx, hy, hz] = hit.point;
-      return { kind: 'mesh', layer: entry.info.id, x: hx, y: hy, z: hz, feature };
+      return { kind: 'mesh', layer: entry.info.id, x: hx, y: hy, z: hz, feature, row };
     }
     return null;
   }
@@ -1311,6 +1331,7 @@ export class SceneEngine {
       entry.remote?.controller.dispose();
       entry.remote?.outline.dispose();
       this.stopStream(entry);
+      this.detail.forget(entry.info.id);
       entry.view?.dispose();
     }
     this.entries.clear();
@@ -1345,6 +1366,7 @@ export class SceneEngine {
   private removeView(entry: LayerEntry): void {
     this.stopStream(entry);
     if (!entry.view) return;
+    this.forgetFeatures(entry.info.id);
     const renderer = this.grw.getRenderer();
     for (const actor of entry.view.actors) renderer.removeActor(actor);
     entry.view.dispose();
@@ -1426,7 +1448,7 @@ export class SceneEngine {
         break;
       }
       case 'mesh': {
-        entry.mesh = { features: data.features, table: data.table, columns: data.table ? data.table.columns.map(summarizeColumn) : [] };
+        entry.mesh = { features: data.features, table: data.table, columns: data.table ? data.table.columns.map(summarizeColumn) : [], unknownFilter: [] };
         let view = entry.view;
         if (!(view instanceof MeshLayer)) {
           const renderer = this.grw.getRenderer();
@@ -1438,8 +1460,10 @@ export class SceneEngine {
           });
           this.attachView(entry, view);
         }
+        // Features replaced by new data are not the ones picked or fetched.
+        this.forgetFeatures(entry.info.id);
         view.setFeatures(data.features);
-        this.applyMeshColoring(entry);
+        this.applyMeshFilter(entry);
         break;
       }
     }
@@ -1818,11 +1842,16 @@ export class SceneEngine {
         if (!(view instanceof MeshLayer)) return;
         if (has('visible')) {
           view.setVisible(s.visible);
+          if (!s.visible) {
+            this.detail.cancel(id);
+            if (this.picked?.layer === id) this.selectFeature(null);
+          }
           this.syncStream(entry);
           this.grw.getRenderer().resetCameraClippingRange();
         }
         if (has('opacity')) view.setOpacity(s.opacity);
-        if (['color', 'colorMode', 'property', 'colormap', 'range'].some(has)) this.applyMeshColoring(entry);
+        if (has('filter')) this.applyMeshFilter(entry);
+        else if (['color', 'colorMode', 'property', 'colormap', 'range'].some(has)) this.applyMeshColoring(entry);
         return;
     }
   }
@@ -2125,6 +2154,82 @@ export class SceneEngine {
     }
   }
 
+  /** Hides what a mesh layer's filter rejects, including features still to arrive. */
+  private applyMeshFilter(entry: LayerEntry): void {
+    const s = this.store.doc.layers[entry.info.id];
+    const view = entry.view;
+    if (!(view instanceof MeshLayer) || !entry.mesh || s?.kind !== 'mesh') return;
+    const { keeps, unknown } = meshFilter(s.filter, entry.mesh.table);
+    entry.mesh.unknownFilter = unknown;
+    view.setFilter(keeps);
+    this.detail.cancel(entry.info.id, keeps);
+    if (this.picked?.layer === entry.info.id && !keeps(this.picked.row)) this.selectFeature(null);
+    this.applyMeshColoring(entry);
+  }
+
+  /** Highlights a mesh layer's feature (by table row) as the picked one; null for none. */
+  selectFeature(target: { layer: string; row: number } | null): void {
+    const old = this.picked && this.entries.get(this.picked.layer)?.view;
+    if (old instanceof MeshLayer) old.setHighlight(null);
+    const view = target && this.entries.get(target.layer)?.view;
+    this.picked = null;
+    if (target && view instanceof MeshLayer && view.rows.includes(target.row) && view.isShown(target.row)) {
+      view.setHighlight(target.row);
+      this.picked = { layer: target.layer, row: target.row };
+    }
+    this.publishPicked();
+    this.render();
+  }
+
+  /** The table row of a mesh layer's feature, by column name. */
+  featureRecord(id: string, row: number): Record<string, number | string | null> | null {
+    const table = this.entries.get(id)?.mesh?.table;
+    return table && Number.isInteger(row) && row >= 0 && row < table.rows ? rowRecord(table, row) : null;
+  }
+
+  /** Draws a shown feature of a simplified layer as published, once it has been fetched. */
+  async showFullDetail(id: string, row: number): Promise<void> {
+    const entry = this.entries.get(id);
+    const view = entry?.view;
+    const opened = entry?.opened;
+    if (!opened?.fullDetail || !(view instanceof MeshLayer) || !view.rows.includes(row) || !view.isShown(row)) return;
+    if (!this.store.doc.layers[id]?.visible) return;
+    await this.detail.request(id, row, {
+      load: (signal) => opened.fullDetail!(row, signal),
+      show: (mesh) => view.setDetail(row, mesh),
+      hide: () => view.setDetail(row, null),
+    });
+  }
+
+  showSimplified(id: string, row: number): void {
+    this.detail.simplify(id, row);
+  }
+
+  private forgetFeatures(id: string): void {
+    this.detail.forget(id);
+    if (this.picked?.layer === id) this.selectFeature(null);
+  }
+
+  private detailChanged(id: string): void {
+    const entry = this.entries.get(id);
+    if (this.disposed || !entry) return;
+    this.applyMeshColoring(entry);
+    this.publishPicked();
+    this.grw.getRenderer().resetCameraClippingRange();
+    this.render();
+  }
+
+  private publishPicked(): void {
+    const p = this.picked;
+    this.update({
+      picked: p && {
+        ...p,
+        detail: this.entries.get(p.layer)?.opened?.fullDetail ? this.detail.state(p.layer, p.row) : 'unavailable',
+        error: this.detail.error(p.layer, p.row),
+      },
+    });
+  }
+
   /** Colors a mesh layer's features by its settings, and publishes what the colors mean. */
   private applyMeshColoring(entry: LayerEntry): void {
     const s = this.store.doc.layers[entry.info.id];
@@ -2142,6 +2247,8 @@ export class SceneEngine {
       zRange,
       legend: range && { range, gradient: cssGradient(view.lut, ...range) },
       categories: coloring.kind === 'category' ? [...coloring.colors].map(([name, color]) => ({ name, color })) : null,
+      shown: view.shownCount,
+      unknownFilter: entry.mesh.unknownFilter,
     };
     this.publishLayers();
   }

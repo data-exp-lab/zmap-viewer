@@ -15,7 +15,7 @@ import type { MeshSettings } from '../model/document.ts';
 import { createMeshWorker } from './createMeshWorker.ts';
 import type { DataReadContext, DataType, OpenedData, StreamSink } from './dataTypes.ts';
 import { createByteGate, createMeshPool, meshWorkerCount, type ByteGate, type MeshPool, type MeshWorker } from './meshPool.ts';
-import { rangeIgnored, streamMeshRecords } from './meshStream.ts';
+import { rangeIgnored, readFullRecord, streamMeshRecords } from './meshStream.ts';
 import { PALETTE } from './palette.ts';
 import { attributeColumns, checkShapefileCrs, readDbf, readResponse, shapefileFiles, type ShapefileFiles } from './shapefileFiles.ts';
 
@@ -456,6 +456,12 @@ function openStreamed(
     warnings: [],
     bounds: headerBounds(file.header.header, options.unit),
     stream,
+    async fullDetail(row, signal) {
+      const source = rows[row];
+      if (source === undefined) throw new Error(`there is no feature at row ${row}`);
+      const { mesh } = await readFullRecord({ shp, index: file.index, read: ctx.read }, file.recordNumbers[source] - 1, pool, gate, signal);
+      return options.unit === 'm' ? fromMeters(mesh) : mesh;
+    },
   };
 }
 

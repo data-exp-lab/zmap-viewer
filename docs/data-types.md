@@ -216,8 +216,20 @@ each feature by its value in a column of the table: categories with the category
 with the colormap over `range` or the column's 2nd to 98th percentile (`meshColoring`). The panel
 shows a legend for the colormap and the categories.
 
-**Picking**: `pick` returns `{ kind: 'mesh', layer, x, y, z, feature }`, the exact hit on the
-selected triangle (`lineTriangle`), with `feature` the index in the layer's `features`.
+**Filter** (`MeshSettings.filter`): null, or at most 8 conditions that must all hold, each
+`{ property, values }` for a category column or `{ property, range: [low, high] }` for a numeric
+one (either end null). Features that do not match are hidden, not removed, including those that
+load later; a condition on a column the table does not have (or of another type) matches
+everything, and the panel says so (`meshFilter.ts`). An empty cell matches no value or bound.
+
+**Picking**: `pick` returns `{ kind: 'mesh', layer, x, y, z, feature, row }`, the exact hit on the
+selected triangle (`lineTriangle`), with `feature` the index in the layer's `features`. A click in
+the scene takes a hole near the pointer first, then a point, then a mesh (`clickPick.ts`); a mesh
+feature is highlighted and its attributes shown.
+
+**Full detail**: for a layer read with `simplify`, the card of the picked feature offers it as
+published (`OpenedData.fullDetail`, `scene/fullDetail.ts`). Which features are so is view state,
+not in the document: at most 3 and 2 million triangles at once, the oldest going back first.
 **SQL**: a mesh layer with a table offers it as `<id>`, one row per feature (`feature`, then the
 table's columns at the feature's row).
 
