@@ -1,0 +1,11 @@
+.git
+.claude
+**/node_modules
+**/dist
+.synthetic
+# Vite reads .env files, so a local one could change what is built.
+**/.env*
+**/*.local
+deploy/Caddyfile
+python
+desktop
