@@ -11,6 +11,9 @@ dist-ssr/
 *.sw?
 .synthetic/
 
+# Real hostname and networks of a deployment
+deploy/Caddyfile
+
 # Notebook widget: build output of `npm run build:widget`, and Python tooling
 python/src/zmap_viewer/static/
 python/.venv/

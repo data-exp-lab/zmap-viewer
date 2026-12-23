@@ -27,6 +27,14 @@ jobs:
       - run: npm run synth
       - run: npm run build
 
+  # The internal deployment's image and web server settings (docs/deployment.md).
+  docker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/smoke-docker.sh
+
   # The notebook widget's Python side: runs beside the job above, so CI takes no longer.
   python:
     runs-on: ubuntu-latest

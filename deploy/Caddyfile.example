@@ -1,0 +1,45 @@
+# Copy to deploy/Caddyfile (gitignored) and fill in the email, hostname and networks.
+{
+	email you@example.edu
+	# Untrusted test certificates. Use for the first start, then comment out.
+	# acme_ca https://acme-staging-v02.api.letsencrypt.org/directory
+
+	# compose.yaml publishes TCP only, so do not advertise HTTP/3.
+	servers {
+		protocols h1 h2
+	}
+}
+
+viewer.example.edu {
+	log
+
+	# The networks allowed in. These two are reserved documentation ranges, which admit nobody.
+	@outside not remote_ip 203.0.113.0/24 198.51.100.0/24
+	handle @outside {
+		header Content-Type "text/html; charset=utf-8"
+		respond `<!doctype html>
+<title>Not available from this network</title>
+<p>This viewer is only available from the campus network. Connect to the VPN and reload the page, or use the <a href="https://data-exp-lab.github.io/zmap-viewer/">public version</a>.</p>
+` 403
+	}
+
+	handle {
+		redir / /viewer/ 302
+		redir /viewer /viewer/ 302
+
+		root * /srv
+		encode zstd gzip
+		# Only files that exist: a cached 404 would outlive the update or rollback that fixes it.
+		@hashed {
+			path /viewer/assets/*
+			file
+		}
+		@other not {
+			path /viewer/assets/*
+			file
+		}
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		header @other Cache-Control "no-cache"
+		file_server
+	}
+}
