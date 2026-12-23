@@ -1,0 +1,29 @@
+# See docs/deployment.md. Needs deploy/Caddyfile, copied from deploy/Caddyfile.example.
+name: zmap-viewer
+
+services:
+  viewer:
+    build: .
+    image: zmap-viewer
+    restart: unless-stopped
+    ports:
+      - "80:80/tcp"
+      - "443:443/tcp"
+    volumes:
+      - type: bind
+        source: ./deploy/Caddyfile
+        target: /etc/caddy/Caddyfile
+        read_only: true
+        bind:
+          create_host_path: false
+      - caddy_data:/data
+      - caddy_config:/config
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  caddy_data:
+  caddy_config:
