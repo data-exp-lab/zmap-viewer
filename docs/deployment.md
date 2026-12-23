@@ -82,6 +82,14 @@ docker compose up -d --build
 
 The commit must be one that has `compose.yaml`. Run `git checkout main` before the next update.
 
+## Testing changes
+
+```bash
+scripts/smoke-docker.sh
+```
+
+Builds the image as `zmap-viewer:smoke` and requests pages from it over plain HTTP on a free port of this machine: redirects, caching, range requests, and the 403 from outside the allowed networks. It uses `deploy/Caddyfile.example`, not your `deploy/Caddyfile`, and does not touch the running site. CI runs it on every pull request and push to `main`. It does not cover certificates or whether the server sees visitors' real addresses.
+
 ## Logs
 
 ```bash
