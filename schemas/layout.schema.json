@@ -178,6 +178,10 @@
             "items": { "type": "string", "minLength": 1 },
             "description": "Paths relative to the dataset directory; they may not leave it."
           },
+          "visible": {
+            "type": "boolean",
+            "description": "Whether the layer starts shown. Left out, the data type decides."
+          },
           "frame": {
             "type": "boolean",
             "description": "In a dataset with no grid surfaces, false leaves this data out of the default view (for example faults far deeper than the rest). Default true."

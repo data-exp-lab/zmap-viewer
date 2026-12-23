@@ -12,6 +12,7 @@ import type { TriangleMesh } from '@data-exp-lab/formats';
 import type { LayerData, LayerKind, MeshFeature } from '@data-exp-lab/layers';
 import { rowRecord, type ColumnTable } from '@data-exp-lab/tables';
 import type { LayerSettings } from '../model/document.ts';
+import type { DataLayout } from './layout.ts';
 
 export interface DataReadContext {
   /** Reads a file of the dataset, by its path inside the dataset directory. */
@@ -83,6 +84,13 @@ export interface DataType {
   extent?(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): Promise<Bounds | null>;
   /** Reads `files` (paths in the dataset) with the layout's `options`, which it must check: they are untrusted. */
   open(files: readonly string[], options: Readonly<Record<string, unknown>>, ctx: DataReadContext): Promise<OpenedData>;
+}
+
+/** The settings the layer of a `data` entry starts with; `entries` are all of the layout's. */
+export function entryDefaults(type: DataType, entry: DataLayout, entries: readonly DataLayout[]): Partial<LayerSettings> | undefined {
+  const index = entries.filter((o) => o.type === entry.type).indexOf(entry);
+  const defaults = typeof type.defaults === 'function' ? type.defaults(entry.options ?? {}, index) : type.defaults;
+  return entry.visible === undefined ? defaults : ({ ...defaults, visible: entry.visible } as Partial<LayerSettings>);
 }
 
 /** The record of drawn item `index`: its table row, by column name. Null when there is no such item. */

@@ -1,8 +1,8 @@
 import { existsSync } from 'node:fs';
-import { readdir, readFile } from 'node:fs/promises';
+import { open, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset } from '../src/data/resolveDataset.ts';
+import { resolveDatasetLayout, type DatasetFiles, type ResolvedDataset, type ResolveOptions } from '../src/data/resolveDataset.ts';
 
 export { LAYOUT_FILE, datasetFiles, displayOrder, gridPath, type DatasetLayout, type SurfaceLayout } from '../src/data/layout.ts';
 export type { ResolvedDataset };
@@ -22,12 +22,22 @@ function nodeFiles(root: string): DatasetFiles {
       const b = await readFile(abs(path));
       return b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
     },
+    readRange: async (path, start, length) => {
+      const file = await open(abs(path), 'r');
+      try {
+        const out = new Uint8Array(length);
+        const { bytesRead } = await file.read(out, 0, length, start);
+        return out.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
+    },
     exists: async (path) => existsSync(abs(path)),
     label: (path) => abs(path),
   };
 }
 
 /** Resolves a dataset directory on disk; see {@link resolveDatasetLayout}. */
-export function readLayout(srcDir: string): Promise<ResolvedDataset> {
-  return resolveDatasetLayout(nodeFiles(srcDir));
+export function readLayout(srcDir: string, options?: ResolveOptions): Promise<ResolvedDataset> {
+  return resolveDatasetLayout(nodeFiles(srcDir), options);
 }

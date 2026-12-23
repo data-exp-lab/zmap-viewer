@@ -110,7 +110,7 @@ function confirmDiscard(): boolean {
 async function readDataset(dirArg: string): Promise<OpenDataset> {
   const dir = resolve(dirArg);
   if (!isDir(dir)) throw new Error('not a folder');
-  const { layout } = await readLayout(dir);
+  const { layout } = await readLayout(dir, { largeMeshes: true });
   const layoutJson = JSON.stringify(layout);
   const files = new Set(datasetFiles(layout));
   return { dir, layoutJson, files, fingerprint: fingerprint(layoutJson, layout.surfaces.map((s) => s.id)) };

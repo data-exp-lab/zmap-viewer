@@ -71,7 +71,7 @@ async function load(getFiles: () => Promise<Map<string, File>>, rootName: string
   message.value = '';
   try {
     const files = await getFiles();
-    const { layout, skipped } = await resolveDatasetLayout(datasetFilesFromMap(files, rootName));
+    const { layout, skipped } = await resolveDatasetLayout(datasetFilesFromMap(files, rootName), { largeMeshes: true });
     source.value = { baseUrl: DROPPED_BASE_URL, fetch: droppedFetch(files, layout), skipped };
     initialView.value = undefined;
     sceneKey.value++;

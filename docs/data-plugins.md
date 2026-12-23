@@ -86,7 +86,7 @@ Rows with a null shape, an empty required column or no elevation are not drawn, 
 - **Table:** the dBASE attributes of the layer's features, one row per record that is not deleted. A picked feature's record is its row.
 - **Selection:** a selection covers a feature when it contains the centre of its bounding box.
 - **Extent:** taken from the `.shp` header, of the whole file even with `where`.
-- **Size:** a `.shp` over 200 MB is refused, without downloading it, unless the entry has `simplify` (below).
+- **Size:** a `.shp` over 200 MB is refused, without downloading it, unless the entry has `simplify` (below). In a folder without a `layout.json`, the browser and desktop app give such a file `"simplify": 50` and start it hidden.
 - **One read:** layers that list the same files share one read of them. The file stays in memory until each of them has been shown once.
 
 Options:

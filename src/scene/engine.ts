@@ -13,7 +13,7 @@ import type { LayerData } from '@data-exp-lab/layers';
 import type { LayerInfo } from '../data/layerData';
 import { RemoteLayerController, type RemoteSource, type RemoteState, type RemoteView } from '@data-exp-lab/remote';
 import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
-import { itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
+import { entryDefaults, itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
 import { readHoleFiles } from '../data/holeFiles';
 import { createFullDetail, type DetailState } from './fullDetail';
 import { dataDomain, type DataExtent, type HoleReach } from './domain';
@@ -2364,8 +2364,7 @@ export class SceneEngine {
     }
     entry.dataType = type;
     const options = d.options ?? {};
-    const index = (layout.data ?? []).filter((o) => o.type === d.type).indexOf(d);
-    entry.dataDefaults = typeof type.defaults === 'function' ? type.defaults(options, index) : type.defaults;
+    entry.dataDefaults = entryDefaults(type, d, layout.data ?? []);
     const transform = (): SceneTransform | null => this.transform;
     let sceneCrs: Promise<string> | undefined;
     const context: DataReadContext = {

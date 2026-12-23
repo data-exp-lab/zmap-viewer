@@ -1,8 +1,9 @@
-import { LAYOUT_FILE, type DatasetLayout, type ImageLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
+import { LAYOUT_FILE, type DataLayout, type DatasetLayout, type ImageLayout, type SourceLayout, type SurfaceLayout } from './layout.ts';
 import { PALETTE } from './palette.ts';
 import { sniffGridFormat } from '@data-exp-lab/formats';
 import { readHeightField, surfaceUnit } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
+import { DEFAULT_SIMPLIFY_FEET, megabytes, type FoundShapefile } from './shapefileScan.ts';
 
 /** A layout to complete by scanning its `gridDir`. */
 export type ScanLayout = SourceLayout & { gridDir: string };
@@ -29,12 +30,12 @@ export interface CandidateFile {
 
 const stem = (name: string): string => name.replace(/\.[^.]*$/, '');
 
-function baseId(name: string): string {
+function baseId(name: string, fallback = 'surface'): string {
   const id = stem(name)
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return id || 'surface';
+  return id || fallback;
 }
 
 function meanZ(values: Float32Array): number {
@@ -57,12 +58,15 @@ const bytesOf = (f: CandidateFile): ArrayBuffer => f.bytes ?? (new TextEncoder()
  * become surfaces, shallowest first; colour GeoTIFFs become images. `crsOf` gives a file's CRS from
  * a `.prj` or `.aux.xml` beside it. Without a `.prj` (or `crs`) in `source`, the scene takes the
  * first grid's CRS, so grids that name one are drawn as they are. Files that do not parse are
- * skipped.
+ * skipped. `shapefiles` become `data` entries, the first of each type shown; with them a directory
+ * needs no grid, and without one the scene takes the CRS of the first that has a `.prj`. An
+ * oversized one starts hidden and simplified, and does not frame the scene unless nothing else can.
  */
 export async function resolveLayout(
   source: ScanLayout,
   files: CandidateFile[],
   crsOf: (name: string) => string | undefined = () => undefined,
+  shapefiles: readonly FoundShapefile[] = [],
 ): Promise<{ layout: DatasetLayout; skipped: SkippedFile[] }> {
   const skipped: SkippedFile[] = [];
   const loaded: { name: string; z: number; format: string; crs?: string; ownCrs?: string }[] = [];
@@ -91,7 +95,7 @@ export async function resolveLayout(
       skipped.push({ name: f.name, error: err instanceof Error ? err.message : String(err) });
     }
   }
-  if (loaded.length === 0) {
+  if (loaded.length === 0 && shapefiles.length === 0) {
     const detail = skipped.map((s) => `\n  ${s.name}: ${s.error}`).join('');
     throw new Error(`no grid files found in ${source.gridDir}${detail}`);
   }
@@ -109,16 +113,40 @@ export async function resolveLayout(
     images.push({ id, label: stem(name), file: joined(name) });
   }
 
+  const framed = loaded.length > 0 || shapefiles.some((s) => !s.oversized);
+  const shown = new Set<string>();
+  const entries = shapefiles.map((s): DataLayout => {
+    const id = freeId(baseId(s.name, 'shapefile'), used);
+    used.add(id);
+    const entry = { id, label: stem(s.name), type: s.type, files: s.files.map(joined) };
+    if (s.oversized) {
+      return {
+        ...entry,
+        label: `${entry.label} (${megabytes(s.oversized.bytes)} MB, loads simplified to ${DEFAULT_SIMPLIFY_FEET} ft)`,
+        options: { simplify: DEFAULT_SIMPLIFY_FEET },
+        visible: false,
+        ...(framed ? { frame: false } : {}),
+      };
+    }
+    const visible = !shown.has(s.type);
+    shown.add(s.type);
+    return { ...entry, visible };
+  });
+
   let scene: Pick<DatasetLayout, 'prjPath' | 'crs'>;
   if (source.prjPath) scene = { prjPath: source.prjPath, ...(source.crs !== undefined ? { crs: source.crs } : {}) };
   else if (source.crs !== undefined) scene = { crs: source.crs };
-  else {
+  else if (loaded.length === 0) {
+    const prj = shapefiles.find((s) => s.prj)?.prj;
+    if (!prj) throw new Error(`no .prj, and none of the shapefiles in ${source.gridDir} has one: add a .prj`);
+    scene = { prjPath: joined(prj) };
+  } else {
     const first = loaded.find((f) => f.crs ?? f.ownCrs);
     if (!first) throw new Error(`no .prj, and none of the grids in ${source.gridDir} names its coordinate system: add a .prj`);
     scene = { crs: first.crs ?? first.ownCrs };
   }
   const withImages = images.length ? { images } : {};
   const holes = source.holes ? { holes: source.holes } : {};
-  const data = source.data ? { data: source.data } : {};
+  const data = source.data || entries.length ? { data: [...(source.data ?? []), ...entries] } : {};
   return { layout: { gridDir: source.gridDir, ...scene, surfaces, ...withImages, ...holes, ...data }, skipped };
 }
