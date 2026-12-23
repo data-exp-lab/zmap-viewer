@@ -15,7 +15,7 @@ Serves the viewer over HTTPS at `https://<hostname>/viewer/`, to listed networks
 
 The hostname must already point at the machine. Let's Encrypt has to reach port 80 or 443 from the internet to issue a certificate, so the firewall must leave at least one open; the allowlist is applied by Caddy, not the firewall.
 
-1. Copy the settings, then fill in the email, the hostname and the networks after `remote_ip` (CIDR ranges, separated by spaces). Uncomment the `acme_ca` line, so that the first attempts use Let's Encrypt's staging service and do not count against its production limits.
+1. In the checkout, switch to the [release](releasing.md) to run with `git checkout vX.Y.Z`. Copy the settings, then fill in the email, the hostname and the networks after `remote_ip` (CIDR ranges, separated by spaces). Uncomment the `acme_ca` line, so that the first attempts use Let's Encrypt's staging service and do not count against its production limits.
 
    ```bash
    cp deploy/Caddyfile.example deploy/Caddyfile
@@ -59,10 +59,16 @@ An update does not change `deploy/Caddyfile`. If `deploy/Caddyfile.example` chan
 
 ## Updating
 
+Hosts run a tagged [release](releasing.md). Fetch the tags, check out the one to run, and rebuild:
+
 ```bash
-git pull
+git fetch --tags
+git tag --sort=-v:refname        # the releases, newest first
+git checkout vX.Y.Z
 docker compose up -d --build
 ```
+
+Git reports a "detached HEAD", which is expected. `git describe --tags` shows which release is checked out.
 
 The old version is served until the new image is built. If the build fails, it stays up. Certificates are in a volume and survive rebuilds. Browsers check for a new version on each visit.
 
@@ -75,12 +81,12 @@ docker compose up -d
 
 ## Rolling back
 
+Check out the earlier release and rebuild:
+
 ```bash
-git checkout <earlier commit>
+git checkout vX.Y.Z
 docker compose up -d --build
 ```
-
-The commit must be one that has `compose.yaml`. Run `git checkout main` before the next update.
 
 ## Testing changes
 
