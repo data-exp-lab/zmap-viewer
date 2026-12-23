@@ -105,6 +105,14 @@ outputs:
     note: >-
       public; built in CI from the default synthetic dataset only, and checked with npm run check-synthetic-build
       before upload. Datasets dropped into the page are read in the browser and not uploaded.
+  - name: Internal site
+    location: >-
+      a virtual machine, built and served with Docker (compose.yaml, docs/deployment.md); its hostname is
+      recorded outside this repository
+    note: >-
+      served to listed networks only, with no login; built from the default synthetic dataset only, and the image
+      build fails if npm run check-synthetic-build does. Datasets dropped into the page are read in the browser
+      and not uploaded. The web server's log records visitors' addresses, on that machine only, at most 30 MB.
   - name: Desktop app (unsigned test builds)
     location: >-
       desktop/release/ locally (gitignored); artifacts of .github/workflows/desktop.yml, run by hand

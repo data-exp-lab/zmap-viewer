@@ -26,6 +26,7 @@ Changes to what a person can set go in the document (and its schema), not in com
 - `scripts/`: Node-side tooling run with `tsx`: the Vite dataset plugin and the synthetic dataset generator (`make-synthetic.ts`, `lib/synthetic.ts`).
 - `.agent-queue/`: this project's settings for [agent-queue](https://github.com/chrishavlin/agent-queue), which runs agents unattended on GitHub issues labelled `agents: ready`: the setup command, test gate, allowed tools and unreadable directories (`config.sh`), and extra instructions for those agents (`rules.md`). Real dataset paths never go in it; they belong in the machine's own config.
 - `desktop/`: the Electron desktop app, its own npm package (`desktop/README.md`). It must never contain data.
+- `Dockerfile`, `compose.yaml`, `deploy/`: the internal deployment, a Caddy container serving a synthetic-data build at `/viewer/` to listed networks (`docs/deployment.md`). Real hostnames, addresses and emails go only in the gitignored `deploy/Caddyfile`.
 - `data-sources.yaml`: every data input and output. Update it when you add a data source.
 
 ## Packages

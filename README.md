@@ -119,7 +119,9 @@ DATASET=<dataset dir> npm run dev   # restricted data: run it yourself
 
 ### Publishing
 
-The Pages workflow is the only way the site is published. It builds with `--base` set to the site's path, then runs `npm run check-synthetic-build -- dist`, which fails unless `dist/data/` holds exactly the default synthetic dataset (it regenerates that dataset and compares the files). Never publish a `dist/` built on your own machine: it may contain the dataset `DATASET` pointed at. In the repository settings, Pages must use "GitHub Actions" as its source.
+The viewer can be served to chosen networks from your own machine, with Docker and the synthetic dataset: see [`docs/deployment.md`](docs/deployment.md).
+
+The Pages workflow is the only way the public site is published. It builds with `--base` set to the site's path, then runs `npm run check-synthetic-build -- dist`, which fails unless `dist/data/` holds exactly the default synthetic dataset (it regenerates that dataset and compares the files). Never publish a `dist/` built on your own machine: it may contain the dataset `DATASET` pointed at. In the repository settings, Pages must use "GitHub Actions" as its source.
 
 ### Loading a folder
 
