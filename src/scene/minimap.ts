@@ -2,7 +2,7 @@
  * The minimap's geometry: layer footprints and the view seen from straight above, fitted into a
  * small canvas. Scene x/y are east and north; canvas y runs down. Nothing here touches the DOM.
  */
-import type { LayerKind } from '@data-exp-lab/layers';
+import { formatDistance, type HorizontalUnit, type LayerKind } from '@data-exp-lab/layers';
 import type { RegularGrid } from '@data-exp-lab/formats';
 import type { Box, Point2 } from '@data-exp-lab/core';
 
@@ -117,6 +117,22 @@ export function scaleBarLength(maxUnits: number): number {
   const power = 10 ** Math.floor(Math.log10(maxUnits));
   for (const step of [5, 2, 1]) if (step * power <= maxUnits) return step * power;
   return power;
+}
+
+const FOOT = 0.3048;
+const MILE = 5280;
+
+/**
+ * The minimap's scale bar for at most `maxScene` scene units: a round length in metres (or km), in
+ * feet (or whole miles past a mile) for a scene in feet, else in scene units; its length in scene
+ * units and its label.
+ */
+export function mapScaleBar(maxScene: number, unit: HorizontalUnit): { length: number; label: string } {
+  const perUnit = unit.name === 'm' ? unit.metres : unit.name === 'ft' ? unit.metres / FOOT : 1;
+  const max = maxScene * perUnit;
+  const inUnit = unit.name === 'ft' && max >= MILE ? scaleBarLength(max / MILE) * MILE : scaleBarLength(max);
+  const length = inUnit / perUnit;
+  return { length, label: length > 0 ? formatDistance(length, unit) : '' };
 }
 
 /** `p` moved toward the canvas centre until it is `margin` pixels inside; `inside` says whether it already was. */
