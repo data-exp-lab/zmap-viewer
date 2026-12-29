@@ -28,8 +28,8 @@ import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
 import { categoryColors, colorRanges, type DrapeTarget, meshColoring, meshFilter, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
-import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, ScaleBarLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
-import { horizontalUnit, type PlacedLabel, scaleBarLabels, scaleBarSpec, thinLabels } from '@data-exp-lab/layers';
+import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeasureLayer, MeshLayer, PointCloudLayer, ScaleBarLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
+import { formatFeetOrMetres, formatLength, horizontalUnit, measure, measurementRows, type PlacedLabel, scaleBarLabels, scaleBarSpec, thinLabels } from '@data-exp-lab/layers';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
@@ -185,6 +185,18 @@ export interface EngineStatus {
   /** Half extents of the domain in the domain frame, before vertical exaggeration. */
   extent: Vec3 | null;
   picked: PickedFeature | null;
+  measure: MeasureStatus;
+}
+
+/** The measuring tool: on or off, and what it has measured so far. */
+export interface MeasureStatus {
+  active: boolean;
+  /** Scene coordinates, feet: none, the first point, or both. */
+  points: Vec3[];
+  /** What each point is on: a layer's label, or null for something else drawn. */
+  on: (string | null)[];
+  /** With both points: the readout, label and value. */
+  rows: [string, string][];
 }
 
 export interface ModifierRuntime {
@@ -324,6 +336,7 @@ export class SceneEngine {
     stacks: {},
     extent: null,
     picked: null,
+    measure: { active: false, points: [], on: [], rows: [] },
   };
 
   private picked: { layer: string; row: number } | null = null;
@@ -379,6 +392,8 @@ export class SceneEngine {
   private frameRequest: number | null = null;
   /** Made, and its actors added, the first time it is shown. */
   private scaleBar: ScaleBarLayer | null = null;
+  /** Made the first time something is measured. */
+  private measureLayer: MeasureLayer | null = null;
   /** Surfaces' coverage for the minimap, worked out once per grid. */
   private coverage = new WeakMap<Surface, Coverage>();
 
@@ -1347,6 +1362,7 @@ export class SceneEngine {
     if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
     this.frameListeners.clear();
     this.scaleBar?.dispose();
+    this.measureLayer?.dispose();
     this.motion.stop();
     this.unsubscribeStore();
     this.resizeObserver.disconnect();
@@ -1987,6 +2003,7 @@ export class SceneEngine {
 
   private applyVerticalExaggeration(ve: number): void {
     this.scaleBar?.setZScale(ve);
+    this.measureLayer?.setZScale(ve);
     for (const entry of this.entries.values()) {
       entry.view?.setZScale(ve);
       entry.remote?.outline.setZScale(ve);
@@ -2505,7 +2522,7 @@ export class SceneEngine {
     }
     this.scaleBar.setVisible(visible);
     if (!this.ready) return;
-    this.scaleBar.setSpec(scaleBarSpec(this.sceneBounds(1), at, horizontalUnit(this.transform?.linearUnitMeters ?? 0)));
+    this.scaleBar.setSpec(scaleBarSpec(this.sceneBounds(1), at, this.horizontalUnit()));
     this.grw.getRenderer().resetCameraClippingRange();
   }
 
@@ -2515,7 +2532,37 @@ export class SceneEngine {
    */
   scaleBarScreenLabels(): PlacedLabel[] {
     const spec = this.scaleBar?.current;
-    if (!this.ready || this.disposed || !spec || !this.scaleBar?.visible) return [];
+    if (!spec || !this.scaleBar?.visible) return [];
+    return thinLabels(this.toScreen(scaleBarLabels(spec)), 16);
+  }
+
+  /** The scale bar's labels and the measured length at the middle of a measurement, on screen. */
+  sceneLabels(): PlacedLabel[] {
+    const labels = this.scaleBarScreenLabels();
+    const [a, b] = this.current.measure.points;
+    if (!a || !b) return labels;
+    const unit = this.horizontalUnit();
+    const m = measure(a, b, unit);
+    const text = m.slant !== null ? formatFeetOrMetres(m.slant, unit) : formatLength(m.horizontal, unit);
+    const mid: Vec3 = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2];
+    return [...labels, ...this.toScreen([{ at: mid, text, kind: 'measure' }])];
+  }
+
+  /**
+   * A measurement's two points on screen (CSS pixels), for a line drawn over the scene, since the
+   * one in it can be hidden behind what lies between them; null without both or with either behind
+   * the camera.
+   */
+  measureScreenLine(): [number, number, number, number] | null {
+    const points = this.current.measure.points;
+    if (points.length !== 2) return null;
+    const ends = this.toScreen(points.map((at) => ({ at, text: '', kind: 'measure' as const })), false);
+    return ends.length === 2 ? [ends[0].x, ends[0].y, ends[1].x, ends[1].y] : null;
+  }
+
+  /** Labels at scene points, placed on screen (CSS pixels from the viewport's top-left); those behind the camera, and unless `cull` is false those off screen, left out. */
+  private toScreen(labels: readonly { at: Vec3; text: string; kind: PlacedLabel['kind'] }[], cull = true): PlacedLabel[] {
+    if (!this.ready || this.disposed) return [];
     const view = this.grw.getApiSpecificRenderWindow();
     const renderer = this.grw.getRenderer();
     const rect = this.container.getBoundingClientRect();
@@ -2524,16 +2571,62 @@ export class SceneEngine {
     const scale = width / rect.width;
     const ve = this.store.doc.scene.verticalExaggeration;
     const placed: PlacedLabel[] = [];
-    for (const l of scaleBarLabels(spec)) {
+    for (const l of labels) {
       const [x, y, z] = l.at;
       const [dx, dy, dz] = view.worldToDisplay(x, y, z * ve, renderer);
       if (!(dz >= 0 && dz <= 1)) continue;
       const px = dx / scale;
       const py = rect.height - dy / scale;
-      if (px < -50 || py < -20 || px > rect.width + 50 || py > rect.height + 20) continue;
+      if (cull && (px < -50 || py < -20 || px > rect.width + 50 || py > rect.height + 20)) continue;
       placed.push({ text: l.text, kind: l.kind, x: px, y: py });
     }
-    return thinLabels(placed, 16);
+    return placed;
+  }
+
+  private horizontalUnit() {
+    return horizontalUnit(this.transform?.linearUnitMeters ?? 0);
+  }
+
+  /** Turns the measuring tool on or off; turning it off clears what it measured. */
+  setMeasuring(active: boolean): void {
+    if (active === this.current.measure.active) return;
+    this.setMeasurement(active, [], []);
+  }
+
+  /**
+   * Measures to what is drawn at viewport pixel (px, py): the first point, the second, or after two a
+   * new first. False when nothing is drawn there or the tool is off.
+   */
+  async addMeasurePoint(px: number, py: number): Promise<boolean> {
+    if (!this.current.measure.active) return false;
+    const hit = await this.scenePointAt(px, py);
+    const { active, points, on } = this.current.measure;
+    if (!hit || !active || this.disposed) return false;
+    const keep = points.length === 1;
+    this.setMeasurement(true, keep ? [points[0], hit.at] : [hit.at], keep ? [on[0], hit.on] : [hit.on]);
+    return true;
+  }
+
+  private setMeasurement(active: boolean, points: Vec3[], on: (string | null)[]): void {
+    if (!this.measureLayer && points.length) {
+      this.measureLayer = new MeasureLayer();
+      this.measureLayer.setZScale(this.store.doc.scene.verticalExaggeration);
+      for (const actor of this.measureLayer.actors) this.grw.getRenderer().addActor(actor);
+    }
+    this.measureLayer?.setPoints(points);
+    const unit = this.horizontalUnit();
+    const rows = points.length === 2 ? measurementRows(measure(points[0], points[1], unit), unit) : [];
+    this.update({ measure: { active, points, on, rows } });
+    this.render();
+  }
+
+  /** The scene point drawn at a viewport pixel, feet: on a surface, mesh or point exactly, else on whatever the depth buffer shows. */
+  private async scenePointAt(px: number, py: number): Promise<{ at: Vec3; on: string | null } | null> {
+    const hit = await this.pick(px, py);
+    if (hit) return { at: [hit.x, hit.y, hit.z], on: this.entries.get(hit.layer)?.info.label ?? hit.layer };
+    const world = await this.pickWorld(px, py);
+    if (!world) return null;
+    return { at: [world[0], world[1], world[2] / this.store.doc.scene.verticalExaggeration], on: null };
   }
 
   /** The ground under the centre of the view, scene x and y; null when the centre shows nothing. */

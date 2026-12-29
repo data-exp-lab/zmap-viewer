@@ -142,6 +142,58 @@ describe('a dataset with grid surfaces', () => {
   });
 });
 
+describe('measuring', () => {
+  it('takes two points, measures between them, starts over on a third, and clears when turned off', async () => {
+    const { layout } = await readLayout(root);
+    const fetch = textFetch((p) => (p === 'layout.json' ? JSON.stringify(layout) : readFileSync(join(root, p), 'utf8')));
+    const engine = await open(fetch);
+    const hits = [
+      { at: [1000, 2000, -100], on: 'Layer 1 top' },
+      { at: [4000, 6000, -1100], on: null },
+      { at: [0, 0, 0], on: 'Layer 2 top' },
+    ];
+    type PointAt = { scenePointAt(px: number, py: number): Promise<{ at: number[]; on: string | null } | null> };
+    const at = vi.spyOn(engine as unknown as PointAt, 'scenePointAt').mockImplementation(async () => hits.shift() ?? null);
+    expect(await engine.addMeasurePoint(1, 1)).toBe(false);
+    expect(at).not.toHaveBeenCalled();
+
+    engine.setMeasuring(true);
+    expect(engine.status.measure).toEqual({ active: true, points: [], on: [], rows: [] });
+    expect(await engine.addMeasurePoint(1, 1)).toBe(true);
+    expect(engine.status.measure.points).toEqual([[1000, 2000, -100]]);
+    expect(engine.status.measure.rows).toEqual([]);
+    await engine.addMeasurePoint(2, 2);
+    const m = engine.status.measure;
+    expect(m.on).toEqual(['Layer 1 top', null]);
+    const rows = Object.fromEntries(m.rows);
+    expect(rows['Elevation change']).toBe('-1,000 ft');
+    expect(rows['Grid bearing']).toBe('37°');
+    expect(rows['Along the ground']).toMatch(/^5,000 |^0\.947 mi$/);
+
+    const grw = engine['grw'];
+    const view = grw.getApiSpecificRenderWindow();
+    vi.spyOn(grw, 'getApiSpecificRenderWindow').mockReturnValue({ ...view, worldToDisplay: () => [400, 300, 0.5] });
+    const labels = engine.sceneLabels();
+    expect(labels.map((l) => l.kind)).toEqual(['measure']);
+    expect(engine.measureScreenLine()).toEqual([400, 300, 400, 300]);
+    store(engine).set(['scene', 'verticalExaggeration'], 3, 'ui');
+    expect(engine['measureLayer']!.actors[0].getScale()).toEqual([1, 1, 3]);
+
+    await engine.addMeasurePoint(3, 3);
+    expect(engine.status.measure.points).toEqual([[0, 0, 0]]);
+    expect(await engine.addMeasurePoint(4, 4)).toBe(false);
+    expect(engine.status.measure.points).toHaveLength(1);
+    engine.setMeasuring(false);
+    expect(engine.status.measure).toEqual({ active: false, points: [], on: [], rows: [] });
+    expect(engine['measureLayer']!.pointCount).toBe(0);
+    expect(engine.sceneLabels()).toEqual([]);
+    expect(engine.measureScreenLine()).toBeNull();
+    engine.dispose();
+  });
+});
+
+const store = (engine: SceneEngine) => engine['store'];
+
 describe('a dataset with no grid surfaces', () => {
   const layout = {
     crs: 'EPSG:26916',

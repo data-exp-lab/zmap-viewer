@@ -237,6 +237,20 @@ export const corePlugin: ViewerPlugin = {
       run: (ctx) => ctx.engine()?.orient(0),
     },
     {
+      id: 'measure',
+      title: 'Measure',
+      icon: 'measure',
+      group: 'view',
+      description: 'Click two points in the scene for the distance between them along the ground and in a straight line, the change in elevation, the bearing and the plunge',
+      order: 35,
+      enabled: ready,
+      keys: ['KeyM'],
+      run: (ctx) => {
+        const engine = ctx.engine();
+        engine?.setMeasuring(!engine.status.measure.active);
+      },
+    },
+    {
       id: 'toggle-scale-bar',
       title: 'Show or hide the scale bar',
       icon: 'ruler',

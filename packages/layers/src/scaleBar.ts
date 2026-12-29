@@ -167,7 +167,8 @@ export function scaleBarLabels(spec: ScaleBarSpec): ScaleBarLabel[] {
 
 export interface PlacedLabel {
   text: string;
-  kind: ScaleBarLabel['kind'];
+  /** A scale bar's label, or a measurement's length. */
+  kind: ScaleBarLabel['kind'] | 'measure';
   /** CSS pixels from the viewport's top-left. */
   x: number;
   y: number;
@@ -186,5 +187,5 @@ export function thinLabels(labels: readonly PlacedLabel[], gap: number): PlacedL
     if (kept.every((m) => Math.hypot(m.x - l.x, m.y - l.y) >= gap)) kept.push(l);
   }
   const sorted = posts.filter((l) => kept.includes(l));
-  return [...sorted, ...labels.filter((l) => l.kind === 'arm')];
+  return [...sorted, ...labels.filter((l) => l.kind !== 'post')];
 }

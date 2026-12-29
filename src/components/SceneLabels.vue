@@ -1,22 +1,30 @@
 <script setup lang="ts">
-/** The scale bar's labels, kept beside it on screen as the view changes. */
+/** Labels in the scene (the scale bar's, a measurement's length), kept in place on screen as the view changes. */
 import { onBeforeUnmount, shallowRef, watch } from 'vue';
 import type { PlacedLabel } from '@data-exp-lab/layers';
 import type { SceneEngine } from '../scene/engine';
 
-const props = defineProps<{ engine: SceneEngine | null; visible: boolean }>();
+const props = defineProps<{ engine: SceneEngine | null }>();
 
 const labels = shallowRef<PlacedLabel[]>([]);
+const line = shallowRef<[number, number, number, number] | null>(null);
 let stop: (() => void) | null = null;
 
 watch(
-  () => [props.engine, props.visible] as const,
-  ([engine, visible]) => {
+  () => props.engine,
+  (engine) => {
     stop?.();
     stop = null;
     labels.value = [];
-    if (!engine || !visible) return;
-    const refresh = () => (labels.value = engine.scaleBarScreenLabels());
+    line.value = null;
+    if (!engine) return;
+    const refresh = () => {
+      const next = engine.sceneLabels();
+      // Most frames, nothing is labelled: leave the list alone.
+      if (next.length || labels.value.length) labels.value = next;
+      const l = engine.measureScreenLine();
+      if (l || line.value) line.value = l;
+    };
     stop = engine.onFrame(refresh);
     requestAnimationFrame(refresh);
   },
@@ -27,7 +35,10 @@ onBeforeUnmount(() => stop?.());
 </script>
 
 <template>
-  <div class="scale-bar-labels" aria-hidden="true">
+  <div class="scene-labels" aria-hidden="true">
+    <svg v-if="line" class="measure-line">
+      <line :x1="line[0]" :y1="line[1]" :x2="line[2]" :y2="line[3]" />
+    </svg>
     <span
       v-for="(l, k) in labels"
       :key="k"
@@ -38,11 +49,24 @@ onBeforeUnmount(() => stop?.());
 </template>
 
 <style scoped>
-.scale-bar-labels {
+.scene-labels {
   position: absolute;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
+}
+.measure-line {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.measure-line line {
+  stroke: #ffd140;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  filter: drop-shadow(0 0 1px #000);
 }
 span {
   position: absolute;
@@ -58,5 +82,9 @@ span {
 }
 span.arm {
   margin: -1.6em 0 0 4px;
+}
+span.measure {
+  margin: -1.9em 0 0 0;
+  font-weight: 600;
 }
 </style>
