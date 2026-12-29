@@ -35,6 +35,7 @@ const PATHS: Record<string, string> = {
   table: 'M4 5 H20 V19 H4 Z M4 10 H20 M4 14.5 H20 M10 5 V19',
   files: 'M7 3 H15 L19 7 V17 H7 Z M15 3 V7 H19 M4 7 V21 H15',
   help: 'M12 3 A9 9 0 1 0 12.01 3 M9.5 9.5 A2.5 2.5 0 1 1 12 12 V13.5 M12 17 V17.5',
+  ruler: 'M8 3 V21 M8 21 H21 M8 7 H11 M8 11 H11 M8 15 H11 M12 21 V18 M16 21 V18',
   chevronLeft: 'M15 5 L8 12 L15 19',
   chevronDown: 'M5 9 L12 16 L19 9',
 };

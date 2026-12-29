@@ -237,6 +237,18 @@ export const corePlugin: ViewerPlugin = {
       run: (ctx) => ctx.engine()?.orient(0),
     },
     {
+      id: 'toggle-scale-bar',
+      title: 'Show or hide the scale bar',
+      icon: 'ruler',
+      group: 'view',
+      description: 'A striped post with elevations, and arms that measure distance along the ground',
+      order: 40,
+      enabled: ready,
+      keys: ['KeyB'],
+      toolbar: false,
+      run: (ctx) => ctx.actions.set(['scene', 'scaleBar', 'visible'], !ctx.doc.value.scene.scaleBar.visible),
+    },
+    {
       id: 'command-palette',
       title: 'Command palette',
       icon: 'command',

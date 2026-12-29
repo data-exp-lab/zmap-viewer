@@ -108,6 +108,38 @@ describe('a dataset with grid surfaces', () => {
     expect(engine['dataDomain']).toBeNull();
     engine.dispose();
   });
+
+  it('stands the scale bar at the corner of the data, or where it is put, and labels it on screen', async () => {
+    const { layout } = await readLayout(root);
+    const fetch = textFetch((p) => (p === 'layout.json' ? JSON.stringify(layout) : readFileSync(join(root, p), 'utf8')));
+    const engine = await open(fetch);
+    const store = engine['store'];
+    expect(engine.scaleBarScreenLabels()).toEqual([]);
+    store.set(['scene', 'scaleBar', 'visible'], true, 'ui');
+    const b = engine.sceneInfo()!.bounds;
+    const bar = engine['scaleBar']!;
+    expect(bar.visible).toBe(true);
+    expect([bar.current!.x, bar.current!.y]).toEqual([b[0], b[2]]);
+    expect(bar.current!.bottom).toBeLessThanOrEqual(b[4]);
+    expect(bar.current!.top).toBeGreaterThanOrEqual(b[5]);
+    // Seen end on, every label at one spot: the post's thinned to one, both arms kept.
+    const grw = engine['grw'];
+    const view = grw.getApiSpecificRenderWindow();
+    vi.spyOn(grw, 'getApiSpecificRenderWindow').mockReturnValue({ ...view, worldToDisplay: () => [400, 300, 0.5] });
+    const labels = engine.scaleBarScreenLabels();
+    expect(labels.map((l) => l.kind)).toEqual(['post', 'arm', 'arm']);
+    expect(labels[0]).toMatchObject({ x: 400, y: 300 });
+    expect(labels[0].text).toMatch(/ ft$/);
+
+    store.set(['scene', 'scaleBar', 'at'], [b[0] + 1000, b[2] + 2000], 'ui');
+    expect([bar.current!.x, bar.current!.y]).toEqual([b[0] + 1000, b[2] + 2000]);
+    store.set(['scene', 'verticalExaggeration'], 7, 'ui');
+    expect(bar.actors[0].getScale()).toEqual([1, 1, 7]);
+    store.set(['scene', 'scaleBar', 'visible'], false, 'ui');
+    expect(bar.visible).toBe(false);
+    expect(engine.scaleBarScreenLabels()).toEqual([]);
+    engine.dispose();
+  });
 });
 
 describe('a dataset with no grid surfaces', () => {

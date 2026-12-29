@@ -6,6 +6,7 @@ export interface DocumentDiff {
   colorMode: boolean;
   colormap: boolean;
   surfacesShareScale: boolean;
+  scaleBar: boolean;
   /**
    * By layer id: the settings that differ. A layer in only one of the documents lists all its
    * keys, `kind` included.
@@ -48,6 +49,7 @@ export function diffDocuments(prev: ViewerDocument, next: ViewerDocument): Docum
     colorMode: prev.scene.colorMode !== next.scene.colorMode,
     colormap: prev.scene.colormap !== next.scene.colormap,
     surfacesShareScale: prev.scene.surfacesShareScale !== next.scene.surfacesShareScale,
+    scaleBar: !same(prev.scene.scaleBar, next.scene.scaleBar),
     layers,
     remote,
     camera: !same(prev.camera, next.camera),
@@ -70,6 +72,7 @@ export function everything(doc: ViewerDocument): DocumentDiff {
     colorMode: true,
     colormap: true,
     surfacesShareScale: true,
+    scaleBar: true,
     layers,
     remote,
     camera: true,

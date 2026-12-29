@@ -28,7 +28,8 @@ import type { Change, Modifier } from '../model/document';
 import type { Selection } from '@data-exp-lab/geo';
 import { categoryColors, colorRanges, type DrapeTarget, meshColoring, meshFilter, type MeshFeature, FLAT_TARGET_ID, flatDrapeTarget, type HoleColoring, type Line2, lineTriangle, nearestSegment, type PointCloudData, projectLines, type Range, rasterHeightField, rasterValueRange, type ScaleMember, type ScreenSegment, unionBounds } from '@data-exp-lab/layers';
 import type { BoundaryData } from './boundaries/boundaryData.ts';
-import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
+import { applyColormap, applyElevationRange, buildElevationLut, cssGradient, HoleLayer, ImageLayer, LineLayer, MeshLayer, PointCloudLayer, ScaleBarLayer, SurfaceLayer, TiledImageLayer } from '@data-exp-lab/layers/vtk';
+import { horizontalUnit, type PlacedLabel, scaleBarLabels, scaleBarSpec, thinLabels } from '@data-exp-lab/layers';
 import type { Bounds, Vec3 } from '@data-exp-lab/core';
 import { demElevations } from '../remote/dem/samples';
 import { computeFootprint, crsName, type Footprint, type GeoRaster, openGeoTiff, type RasterCrs, sceneToRasterCrs, type SceneTransform, type ToRasterCrs } from '@data-exp-lab/geo';
@@ -374,6 +375,10 @@ export class SceneEngine {
   private detachNavigation: (() => void) | null = null;
   private readonly cameraListeners = new Set<(o: Orientation) => void>();
   private cameraFrame: number | null = null;
+  private readonly frameListeners = new Set<() => void>();
+  private frameRequest: number | null = null;
+  /** Made, and its actors added, the first time it is shown. */
+  private scaleBar: ScaleBarLayer | null = null;
   /** Surfaces' coverage for the minimap, worked out once per grid. */
   private coverage = new WeakMap<Surface, Coverage>();
 
@@ -392,6 +397,7 @@ export class SceneEngine {
     this.grw.resize();
     this.resizeObserver = new ResizeObserver(() => {
       this.grw.resize();
+      this.frameChanged();
       this.viewChanged();
     });
     this.resizeObserver.observe(container);
@@ -487,7 +493,23 @@ export class SceneEngine {
     return () => this.cameraListeners.delete(listener);
   }
 
+  /** Calls back after each change to what is drawn or how it is seen, at most once a frame. */
+  onFrame(listener: () => void): () => void {
+    this.frameListeners.add(listener);
+    return () => this.frameListeners.delete(listener);
+  }
+
+  private frameChanged(): void {
+    if (this.frameRequest !== null || this.frameListeners.size === 0 || this.disposed) return;
+    this.frameRequest = requestAnimationFrame(() => {
+      this.frameRequest = null;
+      if (this.disposed) return;
+      for (const l of this.frameListeners) l();
+    });
+  }
+
   private cameraModified(): void {
+    this.frameChanged();
     if (this.cameraFrame !== null || this.cameraListeners.size === 0) return;
     this.cameraFrame = requestAnimationFrame(() => {
       this.cameraFrame = null;
@@ -1322,6 +1344,9 @@ export class SceneEngine {
     this.navigator.dispose();
     if (this.cameraFrame !== null) cancelAnimationFrame(this.cameraFrame);
     this.cameraListeners.clear();
+    if (this.frameRequest !== null) cancelAnimationFrame(this.frameRequest);
+    this.frameListeners.clear();
+    this.scaleBar?.dispose();
     this.motion.stop();
     this.unsubscribeStore();
     this.resizeObserver.disconnect();
@@ -1575,6 +1600,8 @@ export class SceneEngine {
     if (!this.dataDomain) await this.loadCrs(dataset);
     if (this.disposed) return;
     this.crsSettled = true;
+    // Its arms are measured in the CRS's unit, now known.
+    this.applyScaleBar(this.store.doc);
     this.createRemoteLayers();
     this.createBundledLines();
     for (const entry of this.entries.values()) {
@@ -1754,6 +1781,7 @@ export class SceneEngine {
 
   private applyDiff(d: DocumentDiff, doc: ViewerDocument, origin: Origin): void {
     if (d.verticalExaggeration) this.applyVerticalExaggeration(doc.scene.verticalExaggeration);
+    if (d.scaleBar) this.applyScaleBar(doc);
     // Before the layers: a new kept fetch needs its entry for its settings to reach.
     for (const id of d.fetched) this.applyFetched(id, doc);
     let colors = d.colorMode || d.colormap || d.surfacesShareScale;
@@ -1958,6 +1986,7 @@ export class SceneEngine {
   }
 
   private applyVerticalExaggeration(ve: number): void {
+    this.scaleBar?.setZScale(ve);
     for (const entry of this.entries.values()) {
       entry.view?.setZScale(ve);
       entry.remote?.outline.setZScale(ve);
@@ -2461,7 +2490,57 @@ export class SceneEngine {
   // View
 
   private render(): void {
-    if (!this.disposed) this.grw.getRenderWindow().render();
+    if (this.disposed) return;
+    this.grw.getRenderWindow().render();
+    this.frameChanged();
+  }
+
+  private applyScaleBar(doc: ViewerDocument): void {
+    const { visible, at } = doc.scene.scaleBar;
+    if (!this.scaleBar) {
+      if (!visible) return;
+      this.scaleBar = new ScaleBarLayer();
+      this.scaleBar.setZScale(doc.scene.verticalExaggeration);
+      for (const actor of this.scaleBar.actors) this.grw.getRenderer().addActor(actor);
+    }
+    this.scaleBar.setVisible(visible);
+    if (!this.ready) return;
+    this.scaleBar.setSpec(scaleBarSpec(this.sceneBounds(1), at, horizontalUnit(this.transform?.linearUnitMeters ?? 0)));
+    this.grw.getRenderer().resetCameraClippingRange();
+  }
+
+  /**
+   * The scale bar's labels where they are on screen (CSS pixels from the viewport's top-left), those
+   * behind the camera or off screen left out and the post's thinned so none crowd; empty when hidden.
+   */
+  scaleBarScreenLabels(): PlacedLabel[] {
+    const spec = this.scaleBar?.current;
+    if (!this.ready || this.disposed || !spec || !this.scaleBar?.visible) return [];
+    const view = this.grw.getApiSpecificRenderWindow();
+    const renderer = this.grw.getRenderer();
+    const rect = this.container.getBoundingClientRect();
+    const [width] = view.getSize();
+    if (!rect.width || !rect.height) return [];
+    const scale = width / rect.width;
+    const ve = this.store.doc.scene.verticalExaggeration;
+    const placed: PlacedLabel[] = [];
+    for (const l of scaleBarLabels(spec)) {
+      const [x, y, z] = l.at;
+      const [dx, dy, dz] = view.worldToDisplay(x, y, z * ve, renderer);
+      if (!(dz >= 0 && dz <= 1)) continue;
+      const px = dx / scale;
+      const py = rect.height - dy / scale;
+      if (px < -50 || py < -20 || px > rect.width + 50 || py > rect.height + 20) continue;
+      placed.push({ text: l.text, kind: l.kind, x: px, y: py });
+    }
+    return thinLabels(placed, 16);
+  }
+
+  /** The ground under the centre of the view, scene x and y; null when the centre shows nothing. */
+  async viewCentre(): Promise<[number, number] | null> {
+    const rect = this.container.getBoundingClientRect();
+    const hit = await this.pickWorld(rect.width / 2, rect.height / 2);
+    return hit && [hit[0], hit[1]];
   }
 
   private frame(): DomainFrame {

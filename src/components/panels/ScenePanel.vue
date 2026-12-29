@@ -1,5 +1,6 @@
 <script setup lang="ts">
-/** What applies to the whole scene: vertical exaggeration and how surfaces are colored. */
+/** What applies to the whole scene: vertical exaggeration, how surfaces are colored, and the scale bar. */
+import { ref } from 'vue';
 import { COLORMAPS, formatFeet } from '@data-exp-lab/layers';
 import { VE_RANGE } from '../../model/document';
 import type { ViewerContext } from '../../plugins/types';
@@ -8,6 +9,13 @@ const props = defineProps<{ ctx: ViewerContext }>();
 
 const set = (path: string[], value: unknown) => props.ctx.actions.set(path, value);
 const input = (e: Event) => e.target as HTMLInputElement;
+
+const moveMessage = ref('');
+async function moveToCentre(): Promise<void> {
+  const at = await props.ctx.engine()?.viewCentre();
+  moveMessage.value = at ? '' : 'Nothing is at the centre of the view: turn it onto the data first.';
+  if (at) set(['scene', 'scaleBar', 'at'], at);
+}
 </script>
 
 <template>
@@ -68,6 +76,25 @@ const input = (e: Event) => e.target as HTMLInputElement;
       </div>
     </template>
 
+    <fieldset class="scale-bar">
+      <legend>Scale bar</legend>
+      <label>
+        <input
+          type="checkbox"
+          :checked="ctx.doc.value.scene.scaleBar.visible"
+          @change="set(['scene', 'scaleBar', 'visible'], input($event).checked)"
+        />
+        Show a striped post with elevations, and arms that measure distance
+      </label>
+      <div v-if="ctx.doc.value.scene.scaleBar.visible" class="row">
+        <button type="button" title="Stand the scale bar on the ground at the centre of the view" @click="moveToCentre">Move to view centre</button>
+        <button type="button" :disabled="!ctx.doc.value.scene.scaleBar.at" title="Stand it at the south-west corner of the data" @click="set(['scene', 'scaleBar', 'at'], null)">
+          Corner
+        </button>
+      </div>
+      <p v-if="moveMessage" class="hint">{{ moveMessage }}</p>
+    </fieldset>
+
     <p class="hint">
       New datasets start with the defaults in
       <button type="button" class="link" @click="ctx.workspace.openSettings('defaults')">Settings</button>.
@@ -123,6 +150,21 @@ const input = (e: Event) => e.target as HTMLInputElement;
   flex-direction: column;
   justify-content: space-between;
   font-variant-numeric: tabular-nums;
+}
+.scale-bar {
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  padding: 0.3rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+.scale-bar legend {
+  padding: 0 0.2rem;
+}
+.scale-bar .row {
+  display: flex;
+  gap: 0.4rem;
 }
 .hint {
   margin: 0;
