@@ -435,3 +435,28 @@ describe('kept fetches', () => {
     expect(diffDocuments(a, a).fetched).toEqual([]);
   });
 });
+
+describe('scale bar', () => {
+  it('starts hidden at the corner, validates, and is upgraded into documents saved before it', () => {
+    const d = base();
+    expect(d.scene.scaleBar).toEqual({ visible: false, at: null });
+    const placed = mutate((m) => (m.scene.scaleBar = { visible: true, at: [10, -20.5] }));
+    expect(validateSchema(placed)).toBe(true);
+    expect(validateDocument(placed).scene.scaleBar.at).toEqual([10, -20.5]);
+    for (const bad of [{ visible: 'yes', at: null }, { visible: true, at: [1] }, { visible: true, at: [1, 'x'] }, { visible: true }]) {
+      const doc = mutate((m) => (m.scene.scaleBar = bad));
+      expect(validateSchema(doc)).toBe(false);
+      expect(() => validateDocument(doc)).toThrow('scene.scaleBar');
+    }
+    const old = mutate((m) => delete m.scene.scaleBar);
+    expect(validateDocument(upgradeDocument(old)).scene.scaleBar).toEqual({ visible: false, at: null });
+  });
+
+  it('is named in a diff when it changes', () => {
+    const a = base();
+    const store = new DocumentStore(a);
+    store.set(['scene', 'scaleBar', 'visible'], true, 'ui');
+    expect(diffDocuments(a, store.doc).scaleBar).toBe(true);
+    expect(diffDocuments(store.doc, store.doc).scaleBar).toBe(false);
+  });
+});

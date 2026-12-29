@@ -172,7 +172,17 @@ export interface SceneSettings {
   colormap: ColormapName;
   /** Shown surfaces join the shared color scale of the shown point layers. */
   surfacesShareScale: boolean;
+  scaleBar: ScaleBarSettings;
 }
+
+/** A striped post with labelled elevations and two arms measuring distance along the ground. */
+export interface ScaleBarSettings {
+  visible: boolean;
+  /** Where the post stands, scene x and y; null for the south-west corner of the data. */
+  at: [number, number] | null;
+}
+
+export const DEFAULT_SCALE_BAR: ScaleBarSettings = { visible: false, at: null };
 
 
 export interface SurfaceSettings {
@@ -331,7 +341,7 @@ export function defaultRemoteSettings(settings: Record<string, RemoteSettingValu
 export function emptyDocument(): ViewerDocument {
   return {
     v: 2,
-    scene: { verticalExaggeration: DEFAULT_VE, colorMode: 'unit', colormap: DEFAULT_COLORMAP, surfacesShareScale: false },
+    scene: { verticalExaggeration: DEFAULT_VE, colorMode: 'unit', colormap: DEFAULT_COLORMAP, surfacesShareScale: false, scaleBar: { ...DEFAULT_SCALE_BAR } },
     layers: {},
     remote: {},
     camera: null,
@@ -529,11 +539,16 @@ export function validateDocument(x: unknown): ViewerDocument {
 
   check(isObject(d.scene), 'scene', 'not an object');
   const scene = d.scene as Record<string, unknown>;
-  exactKeys(scene, ['verticalExaggeration', 'colorMode', 'colormap', 'surfacesShareScale'], 'scene');
+  exactKeys(scene, ['verticalExaggeration', 'colorMode', 'colormap', 'surfacesShareScale', 'scaleBar'], 'scene');
   check(inRange(scene.verticalExaggeration, VE_RANGE), 'scene.verticalExaggeration', `not a number in ${VE_RANGE.join('–')}`);
   check(scene.colorMode === 'unit' || scene.colorMode === 'elevation', 'scene.colorMode', 'not "unit" or "elevation"');
   check(isColormap(scene.colormap), 'scene.colormap', 'not a known colormap');
   check(isBool(scene.surfacesShareScale), 'scene.surfacesShareScale', 'not a boolean');
+  check(isObject(scene.scaleBar), 'scene.scaleBar', 'not an object');
+  const bar = scene.scaleBar as Record<string, unknown>;
+  exactKeys(bar, ['visible', 'at'], 'scene.scaleBar');
+  check(isBool(bar.visible), 'scene.scaleBar.visible', 'not a boolean');
+  check(bar.at === null || (Array.isArray(bar.at) && bar.at.length === 2 && bar.at.every(isNum)), 'scene.scaleBar.at', 'not null or [x, y]');
 
   check(isObject(d.layers), 'layers', 'not an object');
   for (const [id, l] of Object.entries(d.layers as Record<string, unknown>)) checkLayer(l, `layers.${id}`);
@@ -724,7 +739,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, ...x });
+  if (isObject(x) && x.v === 2) return withScaleBar(withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, ...x }));
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -748,7 +763,13 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {} });
+  return withScaleBar(withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {} }));
+}
+
+/** Documents from before the scale bar have it hidden. */
+function withScaleBar(d: Record<string, unknown>): Record<string, unknown> {
+  if (!isObject(d.scene) || 'scaleBar' in d.scene) return d;
+  return { ...d, scene: { ...d.scene, scaleBar: { ...DEFAULT_SCALE_BAR } } };
 }
 
 /** Point layers saved before they could be colored by a channel color by elevation. */

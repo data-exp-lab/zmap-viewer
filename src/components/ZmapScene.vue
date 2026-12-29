@@ -20,6 +20,7 @@ import { SceneEngine, type EngineStatus } from '../scene/engine';
 import { clickTarget } from '../scene/clickPick';
 import NavControls from './NavControls.vue';
 import Minimap from './Minimap.vue';
+import ScaleBarLabels from './ScaleBarLabels.vue';
 import AppToolbar from './AppToolbar.vue';
 import Icon from './Icon.vue';
 import SettingsDialog from './SettingsDialog.vue';
@@ -716,6 +717,7 @@ onBeforeUnmount(() => {
       <div ref="mainArea" class="main">
         <div class="stage">
           <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
+          <ScaleBarLabels v-if="phase === 'ready'" :engine="engineRef" :visible="doc.scene.scaleBar.visible" />
           <aside
             v-if="pointInfo"
             class="point-info"

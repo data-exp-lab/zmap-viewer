@@ -56,8 +56,12 @@ def _with_point_coloring(view: Any) -> Any:
         elif isinstance(layer, dict) and layer.get("kind") == "mesh" and "filter" not in layer:
             layer = {**layer, "filter": None}
         layers[id] = layer
+    scene = view.get("scene")
+    if isinstance(scene, dict) and "scaleBar" not in scene:
+        # Documents from before the scale bar have it hidden.
+        scene = {**scene, "scaleBar": {"visible": False, "at": None}}
     # Documents from before layer groups have none.
-    return {"groups": [], "fetched": {}, "scripts": {}, "modifiers": {}, "stacks": {}, "charts": {}, **view, "layers": layers}
+    return {"groups": [], "fetched": {}, "scripts": {}, "modifiers": {}, "stacks": {}, "charts": {}, **view, "scene": scene, "layers": layers}
 
 
 def _load_schema() -> dict:

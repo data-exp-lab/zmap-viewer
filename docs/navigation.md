@@ -28,6 +28,10 @@ The renderer-neutral parts are the package `@data-exp-lab/navigation` (`packages
 
 `src/components/Minimap.vue` draws the layers from above, north up, fitted to their extents (`src/scene/minimap.ts`). Bundled reference lines are drawn but the map is not fitted to them, nor to the camera, which would shrink the data to a speck from far away; an off-map camera is pinned to the edge. The engine supplies `layerExtents()` (actor bounds; a surface's grid extent with a coarse coverage mask, worked out once per grid; a hole's collar) and `viewOutline()` (the camera's ground position and heading, and the view's corners on a plane at the height of the focal point). `centerOn(x, y)` slides the camera so that it looks at the point, keeping its height and direction.
 
+## Scale bar
+
+`scene.scaleBar` in the document says whether it is shown and where it stands (`at`, scene x and y, or null for the corner of the data). Its shape and labels are worked out in `packages/layers/src/scaleBar.ts` (round stripes for the post, round lengths for the arms in the CRS's unit) and drawn by `ScaleBarLayer`; the engine makes it the first time it is shown. `SceneEngine.scaleBarScreenLabels()` projects the labels to the viewport and thins the post's, and `src/components/ScaleBarLabels.vue` shows them, refreshed through `onFrame`, which calls back at most once a frame after the camera moves, the window resizes or the scene is drawn.
+
 ## SpaceMouse
 
 Read over WebHID, which Chrome, Edge and the desktop app (Electron) have; Firefox and Safari do

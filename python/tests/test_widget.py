@@ -11,7 +11,7 @@ from zmap_viewer import Grid, Lines, Points, ZmapViewer
 def doc_for(ids):
     return {
         "v": 2,
-        "scene": {"verticalExaggeration": 25, "colorMode": "unit", "colormap": "Viridis (matplotlib)", "surfacesShareScale": False},
+        "scene": {"verticalExaggeration": 25, "colorMode": "unit", "colormap": "Viridis (matplotlib)", "surfacesShareScale": False, "scaleBar": {"visible": False, "at": None}},
         "layers": {i: {"kind": "surface", "visible": True, "opacity": 1} for i in ids},
         "remote": {},
         "camera": None,
@@ -320,3 +320,14 @@ def test_a_view_from_before_groups_opens_with_none(viewer, tmp_path):
     path = tmp_path / "old.json"
     path.write_text(json.dumps(view))
     assert viewer._read_view(path)["groups"] == []
+
+
+def test_views_saved_before_the_scale_bar_get_it_hidden():
+    from zmap_viewer.widget import _with_point_coloring
+
+    old = doc_for(["a"])
+    del old["scene"]["scaleBar"]
+    assert _with_point_coloring(old)["scene"]["scaleBar"] == {"visible": False, "at": None}
+    placed = doc_for(["a"])
+    placed["scene"]["scaleBar"] = {"visible": True, "at": [1.0, 2.0]}
+    assert _with_point_coloring(placed)["scene"]["scaleBar"]["at"] == [1.0, 2.0]

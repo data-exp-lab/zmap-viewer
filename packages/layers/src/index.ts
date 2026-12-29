@@ -16,6 +16,21 @@ export {
 export { LAYER_KINDS, layerDataSize, type LayerData, type LayerKind } from './layer.ts';
 export { holeGeometry, type HoleColoring, type HoleGeometry } from './holes.ts';
 export {
+  formatDistance,
+  formatElevation,
+  horizontalUnit,
+  niceStep,
+  scaleBarGeometry,
+  scaleBarLabels,
+  scaleBarSpec,
+  thinLabels,
+  type HorizontalUnit,
+  type PlacedLabel,
+  type ScaleBarGeometry,
+  type ScaleBarLabel,
+  type ScaleBarSpec,
+} from './scaleBar.ts';
+export {
   drapeImage,
   MAX_TEXTURE_SIZE,
   MAX_VALUE_NODES,
