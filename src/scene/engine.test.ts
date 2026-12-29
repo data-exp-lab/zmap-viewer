@@ -143,51 +143,50 @@ describe('a dataset with grid surfaces', () => {
 });
 
 describe('measuring', () => {
-  it('takes two points, measures between them, starts over on a third, and clears when turned off', async () => {
+  it('picks points to measure to, and draws and reads out the path the document holds', async () => {
     const { layout } = await readLayout(root);
     const fetch = textFetch((p) => (p === 'layout.json' ? JSON.stringify(layout) : readFileSync(join(root, p), 'utf8')));
     const engine = await open(fetch);
-    const hits = [
-      { at: [1000, 2000, -100], on: 'Layer 1 top' },
-      { at: [4000, 6000, -1100], on: null },
-      { at: [0, 0, 0], on: 'Layer 2 top' },
-    ];
-    type PointAt = { scenePointAt(px: number, py: number): Promise<{ at: number[]; on: string | null } | null> };
-    const at = vi.spyOn(engine as unknown as PointAt, 'scenePointAt').mockImplementation(async () => hits.shift() ?? null);
-    expect(await engine.addMeasurePoint(1, 1)).toBe(false);
-    expect(at).not.toHaveBeenCalled();
+    const s = store(engine);
+    const surface = layout.surfaces[0];
+
+    const pick = vi.spyOn(engine, 'pick').mockResolvedValueOnce({ kind: 'surface', layer: surface.id, x: 1, y: 2, z: -30, node: { i: 0, j: 0 }, value: -30 });
+    expect(await engine.measurePointAt(5, 5)).toEqual({ at: [1, 2, -30], on: surface.id });
+    // Off the data, whatever the depth buffer shows, with the exaggeration undone.
+    pick.mockResolvedValueOnce(null);
+    vi.spyOn(engine as unknown as { pickWorld(px: number, py: number): Promise<number[] | null> }, 'pickWorld').mockResolvedValueOnce([10, 20, -300 * s.doc.scene.verticalExaggeration]);
+    expect(await engine.measurePointAt(5, 5)).toEqual({ at: [10, 20, -300], on: null });
 
     engine.setMeasuring(true);
     expect(engine.status.measure).toEqual({ active: true, points: [], on: [], rows: [] });
-    expect(await engine.addMeasurePoint(1, 1)).toBe(true);
-    expect(engine.status.measure.points).toEqual([[1000, 2000, -100]]);
-    expect(engine.status.measure.rows).toEqual([]);
-    await engine.addMeasurePoint(2, 2);
+    s.set(['measurement'], { points: [[1000, 2000, -100], [4000, 6000, -1100], [4000, 9000, -1100]], on: [surface.id, null, 'gone'] }, 'ui');
     const m = engine.status.measure;
-    expect(m.on).toEqual(['Layer 1 top', null]);
+    expect(m.active).toBe(true);
+    expect(m.points).toHaveLength(3);
+    expect(m.on).toEqual([surface.label, null, 'gone']);
     const rows = Object.fromEntries(m.rows);
+    expect(rows.Segments).toBe('2');
     expect(rows['Elevation change']).toBe('-1,000 ft');
-    expect(rows['Grid bearing']).toBe('37°');
-    expect(rows['Along the ground']).toMatch(/^5,000 |^0\.947 mi$/);
+    expect(engine['measureLayer']!.pointCount).toBe(3);
 
     const grw = engine['grw'];
     const view = grw.getApiSpecificRenderWindow();
     vi.spyOn(grw, 'getApiSpecificRenderWindow').mockReturnValue({ ...view, worldToDisplay: () => [400, 300, 0.5] });
-    const labels = engine.sceneLabels();
-    expect(labels.map((l) => l.kind)).toEqual(['measure']);
-    expect(engine.measureScreenLine()).toEqual([400, 300, 400, 300]);
-    store(engine).set(['scene', 'verticalExaggeration'], 3, 'ui');
+    // Both segments' labels fall on one spot: one is kept.
+    expect(engine.sceneLabels().map((l) => l.kind)).toEqual(['measure']);
+    expect(engine.measureScreenPath()).toEqual([[400, 300], [400, 300], [400, 300]]);
+    s.set(['scene', 'verticalExaggeration'], 3, 'ui');
     expect(engine['measureLayer']!.actors[0].getScale()).toEqual([1, 1, 3]);
 
-    await engine.addMeasurePoint(3, 3);
-    expect(engine.status.measure.points).toEqual([[0, 0, 0]]);
-    expect(await engine.addMeasurePoint(4, 4)).toBe(false);
-    expect(engine.status.measure.points).toHaveLength(1);
+    // Turning the tool off keeps the path; undo takes it back out.
     engine.setMeasuring(false);
+    expect(engine.status.measure.points).toHaveLength(3);
+    s.undo();
+    s.undo();
+    expect(s.doc.measurement.points).toEqual([]);
     expect(engine.status.measure).toEqual({ active: false, points: [], on: [], rows: [] });
     expect(engine['measureLayer']!.pointCount).toBe(0);
-    expect(engine.sceneLabels()).toEqual([]);
-    expect(engine.measureScreenLine()).toBeNull();
+    expect(engine.measureScreenPath()).toBeNull();
     engine.dispose();
   });
 });

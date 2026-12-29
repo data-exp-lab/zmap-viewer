@@ -241,7 +241,7 @@ export const corePlugin: ViewerPlugin = {
       title: 'Measure',
       icon: 'measure',
       group: 'view',
-      description: 'Click two points in the scene for the distance between them along the ground and in a straight line, the change in elevation, the bearing and the plunge',
+      description: 'Click points in the scene to measure along them: distances along the ground and in straight lines, the change in elevation, the bearing and the plunge',
       order: 35,
       enabled: ready,
       keys: ['KeyM'],
@@ -249,6 +249,17 @@ export const corePlugin: ViewerPlugin = {
         const engine = ctx.engine();
         engine?.setMeasuring(!engine.status.measure.active);
       },
+    },
+    {
+      id: 'clear-measurement',
+      title: 'Clear the measurement',
+      icon: 'measure',
+      group: 'view',
+      description: 'Take the measured path out of the view',
+      order: 36,
+      enabled: (ctx) => ctx.doc.value.measurement.points.length > 0,
+      toolbar: false,
+      run: (ctx) => ctx.actions.set(['measurement'], { points: [], on: [] }),
     },
     {
       id: 'toggle-scale-bar',

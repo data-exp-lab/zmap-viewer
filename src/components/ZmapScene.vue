@@ -22,6 +22,7 @@ import NavControls from './NavControls.vue';
 import Minimap from './Minimap.vue';
 import SceneLabels from './SceneLabels.vue';
 import MeasureCard from './MeasureCard.vue';
+import { withPoint } from '../model/measurement';
 import AppToolbar from './AppToolbar.vue';
 import Icon from './Icon.vue';
 import SettingsDialog from './SettingsDialog.vue';
@@ -147,8 +148,9 @@ async function onPointerUp(e: PointerEvent): Promise<void> {
   if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
   if (engine.status.measure.active) {
     pointInfo.value = null;
-    ++clicks;
-    await engine.addMeasurePoint(p.x, p.y);
+    const click = ++clicks;
+    const hit = await engine.measurePointAt(p.x, p.y);
+    if (hit && click === clicks && engine?.status.measure.active) actions.set(['measurement'], withPoint(doc.value.measurement, hit.at, hit.on));
     return;
   }
   const toggle = e.ctrlKey || e.metaKey;
@@ -725,7 +727,13 @@ onBeforeUnmount(() => {
         <div class="stage">
           <div ref="container" class="viewport" :class="{ measuring: status?.measure.active }" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
           <SceneLabels v-if="phase === 'ready'" :engine="engineRef" />
-          <MeasureCard v-if="phase === 'ready' && status?.measure.active" :engine="engineRef" :measure="status.measure" />
+          <MeasureCard
+            v-if="phase === 'ready' && status && (status.measure.active || status.measure.points.length)"
+            :engine="engineRef"
+            :measure="status.measure"
+            :measurement="doc.measurement"
+            @change="actions.set(['measurement'], $event)"
+          />
           <aside
             v-if="pointInfo"
             class="point-info"

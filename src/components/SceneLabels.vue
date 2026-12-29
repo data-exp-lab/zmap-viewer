@@ -7,7 +7,7 @@ import type { SceneEngine } from '../scene/engine';
 const props = defineProps<{ engine: SceneEngine | null }>();
 
 const labels = shallowRef<PlacedLabel[]>([]);
-const line = shallowRef<[number, number, number, number] | null>(null);
+const path = shallowRef<string | null>(null);
 let stop: (() => void) | null = null;
 
 watch(
@@ -16,14 +16,14 @@ watch(
     stop?.();
     stop = null;
     labels.value = [];
-    line.value = null;
+    path.value = null;
     if (!engine) return;
     const refresh = () => {
       const next = engine.sceneLabels();
       // Most frames, nothing is labelled: leave the list alone.
       if (next.length || labels.value.length) labels.value = next;
-      const l = engine.measureScreenLine();
-      if (l || line.value) line.value = l;
+      const p = engine.measureScreenPath()?.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ') ?? null;
+      if (p !== path.value) path.value = p;
     };
     stop = engine.onFrame(refresh);
     requestAnimationFrame(refresh);
@@ -36,8 +36,8 @@ onBeforeUnmount(() => stop?.());
 
 <template>
   <div class="scene-labels" aria-hidden="true">
-    <svg v-if="line" class="measure-line">
-      <line :x1="line[0]" :y1="line[1]" :x2="line[2]" :y2="line[3]" />
+    <svg v-if="path" class="measure-line">
+      <polyline :points="path" />
     </svg>
     <span
       v-for="(l, k) in labels"
@@ -62,7 +62,8 @@ onBeforeUnmount(() => stop?.());
   height: 100%;
   overflow: visible;
 }
-.measure-line line {
+.measure-line polyline {
+  fill: none;
   stroke: #ffd140;
   stroke-width: 1.5;
   stroke-dasharray: 5 4;

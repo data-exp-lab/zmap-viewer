@@ -47,7 +47,18 @@ export interface ViewerDocument {
   stacks: Record<string, StackStep[]>;
   /** Charts, by id: a chart type (as plugins contribute them) and its parameters, shown in the Charts panel. */
   charts: Record<string, ChartDef>;
+  /** A path measured in the scene: its points in order; none when nothing is measured. */
+  measurement: Measurement;
 }
+
+export interface Measurement {
+  /** Scene x and y, elevation in feet. */
+  points: [number, number, number][];
+  /** What each point was put on: a layer's id, or null for something else drawn. */
+  on: (string | null)[];
+}
+
+export const MAX_MEASURE_POINTS = 100;
 
 export interface ChartDef {
   label: string;
@@ -353,6 +364,7 @@ export function emptyDocument(): ViewerDocument {
     modifiers: {},
     stacks: {},
     charts: {},
+    measurement: { points: [], on: [] },
   };
 }
 
@@ -534,7 +546,7 @@ function checkLayer(x: unknown, path: string): void {
 export function validateDocument(x: unknown): ViewerDocument {
   check(isObject(x), 'document', 'not an object');
   const d = x as Record<string, unknown>;
-  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers', 'stacks', 'charts'], 'document');
+  exactKeys(d, ['v', 'scene', 'layers', 'remote', 'camera', 'selectedLayers', 'logs', 'groups', 'fetched', 'scripts', 'modifiers', 'stacks', 'charts', 'measurement'], 'document');
   check(d.v === 2, 'v', 'unsupported version');
 
   check(isObject(d.scene), 'scene', 'not an object');
@@ -656,6 +668,16 @@ export function validateDocument(x: unknown): ViewerDocument {
     check(as.crs === null || (typeof as.crs === 'string' && as.crs.length >= 1 && as.crs.length <= 4000), `${path}.as.crs`, 'not null or a coordinate system');
     check(typeof o.enabled === 'boolean', `${path}.enabled`, 'not true or false');
   }
+  check(isObject(d.measurement), 'measurement', 'not an object');
+  const measured = d.measurement as Record<string, unknown>;
+  exactKeys(measured, ['points', 'on'], 'measurement');
+  const points = measured.points;
+  const on = measured.on;
+  check(Array.isArray(points) && points.length <= MAX_MEASURE_POINTS, 'measurement.points', `not a list of at most ${MAX_MEASURE_POINTS} points`);
+  for (const [k, p] of (points as unknown[]).entries()) check(Array.isArray(p) && p.length === 3 && p.every(isNum), `measurement.points.${k}`, 'not [x, y, z]');
+  check(Array.isArray(on) && on.length === (points as unknown[]).length, 'measurement.on', 'not a list as long as the points');
+  for (const [k, o] of (on as unknown[]).entries()) check(o === null || (typeof o === 'string' && o.length > 0 && o.length <= 500), `measurement.on.${k}`, 'not a layer id or null');
+
   check(isObject(d.charts) && Object.keys(d.charts).length <= MAX_CHARTS, 'charts', `not an object of at most ${MAX_CHARTS} charts`);
   for (const [id, c] of Object.entries(d.charts as Record<string, unknown>)) {
     const path = `charts.${id}`;
@@ -739,7 +761,7 @@ const CAMERA_KEYS = ['position', 'focalPoint', 'viewUp', 'viewAngle', 'parallel'
  */
 export function upgradeDocument(x: unknown): unknown {
   // Documents from before groups have none.
-  if (isObject(x) && x.v === 2) return withScaleBar(withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, ...x }));
+  if (isObject(x) && x.v === 2) return withScaleBar(withPointColoring({ groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, measurement: { points: [], on: [] }, ...x }));
   if (!isObject(x) || x.v !== 1) return x;
   const d = x as Record<string, unknown>;
   const layers: Record<string, unknown> = {};
@@ -763,7 +785,7 @@ export function upgradeDocument(x: unknown): unknown {
       remote[id] = { outline, settings };
     }
   }
-  return withScaleBar(withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {} }));
+  return withScaleBar(withPointColoring({ v: 2, scene: d.scene, layers, remote, camera: d.camera, selectedLayers: [], logs: { ...DEFAULT_LOGS }, groups: [], fetched: {}, scripts: {}, modifiers: {}, stacks: {}, charts: {}, measurement: { points: [], on: [] } }));
 }
 
 /** Documents from before the scale bar have it hidden. */
