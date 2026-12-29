@@ -23,6 +23,7 @@ def doc_for(ids):
         "modifiers": {},
         "stacks": {},
         "charts": {},
+        "measurement": {"points": [], "on": []},
     }
 
 
@@ -331,3 +332,11 @@ def test_views_saved_before_the_scale_bar_get_it_hidden():
     placed = doc_for(["a"])
     placed["scene"]["scaleBar"] = {"visible": True, "at": [1.0, 2.0]}
     assert _with_point_coloring(placed)["scene"]["scaleBar"]["at"] == [1.0, 2.0]
+
+
+def test_views_saved_before_measurements_have_none():
+    from zmap_viewer.widget import _with_point_coloring
+
+    old = doc_for(["a"])
+    del old["measurement"]
+    assert _with_point_coloring(old)["measurement"] == {"points": [], "on": []}

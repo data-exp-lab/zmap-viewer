@@ -460,3 +460,28 @@ describe('scale bar', () => {
     expect(diffDocuments(store.doc, store.doc).scaleBar).toBe(false);
   });
 });
+
+describe('measurement', () => {
+  it('starts empty, validates, and is upgraded into documents saved before it', () => {
+    expect(base().measurement).toEqual({ points: [], on: [] });
+    const good = mutate((m) => (m.measurement = { points: [[1, 2, -3.5], [4, 5, 6]], on: ['a', null] }));
+    expect(validateSchema(good)).toBe(true);
+    expect(validateDocument(good).measurement.on).toEqual(['a', null]);
+    const bads = [
+      { points: [[1, 2]], on: [null] },
+      { points: [[1, 2, 'x']], on: [null] },
+      { points: [[1, 2, 3]], on: [''] },
+      { points: [[1, 2, 3]] },
+      { points: Array.from({ length: 101 }, () => [0, 0, 0]), on: Array(101).fill(null) },
+    ];
+    for (const bad of bads) {
+      const doc = mutate((m) => (m.measurement = bad));
+      expect(validateSchema(doc)).toBe(false);
+      expect(() => validateDocument(doc)).toThrow('measurement');
+    }
+    // Lengths that differ are only caught by validateDocument.
+    expect(() => validateDocument(mutate((m) => (m.measurement = { points: [[1, 2, 3]], on: [] })))).toThrow('measurement.on');
+    const old = mutate((m) => delete m.measurement);
+    expect(validateDocument(upgradeDocument(old)).measurement).toEqual({ points: [], on: [] });
+  });
+});

@@ -34,7 +34,7 @@ The renderer-neutral parts are the package `@data-exp-lab/navigation` (`packages
 
 ## Measuring
 
-The measuring tool is transient, so it is engine state (`EngineStatus.measure`), not part of the document. `SceneEngine.setMeasuring` turns it on and off; `addMeasurePoint(px, py)` takes the point under a pixel: exactly on a surface, mesh or point through `pick()`, else on whatever the depth buffer shows. `packages/layers/src/measure.ts` works out and formats the distances, `MeasureLayer` draws the dots and the line in the scene, and `SceneLabels.vue` draws the dashed line over it (`measureScreenLine()`) and the length at its middle. `MeasureCard.vue` is the readout.
+The measured path is part of the document (`measurement`: its points, scene x and y and feet, and the id of the layer each was put on), so it is saved with views and undone like any other change. Whether the tool is on is not: that is `EngineStatus.measure.active`, set with `SceneEngine.setMeasuring`. A click with the tool on asks `measurePointAt(px, py)` for the point under the pixel (exactly on a surface, mesh or point through `pick()`, else on whatever the depth buffer shows) and adds it to the document with `withPoint` (`src/model/measurement.ts`). The engine draws the document's path with `MeasureLayer` and reads it out in `EngineStatus.measure` (`packages/layers/src/measure.ts` works out and formats the lengths). `SceneLabels.vue` draws the dashed path over the scene (`measureScreenPath()`) and each segment's length, and `MeasureCard.vue` is the readout, or the one-line summary when the tool is off.
 
 ## SpaceMouse
 

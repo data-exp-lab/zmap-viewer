@@ -61,7 +61,7 @@ def _with_point_coloring(view: Any) -> Any:
         # Documents from before the scale bar have it hidden.
         scene = {**scene, "scaleBar": {"visible": False, "at": None}}
     # Documents from before layer groups have none.
-    return {"groups": [], "fetched": {}, "scripts": {}, "modifiers": {}, "stacks": {}, "charts": {}, **view, "scene": scene, "layers": layers}
+    return {"groups": [], "fetched": {}, "scripts": {}, "modifiers": {}, "stacks": {}, "charts": {}, "measurement": {"points": [], "on": []}, **view, "scene": scene, "layers": layers}
 
 
 def _load_schema() -> dict:
