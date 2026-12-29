@@ -20,7 +20,8 @@ import { SceneEngine, type EngineStatus } from '../scene/engine';
 import { clickTarget } from '../scene/clickPick';
 import NavControls from './NavControls.vue';
 import Minimap from './Minimap.vue';
-import ScaleBarLabels from './ScaleBarLabels.vue';
+import SceneLabels from './SceneLabels.vue';
+import MeasureCard from './MeasureCard.vue';
 import AppToolbar from './AppToolbar.vue';
 import Icon from './Icon.vue';
 import SettingsDialog from './SettingsDialog.vue';
@@ -144,6 +145,12 @@ async function onPointerUp(e: PointerEvent): Promise<void> {
   if (!start || !engine || e.button !== 0) return;
   const p = viewportPoint(e);
   if (Math.hypot(p.x - start.x, p.y - start.y) > 4) return;
+  if (engine.status.measure.active) {
+    pointInfo.value = null;
+    ++clicks;
+    await engine.addMeasurePoint(p.x, p.y);
+    return;
+  }
   const toggle = e.ctrlKey || e.metaKey;
   const click = ++clicks;
   const target = await clickTarget(engine, p.x, p.y);
@@ -716,8 +723,9 @@ onBeforeUnmount(() => {
       </aside>
       <div ref="mainArea" class="main">
         <div class="stage">
-          <div ref="container" class="viewport" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
-          <ScaleBarLabels v-if="phase === 'ready'" :engine="engineRef" :visible="doc.scene.scaleBar.visible" />
+          <div ref="container" class="viewport" :class="{ measuring: status?.measure.active }" @pointerdown="onPointerDown" @pointerup="onPointerUp" @dblclick="onDoubleClick"></div>
+          <SceneLabels v-if="phase === 'ready'" :engine="engineRef" />
+          <MeasureCard v-if="phase === 'ready' && status?.measure.active" :engine="engineRef" :measure="status.measure" />
           <aside
             v-if="pointInfo"
             class="point-info"
@@ -948,6 +956,9 @@ onBeforeUnmount(() => {
 .viewport {
   position: absolute;
   inset: 0;
+}
+.viewport.measuring {
+  cursor: crosshair;
 }
 .point-info {
   position: absolute;

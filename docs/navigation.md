@@ -32,6 +32,10 @@ The renderer-neutral parts are the package `@data-exp-lab/navigation` (`packages
 
 `scene.scaleBar` in the document says whether it is shown and where it stands (`at`, scene x and y, or null for the corner of the data). Its shape and labels are worked out in `packages/layers/src/scaleBar.ts` (round stripes for the post, round lengths for the arms in the CRS's unit) and drawn by `ScaleBarLayer`; the engine makes it the first time it is shown. `SceneEngine.scaleBarScreenLabels()` projects the labels to the viewport and thins the post's, and `src/components/ScaleBarLabels.vue` shows them, refreshed through `onFrame`, which calls back at most once a frame after the camera moves, the window resizes or the scene is drawn.
 
+## Measuring
+
+The measuring tool is transient, so it is engine state (`EngineStatus.measure`), not part of the document. `SceneEngine.setMeasuring` turns it on and off; `addMeasurePoint(px, py)` takes the point under a pixel: exactly on a surface, mesh or point through `pick()`, else on whatever the depth buffer shows. `packages/layers/src/measure.ts` works out and formats the distances, `MeasureLayer` draws the dots and the line in the scene, and `SceneLabels.vue` draws the dashed line over it (`measureScreenLine()`) and the length at its middle. `MeasureCard.vue` is the readout.
+
 ## SpaceMouse
 
 Read over WebHID, which Chrome, Edge and the desktop app (Electron) have; Firefox and Safari do

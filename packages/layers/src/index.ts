@@ -30,6 +30,7 @@ export {
   type ScaleBarLabel,
   type ScaleBarSpec,
 } from './scaleBar.ts';
+export { formatFeetOrMetres, formatLength, measure, measurementRows, type Measurement } from './measure.ts';
 export {
   drapeImage,
   MAX_TEXTURE_SIZE,
