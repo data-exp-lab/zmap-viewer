@@ -2,8 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import type { EngineStatus, SceneEngine } from '../scene/engine';
 import type { Point2 } from '@data-exp-lab/core';
-import { clampToCanvas, fitFrame, layersAt, mapArea, scaleBarLength, type LayerExtent, type MapFrame, type ViewOutline } from '../scene/minimap';
-import type { LayerKind } from '@data-exp-lab/layers';
+import { clampToCanvas, fitFrame, layersAt, mapArea, mapScaleBar, type LayerExtent, type MapFrame, type ViewOutline } from '../scene/minimap';
+import { horizontalUnit, type LayerKind } from '@data-exp-lab/layers';
 
 const props = defineProps<{ engine: SceneEngine | null; status: EngineStatus; open: boolean }>();
 const emit = defineEmits<{ 'update:open': [open: boolean] }>();
@@ -54,7 +54,6 @@ watch(
 );
 onBeforeUnmount(() => unsubscribe?.());
 
-const unitMeters = computed(() => props.engine?.sceneTransform?.linearUnitMeters ?? null);
 
 function cssVar(el: Element, name: string, fallback: string): string {
   return getComputedStyle(el).getPropertyValue(name).trim() || fallback;
@@ -178,10 +177,8 @@ function draw(): void {
 
   ctx.restore();
 
-  // Scale bar, bottom left, in metres or kilometres when the unit is known.
-  const metres = unitMeters.value;
-  const maxScene = (WIDTH * 0.35) * f.scale;
-  const length = metres ? scaleBarLength(maxScene * metres) / metres : scaleBarLength(maxScene);
+  // Scale bar, bottom left. The engine's transform is not reactive: it is read each time the map is drawn.
+  const { length, label } = mapScaleBar(WIDTH * 0.35 * f.scale, horizontalUnit(props.engine?.sceneTransform?.linearUnitMeters ?? 0));
   if (length > 0) {
     const px = length / f.scale;
     ctx.strokeStyle = muted;
@@ -194,11 +191,6 @@ function draw(): void {
     ctx.lineTo(8 + px, HEIGHT - 12);
     ctx.stroke();
     ctx.font = '10px system-ui, sans-serif';
-    const label = metres
-      ? length * metres >= 1000
-        ? `${(length * metres) / 1000} km`
-        : `${length * metres} m`
-      : `${length} units`;
     ctx.fillText(label, 12 + px, HEIGHT - 7);
   }
   ctx.fillStyle = muted;
@@ -206,7 +198,8 @@ function draw(): void {
   ctx.fillText('N', WIDTH - 12, 12);
 }
 
-watch([extents, outline, open, canvas], () => requestAnimationFrame(draw), { flush: 'post' });
+// The status changes when the coordinate system is known, which the scale bar's unit needs.
+watch([extents, outline, open, canvas, () => props.status], () => requestAnimationFrame(draw), { flush: 'post' });
 
 function scenePoint(e: MouseEvent): Point2 | null {
   const el = canvas.value;

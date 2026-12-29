@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { clampToCanvas, fitFrame, gridCoverage, layersAt, mapArea, scaleBarLength, unionBox, type LayerExtent } from './minimap';
+import { horizontalUnit } from '@data-exp-lab/layers';
+import { clampToCanvas, fitFrame, gridCoverage, layersAt, mapArea, mapScaleBar, scaleBarLength, unionBox, type LayerExtent } from './minimap';
 
 const layer = (id: string, box: LayerExtent['box'], extra: Partial<LayerExtent> = {}): LayerExtent => ({
   id,
@@ -79,5 +80,18 @@ describe('minimap', () => {
     expect([c.nx, c.ny]).toEqual([2, 2]);
     expect([...c.cells]).toEqual([1, 0, 0, 1]);
     expect(gridCoverage({ nx: 4, ny: 4, xmin: 0, ymin: 0, dx: 1, dy: 1, values }).cells.filter(Boolean).length).toBe(2);
+  });
+});
+
+describe('mapScaleBar', () => {
+  it('is in metres or km, feet or whole miles, or scene units when the unit is not known', () => {
+    expect(mapScaleBar(740, horizontalUnit(1))).toEqual({ length: 500, label: '500 m' });
+    expect(mapScaleBar(74_000, horizontalUnit(1))).toEqual({ length: 50_000, label: '50 km' });
+    expect(mapScaleBar(4000, horizontalUnit(0.3048))).toEqual({ length: 2000, label: '2,000 ft' });
+    const miles = mapScaleBar(120_000, horizontalUnit(1200 / 3937));
+    expect(miles.label).toBe('20 mi');
+    expect((miles.length * (1200 / 3937)) / 0.3048).toBeCloseTo(20 * 5280, 6);
+    expect(mapScaleBar(740, horizontalUnit(0))).toEqual({ length: 500, label: '500 units' });
+    expect(mapScaleBar(0, horizontalUnit(1)).length).toBe(0);
   });
 });
