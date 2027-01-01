@@ -16,7 +16,7 @@ import type { DataLayout, DatasetLayout, HoleSetLayout } from '../data/layout';
 import { entryDefaults, itemRecord, type DataReadContext, type DataType, type OpenedData, type StreamSink } from '../data/dataTypes';
 import { readHoleFiles } from '../data/holeFiles';
 import { createFullDetail, type DetailState } from './fullDetail';
-import { dataDomain, type DataExtent, type HoleReach } from './domain';
+import { dataDomain, type DataExtent, type HoleReach, layerBounds } from './domain';
 import { holeScenePath } from './holePlace';
 import { cellValue, detectRoles, rowRecord, summarizeColumn, type ColumnSummary, type ColumnTable } from '@data-exp-lab/tables';
 import { pointsTable, type LayerTableSource, type StandaloneTable } from '../data/layerTables';
@@ -1417,6 +1417,7 @@ export class SceneEngine {
   /** The one way data reaches a layer, whatever its origin. */
   private setLayerData(entry: LayerEntry, data: LayerData): void {
     if (data.kind !== entry.info.kind) throw new Error(`layer ${entry.info.id}: data is ${data.kind}, not ${entry.info.kind}`);
+    if (!this.hasDomain() && entry.info.origin !== 'bundled' && entry.info.origin !== 'remote') this.frameOnData(entry, data);
     switch (data.kind) {
       case 'surface': {
         const { id, label, color } = entry.info;
@@ -1585,14 +1586,16 @@ export class SceneEngine {
     if (this.disposed) return;
     for (const d of dataset.layout.data ?? []) this.registerData(dataset.layout, d);
     const surfaces = dataset.surfaces;
+    const empty = surfaces.length === 0 && !dataset.layout.data?.length && !dataset.layout.holes?.length;
     if (surfaces.length === 0) {
       // Placing holes and longitude and latitude needs the CRS, so here it comes before the domain.
       await this.loadCrs(dataset);
-      this.dataDomain = await this.loadDomain(dataset, holeSets, problems);
+      // An empty scene is framed on the first data put in.
+      if (!empty) this.dataDomain = await this.loadDomain(dataset, holeSets, problems);
       if (this.disposed) return;
     }
-    const zmin = this.dataDomain?.[4] ?? Math.min(...surfaces.map((e) => e.zmin));
-    const zmax = this.dataDomain?.[5] ?? Math.max(...surfaces.map((e) => e.zmax));
+    const zmin = this.dataDomain?.[4] ?? (empty ? 0 : Math.min(...surfaces.map((e) => e.zmin)));
+    const zmax = this.dataDomain?.[5] ?? (empty ? 1 : Math.max(...surfaces.map((e) => e.zmax)));
 
     const { doc, ignored } = documentFor(this.documentTarget(), this.initialView);
     this.store.replace(doc, LOAD);
@@ -1601,7 +1604,7 @@ export class SceneEngine {
     this.ready = true;
     for (const s of surfaces) this.attachView(this.entries.get(s.id)!, new SurfaceLayer(s));
     const b = this.sceneBounds(1);
-    this.sceneOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
+    if (!empty) this.sceneOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
     this.flatTarget = this.datasetFlat();
     this.flatTargets.clear();
 
@@ -1609,7 +1612,7 @@ export class SceneEngine {
       phase: 'ready',
       ignoredIds: ignored,
       legend: { range: [zmin, zmax], gradient: cssGradient(this.elevationLut, zmin, zmax) },
-      extent: domainExtent(b),
+      extent: empty ? null : domainExtent(b),
     });
     this.applyDiff(everything(this.store.doc), this.store.doc, LOAD);
 
@@ -1624,6 +1627,45 @@ export class SceneEngine {
     for (const entry of this.entries.values()) {
       if (entry.load && this.store.doc.layers[entry.info.id]?.visible) void this.ensureData(entry);
     }
+  }
+
+  /**
+   * Frames an empty scene on the first data put in: the domain, and with it the camera frame, the
+   * default view, the scene origin and the flat plane. Data with no extent leaves the scene empty.
+   */
+  private frameOnData(entry: LayerEntry, data: LayerData): void {
+    const holes: HoleReach[] = [];
+    let bounds: Bounds | null = null;
+    try {
+      if (data.kind === 'hole') {
+        // The whole set, which comes in a hole at a time.
+        for (const hole of data.set.holes) {
+          const path = this.holeStations(hole, this.holeSetCrs.get(data.set) ?? null);
+          const collar = hole.elevation ?? 0;
+          holes.push(holePolyline({ path }, 0, hole.depth).map(([x, y, down]): Vec3 => [x, y, collar - down]));
+        }
+      } else if (data.kind === 'lines' && data.coordinates === 'lonlat') {
+        if (this.transform) bounds = layerBounds({ kind: 'lines', lines: projectLines(data.lines, this.transform), coordinates: 'scene' });
+      } else {
+        bounds = layerBounds(data);
+      }
+    } catch (err) {
+      console.warn(`${entry.info.id}: no extent to frame the scene on:`, err);
+      return;
+    }
+    const domain = dataDomain([{ bounds }], holes);
+    if (!domain) return;
+    this.dataDomain = domain;
+    const b = this.sceneBounds(1);
+    this.sceneOrigin = [Math.round((b[0] + b[1]) / 2), Math.round((b[2] + b[3]) / 2), 0];
+    this.elevationLut = buildElevationLut(domain[4], domain[5], this.store.doc.scene.colormap);
+    this.update({ extent: domainExtent(b) });
+    this.surfacesChanged();
+    this.colorScalesChanged();
+    this.applyScaleBar(this.store.doc);
+    this.applyMeasurement(this.store.doc);
+    this.applyDefaultCamera();
+    queueMicrotask(() => this.recordCamera());
   }
 
   /** The domain of a dataset with no grid surfaces, from its `data` entries and hole sets. */
@@ -2522,8 +2564,8 @@ export class SceneEngine {
       this.scaleBar.setZScale(doc.scene.verticalExaggeration);
       for (const actor of this.scaleBar.actors) this.grw.getRenderer().addActor(actor);
     }
-    this.scaleBar.setVisible(visible);
-    if (!this.ready) return;
+    this.scaleBar.setVisible(visible && this.hasDomain());
+    if (!this.ready || !this.hasDomain()) return;
     this.scaleBar.setSpec(scaleBarSpec(this.sceneBounds(1), at, this.horizontalUnit()));
     this.grw.getRenderer().resetCameraClippingRange();
   }

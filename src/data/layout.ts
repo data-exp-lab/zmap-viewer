@@ -132,6 +132,14 @@ export function validateLayout(raw: unknown, where: string): DatasetLayout {
   return layout as DatasetLayout;
 }
 
+/**
+ * A layout that lists nothing and names no grid directory, only its CRS: an empty scene (#129),
+ * framed on the first file opened into it.
+ */
+export function isEmptyLayout(layout: SourceLayout): boolean {
+  return !layout.surfaces?.length && !layout.images?.length && !layout.data?.length && !layout.holes?.length && layout.gridDir === undefined;
+}
+
 /** Checks a parsed `layout.json` as a user writes it: `surfaces` may be missing, or empty if `data` or `holes` lists something. */
 export function validateSourceLayout(raw: unknown, where: string): SourceLayout {
   const layout = raw as SourceLayout;
@@ -210,8 +218,10 @@ export function validateSourceLayout(raw: unknown, where: string): SourceLayout 
     ids.add(d.id);
   }
   const noGrids = layout.surfaces?.length === 0;
-  if (noGrids && !layout.data?.length && !layout.holes?.length) throw new Error(`${where}: no surfaces, data or holes`);
-  if (layout.gridDir === undefined ? !noGrids : !layout.gridDir) throw new Error(`${where}: gridDir is required`);
+  if (!isEmptyLayout(layout)) {
+    if (noGrids && !layout.data?.length && !layout.holes?.length) throw new Error(`${where}: no surfaces, data or holes`);
+    if (layout.gridDir === undefined ? !noGrids : !layout.gridDir) throw new Error(`${where}: gridDir is required`);
+  }
   if (!layout.prjPath && layout.crs === undefined) throw new Error(`${where}: prjPath (or crs) is required`);
   if (layout.prjPath !== undefined && (typeof layout.prjPath !== 'string' || !isInsidePath(layout.prjPath))) {
     throw new Error(`${where}: prjPath must be a relative path inside the dataset directory`);

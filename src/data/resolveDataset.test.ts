@@ -82,6 +82,12 @@ describe('resolveDatasetLayout', () => {
     await expect(resolveDatasetLayout(memoryFiles({ 'a.prj': 'x', 'b.PRJ': 'x' }))).rejects.toThrow(/a\.prj, b\.PRJ.*layout\.json/);
   });
 
+  it('with only a crs, is an empty scene and scans nothing', async () => {
+    const { layout, skipped } = await resolveDatasetLayout(memoryFiles({ 'layout.json': JSON.stringify({ crs: 'EPSG:26916' }), 'top.asc': grid(1) }));
+    expect(layout).toEqual({ crs: 'EPSG:26916', surfaces: [] });
+    expect(skipped).toEqual([]);
+  });
+
   it('fails when gridDir is missing', async () => {
     await expect(resolveDatasetLayout(memoryFiles({ 'layout.json': layoutJson({}) }))).rejects.toThrow(/grids: grid directory not found/);
   });

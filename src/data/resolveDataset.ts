@@ -1,5 +1,5 @@
 import { isCandidateFile, resolveLayout, type CandidateFile, type ScanLayout, type SkippedFile } from './autoLayout.ts';
-import { LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout } from './layout.ts';
+import { isEmptyLayout, LAYOUT_FILE, parseSourceLayout, validateLayout, type DatasetLayout, type HoleSetLayout } from './layout.ts';
 import { csvHeader, findHoleSchema, HOLE_SCHEMAS, type HoleSchema } from '@data-exp-lab/formats';
 import { auxXmlCrs } from '@data-exp-lab/geo';
 import { freeId } from '../model/ids.ts';
@@ -130,7 +130,7 @@ export async function resolveDatasetLayout(files: DatasetFiles, { holeSchemas = 
   if (await files.exists(LAYOUT_FILE)) {
     const path = label(LAYOUT_FILE);
     const source = parseSourceLayout(await files.readText(LAYOUT_FILE), path);
-    if (source.surfaces) return { layout: validateLayout(source, path), skipped: [] };
+    if (source.surfaces || isEmptyLayout(source)) return { layout: validateLayout({ ...source, surfaces: source.surfaces ?? [] }, path), skipped: [] };
     return scan(files, source as ScanLayout, holeSchemas);
   }
   const top = (await files.list('.')).filter((n) => !n.startsWith('.'));

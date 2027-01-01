@@ -785,6 +785,10 @@ onBeforeUnmount(() => {
             <button type="button" class="reset" @click="emit('browse')">Browse…</button>
           </div>
           <div v-else-if="phase === 'error'" class="overlay error">Failed to load scene: {{ status?.error }}</div>
+          <div v-else-if="phase === 'ready' && status && status.extent === null" class="overlay">
+            An empty scene. Drop files here, or
+            <button type="button" class="reset" @click="actions.pickFiles()">Open files…</button>
+          </div>
         </div>
         <!-- Hidden rather than removed when closed, so a panel (the Python editor) keeps its state. -->
         <section v-if="panel" v-show="bottomPanel" class="dock" :style="{ height: `${preferences.dockHeight * 100}%` }">
