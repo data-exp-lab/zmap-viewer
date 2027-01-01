@@ -3,13 +3,15 @@
  * The assistant: a chat whose tools act on the viewer. Compiled in only with `VITE_ASSISTANT=1`;
  * this panel (and the AI SDK) loads when it first opens.
  */
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, ref, watch } from 'vue';
 import { useChat } from '@ai-sdk/vue';
 import { getToolName, isTextUIPart, isToolUIPart, type UIMessage } from 'ai';
 import { cellValue, fromArrow } from '@data-exp-lab/tables';
 import documentSchema from '../../../schemas/viewer-document.schema.json?raw';
 import { assistantTransport } from '../../assistant/agent';
 import { assistantConfig } from '../../assistant/config';
+import { keepModel, savedModel } from '../../assistant/credentials';
+import { endpointFetch, explainError, listModels } from '../../assistant/endpoint';
 import { assistantTools, type AssistantHost } from '../../assistant/tools';
 import { layerTables } from '../../data/layerTables';
 import { DocumentError } from '../../model/document';
@@ -52,7 +54,51 @@ const host: AssistantHost = {
   schema: () => documentSchema,
 };
 
-const chat = useChat({ transport: assistantTransport(config, assistantTools(host)) });
+/** The person's own API key, in `key` builds: in memory only, so a reload asks again. */
+let heldKey: string | null = null;
+const key = ref(false);
+const keyDraft = ref('');
+const model = ref(config.model || savedModel(config.url));
+/** The endpoint's models, when the build names none; null until listed. */
+const models = ref<string[] | null>(null);
+const modelsError = ref('');
+const signedIn = computed(() => config.auth === 'gateway' || key.value);
+const ready = computed(() => signedIn.value && model.value !== '');
+
+const chat = useChat({ transport: assistantTransport(config, assistantTools(host), () => model.value, () => heldKey) });
+
+async function loadModels(): Promise<void> {
+  if (config.model || !signedIn.value) return;
+  modelsError.value = '';
+  try {
+    const ids = await listModels(config, endpointFetch(config, () => heldKey));
+    models.value = ids;
+    if (!ids.includes(model.value)) model.value = ids.length === 1 ? ids[0] : '';
+    if (!ids.length) modelsError.value = 'The endpoint lists no models for you.';
+  } catch (err) {
+    models.value = null;
+    modelsError.value = `Could not list the models: ${explainError(err)}`;
+  }
+}
+
+function useKey(): void {
+  heldKey = keyDraft.value.trim() || null;
+  key.value = heldKey !== null;
+  keyDraft.value = '';
+  void loadModels();
+}
+
+function forgetKey(): void {
+  void chat.stop();
+  heldKey = null;
+  key.value = false;
+  models.value = null;
+}
+
+watch(model, (m) => {
+  if (!config.model) keepModel(config.url, m);
+});
+onMounted(() => void loadModels());
 
 const draft = ref('');
 const busy = computed(() => chat.status.value === 'submitted' || chat.status.value === 'streaming');
@@ -69,7 +115,7 @@ const steps = ref(new Map<string, number>());
 
 async function send(): Promise<void> {
   const text = draft.value.trim();
-  if (!text || busy.value || !config.model) return;
+  if (!text || busy.value || !ready.value) return;
   draft.value = '';
   const store = props.ctx.store;
   const label = `Assistant: ${text.length > 60 ? `${text.slice(0, 57)}…` : text}`;
@@ -143,14 +189,32 @@ watch(
 <template>
   <div class="assistant-panel">
     <div class="head">
-      <span class="where" :title="`${config.url} · ${config.model}`">
-        Messages, and the data the assistant reads, go to <strong>{{ where }}</strong><template v-if="config.model"> ({{ config.model }})</template>.
+      <span class="where" :title="`${config.url} · ${model}`">
+        Messages, and the data the assistant reads, go to <strong>{{ where }}</strong><template v-if="config.model"> ({{ config.model }})</template><template v-if="key">, with your key</template>.
       </span>
+      <select v-if="!config.model && models?.length" v-model="model" class="model" aria-label="Model">
+        <option value="" disabled>Choose a model…</option>
+        <option v-for="m in models" :key="m" :value="m">{{ m }}</option>
+      </select>
+      <button v-if="key" type="button" class="quiet" title="Forget the key in this tab" @click="forgetKey">Forget key</button>
       <button v-if="chat.messages.value.length" type="button" class="quiet" @click="clear">Clear</button>
     </div>
 
     <div ref="log" class="log" aria-live="polite">
-      <p v-if="!config.model" class="note">This build names no model: set <code>VITE_ASSISTANT_MODEL</code> when building.</p>
+      <form v-if="!signedIn" class="key" @submit.prevent="useKey">
+        <label>
+          Your API key for <strong>{{ where }}</strong>
+          <input v-model="keyDraft" type="password" autocomplete="off" spellcheck="false" placeholder="sk_…" />
+        </label>
+        <button type="submit" :disabled="!keyDraft.trim()">Use key</button>
+        <p class="note">
+          Make one in your profile on {{ where }} (on Lumen: Profile → API Keys), with a short expiry. It is held in this page's memory only, until you reload, close it or
+          forget it, and sent only to {{ where }}. It is never stored or saved in views or links.
+        </p>
+      </form>
+      <p v-else-if="modelsError" class="bad">{{ modelsError }} <button type="button" class="quiet" @click="loadModels">Try again</button></p>
+      <p v-else-if="!model && !config.model && models === null" class="note">Listing the models…</p>
+      <p v-else-if="!model" class="note">Choose a model above.</p>
       <p v-else-if="!chat.messages.value.length" class="note">
         Ask about the data or the view: “Which samples have the most gold?”, “Hide the images and exaggerate 40×”, “Colour the samples by lithology”.
       </p>
@@ -175,9 +239,9 @@ watch(
     </div>
 
     <form class="ask" @submit.prevent="void send()">
-      <textarea v-model="draft" rows="2" placeholder="Ask the assistant… (Enter sends, Shift+Enter for a new line)" :disabled="!config.model" @keydown="onKey" />
+      <textarea v-model="draft" rows="2" placeholder="Ask the assistant… (Enter sends, Shift+Enter for a new line)" :disabled="!ready" @keydown="onKey" />
       <button v-if="busy" type="button" @click="chat.stop()">Stop</button>
-      <button v-else type="submit" :disabled="!draft.trim() || !config.model">Send</button>
+      <button v-else type="submit" :disabled="!draft.trim() || !ready">Send</button>
     </form>
   </div>
 </template>
@@ -204,6 +268,8 @@ watch(
 }
 
 .where {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -219,6 +285,36 @@ watch(
 .note {
   margin: 0;
   color: var(--zv-muted);
+}
+
+.key {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.4rem;
+  max-width: 40rem;
+}
+
+.key label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  flex: 1;
+}
+
+.key input,
+.model {
+  font: inherit;
+  color: var(--zv-text);
+  background: var(--zv-field, transparent);
+  border: 1px solid var(--zv-rule);
+  border-radius: 4px;
+  padding: 0.2rem 0.4rem;
+}
+
+.model {
+  font-size: 0.72rem;
+  max-width: 16rem;
 }
 
 .message {

@@ -10,6 +10,6 @@ const AssistantPanel = /* @__PURE__ */ defineAsyncComponent(() => import('../com
 export const assistantPlugin: ViewerPlugin = {
   id: 'assistant',
   title: 'Assistant',
-  description: "A chat assistant that reads the view and the data and changes the view for you, through this deployment's model gateway.",
+  description: "A chat assistant that reads the view and the data and changes the view for you, through the model this deployment chose.",
   panels: [{ id: 'assistant', title: 'Assistant', icon: 'assistant', location: 'bottom', component: AssistantPanel, order: 40, keys: ['Alt+Digit7'] }],
 };
