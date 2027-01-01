@@ -58,6 +58,13 @@ def test_layout_without_grids_sends_data_files(tmp_path):
         dataset_files(tmp_path)
 
 
+def test_layout_with_only_a_crs_is_an_empty_scene(tmp_path):
+    write(tmp_path, "layout.json", json.dumps({"crs": "EPSG:26916"}))
+    write(tmp_path, "grids/a")
+    write(tmp_path, "notes.txt")
+    assert names(tmp_path) == ["layout.json"]
+
+
 def test_data_files_are_sent_along_with_grids(tmp_path):
     layout = {"gridDir": "grids", "prjPath": "x.prj", "surfaces": [{"file": "a"}], "data": [{"files": ["s.csv"]}]}
     write(tmp_path, "layout.json", json.dumps(layout))
@@ -68,7 +75,7 @@ def test_data_files_are_sent_along_with_grids(tmp_path):
 
 @pytest.mark.parametrize("layout, needs", [
     ({"surfaces": [], "data": []}, "prjPath or crs"),
-    ({"crs": "EPSG:26916"}, "gridDir"),
+    ({"crs": "EPSG:26916", "data": [{"files": ["s.csv"]}]}, "gridDir"),
     ({"crs": "EPSG:26916", "surfaces": [{"file": "a"}]}, "gridDir"),
 ])
 def test_layout_missing_what_it_needs(tmp_path, layout, needs):

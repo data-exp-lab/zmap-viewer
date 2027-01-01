@@ -57,11 +57,13 @@ def dataset_files(directory: str | Path) -> list[tuple[str, bytes]]:
         surfaces, grid_dir, prj = layout.get("surfaces"), layout.get("gridDir"), layout.get("prjPath")
         if not isinstance(prj, str) and not (prj is None and isinstance(layout.get("crs"), str)):
             raise ValueError(f"{root / LAYOUT_FILE}: needs prjPath or crs")
-        if not isinstance(grid_dir, str) and not (grid_dir is None and surfaces == []):
+        # Only a coordinate system, nothing listed: an empty scene.
+        empty = grid_dir is None and not surfaces and not any(layout.get(k) for k in ("images", "data", "holes"))
+        if not isinstance(grid_dir, str) and not (grid_dir is None and surfaces == []) and not empty:
             raise ValueError(f"{root / LAYOUT_FILE}: needs gridDir")
         if grid_dir is not None:
             grid_dir = _relative(root, grid_dir)
-        if surfaces == []:
+        if surfaces == [] or empty:
             grids = []
         elif isinstance(surfaces, list):
             grids = [

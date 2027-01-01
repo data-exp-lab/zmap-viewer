@@ -70,6 +70,8 @@ The built-in preset `arcgis-core-intervals` reads core intervals of angled boreh
 
 **Datasets with no grid surfaces.** `"surfaces": []` is valid when `data` or `holes` lists something; `gridDir` is then optional. (Leaving `surfaces` out still scans `gridDir`.) The CRS is still needed, as `prjPath` or `crs`. The camera, default view, flat drape plane and elevation legend are then built on the extent of the `data` entries and of the holes from collar to total depth, fixed when the dataset loads. A `data` entry with `"frame": false` is left out of that extent, for data that should not affect the default view, such as faults far deeper than everything else. `"visible": true` or `false` on a `data` entry sets whether its layer starts shown, over its type's choice.
 
+**Empty scenes.** A `layout.json` with only the coordinate system, `{ "crs": "EPSG:26916" }` or `{ "prjPath": "area.prj" }`, opens an empty scene. Add data to it with Open files or by dropping files on the viewer (see [Opening files](#opening-files)), or from Python or a modifier. The first data added frames the scene: its extent sets the camera, the default view, the flat drape plane and the elevation legend, as the data entries do for a dataset with no grids, and later data leaves that frame where it is. The state and county lines and remote layers do not frame it.
+
 ```json
 {
   "crs": "EPSG:26916",

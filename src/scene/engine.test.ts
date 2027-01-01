@@ -241,6 +241,55 @@ describe('a dataset with no grid surfaces', () => {
   });
 });
 
+describe('an empty scene', () => {
+  const files: Record<string, string> = { 'layout.json': JSON.stringify({ crs: 'EPSG:26916', surfaces: [] }) };
+
+  it('opens with nothing in it, and frames itself on the first data put in', async () => {
+    const engine = await open(textFetch((p) => files[p]));
+    expect(engine.status.error).toBe('');
+    expect(engine.status.phase).toBe('ready');
+    expect(engine.status.extent).toBeNull();
+    expect(engine.sceneInfo()).toBeNull();
+    expect(engine.snapshot().camera).toBeNull();
+    // A scale bar asked for waits for something to measure.
+    store(engine).set(['scene', 'scaleBar'], { visible: true, at: null }, 'ui');
+    expect(engine.scaleBarScreenLabels()).toEqual([]);
+
+    const grid = { nx: 3, ny: 2, xmin: 400000, ymin: 4400000, dx: 1000, dy: 2000, values: Float32Array.of(-100, -50, NaN, 0, 20, 300) };
+    engine.putLayer({ id: 'top', label: 'Top', kind: 'surface', color: '#336699' }, { kind: 'surface', grid });
+    expect(engine.sceneInfo()!.bounds).toEqual([400000, 402000, 4400000, 4402000, -100, 300]);
+    expect(engine['sceneOrigin']).toEqual([401000, 4401000, 0]);
+    expect(engine.status.extent).not.toBeNull();
+    expect(engine.status.legend.range).toEqual([-100, 300]);
+    expect(engine['scaleBar']!.current).not.toBeNull();
+    await vi.waitFor(() => expect(engine.snapshot().camera).not.toBeNull());
+
+    // The next data leaves the frame, and so a saved camera, where it was.
+    engine.putLayer({ id: 'far', label: 'Far', kind: 'surface', color: '#993366' }, { kind: 'surface', grid: { ...grid, xmin: 900000 } });
+    expect(engine.sceneInfo()!.bounds).toEqual([400000, 402000, 4400000, 4402000, -100, 300]);
+    engine.dispose();
+  });
+
+  it('frames itself on holes put in, from collar to total depth', async () => {
+    const engine = await open(textFetch((p) => files[p]));
+    const text = 'hole_id,x,y,elevation,total_depth\nA,400000,4400000,600,1000\nB,402000,4403000,550,200\n';
+    const { summary } = engine.putHoleFiles('wells', 'Wells', [{ name: 'collars.csv', text }], null, 'EPSG:26916');
+    expect(summary).toMatch(/2 holes/);
+    await vi.waitFor(() => expect(engine.sceneInfo()).not.toBeNull());
+    const b = engine.sceneInfo()!.bounds;
+    [400000, 402000, 4400000, 4403000, -400, 600].forEach((v, i) => expect(b[i]).toBeCloseTo(v, 0));
+    engine.dispose();
+  });
+
+  it('is not framed on the bundled state and county lines', async () => {
+    const engine = await open(textFetch((p) => files[p]));
+    const entry = engine['entries'].get('county-lines') ?? [...engine['entries'].values()].find((e) => e.info.origin === 'bundled')!;
+    engine['setLayerData'](entry, { kind: 'lines', lines: [[[400000, 4400000], [401000, 4401000]]], coordinates: 'scene' });
+    expect(engine.sceneInfo()).toBeNull();
+    engine.dispose();
+  });
+});
+
 describe('a mesh put in', () => {
   it('draws, colors and offers its features', async () => {
     const files: Record<string, string> = {
