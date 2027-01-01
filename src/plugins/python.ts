@@ -15,7 +15,8 @@ const PythonPanel = defineAsyncComponent(() => import('../components/PythonPanel
 export const pythonPlugin: ViewerPlugin = {
   id: 'python',
   title: 'Python',
-  description: 'Work on the layers in Python, in the browser (Pyodide), and download the session as a script.',
+  description:
+    'Work on the layers in Python, in the browser (Pyodide), and download the session as a script. Python runs with the page’s own access: it can read everything loaded and send it over the internet. Python that comes with a view or from the assistant asks before it runs.',
   modifierTemplates: [PYTHON_SCRIPT, GENERATE_PYTHON],
   itemMenu: [...PYTHON_ITEM_MENU],
   stackSteps: [CUSTOM_PYTHON],

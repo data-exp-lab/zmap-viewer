@@ -38,6 +38,8 @@ import { defaultBindings, hasCommandModifier, isMac, parseTrigger, resolveBindin
 import { onDeviceButton } from '../commands/deviceButtons';
 import CommandPalette from './CommandPalette.vue';
 import InputPrompt from './InputPrompt.vue';
+import CodeConsentPrompt from './CodeConsentPrompt.vue';
+import { codeConsent, type WaitingCode } from '../python/consent';
 import type { CommandService, PanelActions, PromptOptions, PanelContribution, ViewerContext, ViewerPlugin } from '../plugins/types';
 import {
   DOCK_HEIGHT_RANGE,
@@ -109,6 +111,10 @@ const UI = 'ui';
 
 const container = ref<HTMLDivElement | null>(null);
 const store = props.store ?? new DocumentStore();
+// Before the scene loads, so code in a view link is held like code in an opened view.
+const unsubscribeConsent = store.subscribe((doc, prev, _changes, origin) => codeConsent.note(doc, prev, origin));
+const waitingCode = shallowRef<readonly WaitingCode[]>(codeConsent.waiting());
+const unwatchConsent = codeConsent.subscribe((w) => (waitingCode.value = w));
 const doc = shallowRef(store.doc);
 const unsubscribeDoc = store.subscribe((d) => {
   doc.value = d;
@@ -667,6 +673,8 @@ onBeforeUnmount(() => {
   stopSharing();
   unsubscribeDoc();
   unsubscribeEdits();
+  unsubscribeConsent();
+  unwatchConsent();
   unsubscribeSave?.();
   clearTimeout(editedTimer);
   stopModifiers?.();
@@ -821,6 +829,7 @@ onBeforeUnmount(() => {
     </div>
     <CommandPalette v-if="paletteOpen" :ctx="ctx" :registry="registry" @close="paletteOpen = false" />
     <InputPrompt v-if="prompts.length > 0" :key="prompts[0].id" :options="prompts[0].options" @answer="answerPrompt" />
+    <CodeConsentPrompt v-if="waitingCode.length > 0" :waiting="waitingCode" @answer="(run) => (run ? codeConsent.allow() : codeConsent.decline())" />
     <SettingsDialog
       v-if="settingsSection !== null"
       :ctx="ctx"

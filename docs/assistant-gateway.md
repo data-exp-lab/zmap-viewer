@@ -164,7 +164,7 @@ VITE_ASSISTANT=1 VITE_ASSISTANT_AUTH=key VITE_ASSISTANT_URL=https://lumen.ncsa.i
 - Without `VITE_ASSISTANT_MODEL`, the panel lists the service's models (`GET /models`, with the key) and the person picks one. The choice is remembered on that computer. Name a model in the build to fix it.
 - The panel explains the service's errors. On Lumen, a model that needs consent (`consent_required`) has to be acknowledged in Lumen's Model Dashboard first. A used-up allowance (`insufficient_quota`) and rate limits (429) are reported as such.
 - **Any code running in the page can reach a key held there.** That includes Python in the page: Pyodide can use the page's JavaScript, and a Python modifier step in an opened view runs when the view opens. Ask people to make a key with a short expiry (Lumen offers 1 day to 1 year) for the viewer alone, and to revoke it if in doubt. Open views and links only from people you trust.
-- With a Content-Security-Policy, allow the service in `connect-src` (`connect-src 'self' https://lumen.ncsa.illinois.edu`).
+- With a Content-Security-Policy, allow the service in `connect-src` (`connect-src 'self' https://lumen.ncsa.illinois.edu`); [security.md](security.md) gives a full policy.
 
 **A gateway holding one key**, as above, with the service as the upstream model. For LiteLLM:
 
