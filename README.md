@@ -319,13 +319,19 @@ Each tool call shows as a card you can open.
 
 It is off unless the viewer is built or served with `VITE_ASSISTANT=1`. Without it, its code (and the [Vercel AI SDK](https://ai-sdk.dev) it uses) is left out of the build. The GitHub Pages build refuses it.
 
-The deploying organization chooses the model. The page talks only to the organization's gateway, an OpenAI-compatible endpoint (an LLM proxy, Azure OpenAI, vLLM, Ollama…) that signs the person in and holds the model's credentials. The page holds no key; it sends the gateway's cookies, also across origins.
+The deploying organization chooses the model. The page talks only to the organization's gateway, an OpenAI-compatible endpoint (an LLM proxy, Azure OpenAI, vLLM, Ollama…) that signs the person in and holds the model's credentials. By default the page holds no key; it sends the gateway's cookies, also across origins.
 
 ```bash
 VITE_ASSISTANT=1 VITE_ASSISTANT_URL=https://llm.example.org/v1 VITE_ASSISTANT_MODEL=some-model npm run build
 ```
 
-`VITE_ASSISTANT_URL` defaults to `/llm/v1` on the viewer's own site. What the assistant reads goes to that gateway: the conversation, the document, the layer and table names with their columns, and the first rows of its queries. Point it only at a model approved for the data. [docs/assistant-gateway.md](docs/assistant-gateway.md) describes how to set up the gateway securely.
+Services that give each person an API key and accept requests from web pages can be used directly, such as NCSA's [Lumen](https://lumen.ncsa.illinois.edu/help/api). Build with `VITE_ASSISTANT_AUTH=key` and the service's URL, and the panel asks each person for their key. The key is kept in the page's memory only and sent only to that URL. Without `VITE_ASSISTANT_MODEL`, the person picks a model from the service's list.
+
+```bash
+VITE_ASSISTANT=1 VITE_ASSISTANT_AUTH=key VITE_ASSISTANT_URL=https://lumen.ncsa.illinois.edu/v1 npm run build
+```
+
+`VITE_ASSISTANT_URL` defaults to `/llm/v1` on the viewer's own site. What the assistant reads goes to that endpoint: the conversation, the document, the layer and table names with their columns, and the first rows of its queries. Point it only at a model approved for the data. [docs/assistant-gateway.md](docs/assistant-gateway.md) describes how to set up the gateway securely, and the risks of personal keys.
 
 Everything the assistant changes while answering one question is one step of undo: **Undo its changes** under the answer, or Ctrl+Z, takes it all back.
 

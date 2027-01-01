@@ -150,6 +150,37 @@ Build with `VITE_ASSISTANT_URL=https://llm.example.org/v1`, and keep the `Origin
 
 **Gateway on another site** (`viewer.example.org` and `llm.other.net`). The cookie would have to be `SameSite=None; Secure`, and browsers that block third-party cookies (Safari, and Firefox and Chrome in their stricter modes) won't send it. Avoid this layout: put a same-origin path in front of the gateway instead.
 
+## Personal keys: Lumen and similar services
+
+Some services give each person their own API key and accept requests from any web page. One is [Lumen](https://lumen.ncsa.illinois.edu/help/api), NCSA's LLM service: it is OpenAI-compatible at `https://lumen.ncsa.illinois.edu/v1`, answers CORS for any origin without cookies, and takes a key made under Profile → API Keys. Such a service can be used in two ways.
+
+**Each person's own key** (no gateway):
+
+```bash
+VITE_ASSISTANT=1 VITE_ASSISTANT_AUTH=key VITE_ASSISTANT_URL=https://lumen.ncsa.illinois.edu/v1 npm run build
+```
+
+- The Assistant panel asks for the person's key. The key is held in the page's memory only: it is never stored, put in the document, or saved in views or links, and a reload asks for it again. It is sent only to `VITE_ASSISTANT_URL`, in an `Authorization: Bearer` header, without cookies.
+- Without `VITE_ASSISTANT_MODEL`, the panel lists the service's models (`GET /models`, with the key) and the person picks one. The choice is remembered on that computer. Name a model in the build to fix it.
+- The panel explains the service's errors. On Lumen, a model that needs consent (`consent_required`) has to be acknowledged in Lumen's Model Dashboard first. A used-up allowance (`insufficient_quota`) and rate limits (429) are reported as such.
+- **Any code running in the page can reach a key held there.** That includes Python in the page: Pyodide can use the page's JavaScript, and a Python modifier step in an opened view runs when the view opens. Ask people to make a key with a short expiry (Lumen offers 1 day to 1 year) for the viewer alone, and to revoke it if in doubt. Open views and links only from people you trust.
+- With a Content-Security-Policy, allow the service in `connect-src` (`connect-src 'self' https://lumen.ncsa.illinois.edu`).
+
+**A gateway holding one key**, as above, with the service as the upstream model. For LiteLLM:
+
+```yaml
+model_list:
+  - model_name: viewer-model
+    litellm_params:
+      model: openai/<a Lumen model id>         # an OpenAI-compatible upstream
+      api_base: https://lumen.ncsa.illinois.edu/v1
+      api_key: os.environ/LUMEN_API_KEY        # a project or service key, on the server only
+```
+
+This keeps every key off the page and adds your own sign-in, logging rules and limits. Use it when the people using the viewer have no accounts on the service. Use it as well when the page may hold code you don't control.
+
+**Either way, the data rules above apply.** Lumen says conversation content is not retained, and only usage metadata (requests, tokens, cost) is recorded. Its help pages say nothing about which kinds of data may be sent. Before restricted data goes to it, get that approved with the data's owners and NCSA (help@ncsa.illinois.edu, subject "Lumen"). Check that the chosen model supports tool calls. The assistant needs them, and `GET /v1/models` or the Model Dashboard lists each model's abilities.
+
 ## Checking it
 
 From a machine without a session (the gateway should refuse all of these):
