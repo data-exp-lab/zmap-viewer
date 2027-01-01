@@ -212,6 +212,8 @@ It also puts in new items:
 - `put_table`, `put_points` and `put_holes` add a table, points or holes from a `Table`, a dict of arrays or a DataFrame. Holes are read as hole CSVs are, with an optional hole schema and coordinate system.
 - `remove(id)` takes out anything put in. Packages Pyodide has, such as SciPy, load when a script imports them. "Download script" saves every run so far as a percent-format script (cells marked `# %%`); "Open script…" loads one back into the editor. Results are not saved in views or shared; a reload starts from the dataset again. See [`src/python/viewer.py`](src/python/viewer.py) for the API.
 
+Python runs with the page's own access: it can read everything loaded and send it over the internet. Python that comes with an opened view, a view link or a scene file, or that the assistant writes, waits for you to read it and choose Run. For restricted data, see [`docs/security.md`](docs/security.md), which also gives a Content-Security-Policy that stops the page connecting anywhere else.
+
 ## SQL panel
 
 The SQL panel (the database icon, in the bottom dock) runs SQL on the layers with [DuckDB](https://duckdb.org) in the page. Every loaded layer is a table, and Python's `tables()` and `table(name)` read the same rows:
@@ -380,6 +382,8 @@ The repo is set up so that development and tests never need real data:
 - Tests generate synthetic data in a temp directory.
 - Commands default to `.synthetic/`. Run `DATASET=<dataset dir> npm run dev` (or `build`) on restricted data yourself, outside AI sessions.
 - Nothing derived from restricted data (file names, layout files, grid values, statistics) goes into the repo or into an AI session.
+
+Serving restricted data to people is a separate question: what code in the page can reach, and how to limit where it can send it, is in [`docs/security.md`](docs/security.md).
 
 ## License
 

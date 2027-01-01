@@ -209,7 +209,7 @@ watch(
         <button type="submit" :disabled="!keyDraft.trim()">Use key</button>
         <p class="note">
           Make one in your profile on {{ where }} (on Lumen: Profile → API Keys), with a short expiry. It is held in this page's memory only, until you reload, close it or
-          forget it, and sent only to {{ where }}. It is never stored or saved in views or links.
+          forget it, and sent only to {{ where }}. It is never stored or saved in views or links. Only run Python or open views you trust while it is held: code in the page can reach it.
         </p>
       </form>
       <p v-else-if="modelsError" class="bad">{{ modelsError }} <button type="button" class="quiet" @click="loadModels">Try again</button></p>

@@ -14,6 +14,7 @@ import type { Column, ColumnTable } from '@data-exp-lab/tables';
 import type { ChartOutput } from '../charts/types';
 import type { ModifierOutputKind } from '../model/document';
 import viewerSource from './viewer.py?raw';
+import { codeConsent } from './consent';
 
 const PALETTE = ['#4e79a7', '#76b7b2', '#59a14f', '#edc948', '#f28e2b', '#e15759', '#b07aa1', '#9c755f'];
 const HOME = '/home/pyodide';
@@ -256,6 +257,7 @@ export function runPython(code: string, write: (text: string) => void, inputs: R
  * sets `chart` (Altair or matplotlib). Loads Python first if need be.
  */
 export async function runChartPython(getEngine: () => SceneEngine | null, code: string): Promise<{ output: ChartOutput; printed: string[] }> {
+  await codeConsent.clear(code);
   if (!loading) await loadPython(getEngine);
   const py = await loading!;
   return exclusive(async () => {
@@ -297,6 +299,7 @@ export async function runModifierPython(
   code: string,
   inputs: Readonly<Record<string, ColumnTable>>,
 ): Promise<{ table: ColumnTable; printed: string[] }> {
+  await codeConsent.clear(code);
   if (!loading) await loadPython(getEngine);
   const py = await loading!;
   return exclusive(async () => {
